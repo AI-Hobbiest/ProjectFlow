@@ -116,7 +116,7 @@ function App() {
           <div className="bottom-grid">
             <section className="panel">
               <div className="panel-heading"><div><h2>Needs your attention</h2><p>Items requiring a decision or action</p></div><span className="small-count">03</span></div>
-              <div className="action-list">{actions.map((item, index) => <div className="action-item" key={item.title}><div className={`action-marker ${item.tone}`}>{item.tone === 'green' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}</div><div className="action-copy"><strong>{item.title}</strong><span>{item.project}</span></div><div className="action-meta"><span className={`action-type ${item.tone}`}>{item.type}</span><small>{item.date}</small></div></div>)}</div>
+              <div className="action-list">{actions.map(item => <div className="action-item" key={item.title}><div className={`action-marker ${item.tone}`}>{item.tone === 'green' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}</div><div className="action-copy"><strong>{item.title}</strong><span>{item.project}</span></div><div className="action-meta"><span className={`action-type ${item.tone}`}>{item.type}</span><small>{item.date}</small></div></div>)}</div>
               <button className="panel-link">Open governance centre <ArrowUpRight size={14} /></button>
             </section>
             <section className="panel intelligence-panel">
