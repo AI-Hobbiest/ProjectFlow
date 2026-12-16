@@ -2,17 +2,32 @@ import Dexie, { type Table } from 'dexie'
 import type { Project, ProjectInput } from '../domain/project'
 import type { ProjectRepository } from './projectRepository'
 
+export interface FlowRecord { id:string; projectId:string; title:string; type:string; status:string; owner:string; dueDate:string; priority:string; description:string; createdAt:string; updatedAt:string; [key:string]:unknown }
+
 class ProjectFlowDatabase extends Dexie {
   projects!: Table<Project, string>
+  lifecycle!: Table<FlowRecord, string>
+  workItems!: Table<FlowRecord, string>
+  risks!: Table<FlowRecord, string>
+  governance!: Table<FlowRecord, string>
+  audit!: Table<FlowRecord, string>
   constructor() {
     super('projectflow-local')
     this.version(1).stores({
       projects: 'id, code, name, methodology, status, priority, targetDate, updatedAt, archivedAt',
     })
+    this.version(2).stores({
+      projects: 'id, code, name, methodology, status, priority, targetDate, updatedAt, archivedAt',
+      lifecycle: 'id, projectId, type, status, dueDate, updatedAt',
+      workItems: 'id, projectId, type, status, priority, dueDate, updatedAt',
+      risks: 'id, projectId, status, priority, dueDate, updatedAt',
+      governance: 'id, projectId, type, status, dueDate, updatedAt',
+      audit: 'id, projectId, type, createdAt',
+    })
   }
 }
 
-const database = new ProjectFlowDatabase()
+export const database = new ProjectFlowDatabase()
 
 export class DexieProjectRepository implements ProjectRepository {
   async list(includeArchived = false): Promise<Project[]> {
