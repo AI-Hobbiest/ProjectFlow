@@ -829,3 +829,57 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
 @media(max-width:700px){
  .app-shell>.main-area>.topbar{flex-basis:58px!important;height:58px!important;min-height:58px!important}
 }
+
+
+/* Structural frame reset: app-sidebar and workspace-header are dedicated frame elements. */
+.app-shell{
+ display:grid!important;
+ grid-template-columns:272px minmax(0,1fr)!important;
+ grid-template-rows:minmax(100vh,auto)!important;
+ align-items:stretch!important;gap:0!important;
+ width:100%!important;min-height:100vh!important;overflow-x:clip!important;
+}
+.app-shell>.app-sidebar{
+ grid-column:1;grid-row:1;
+ position:sticky!important;top:0!important;align-self:start!important;
+ width:272px!important;height:100vh!important;min-height:100vh!important;max-height:100vh!important;
+ margin:0!important;padding:22px 15px 16px!important;
+ border:0!important;border-right:1px solid var(--frame-divider)!important;
+ border-radius:0!important;box-shadow:none!important;
+ overflow-y:auto!important;overflow-x:hidden!important;z-index:20!important;
+}
+.app-shell>.app-sidebar.sidebar-collapsed{width:76px!important}
+.app-shell>.main-area{
+ grid-column:2;grid-row:1;display:flex!important;flex-direction:column!important;
+ min-width:0!important;width:auto!important;max-width:none!important;min-height:100vh!important;
+ margin:0!important;padding:0!important;overflow:visible!important;
+}
+.app-shell .workspace-header{
+ position:sticky!important;top:0!important;z-index:15!important;
+ display:flex!important;align-items:center!important;justify-content:space-between!important;
+ width:100%!important;height:68px!important;min-height:68px!important;flex:0 0 68px!important;
+ margin:0!important;padding:0 clamp(20px,2.2vw,32px)!important;
+ border:0!important;border-bottom:1px solid var(--frame-divider)!important;
+ border-radius:0!important;box-shadow:none!important;
+}
+.app-shell .page-content{width:100%!important;max-width:1600px!important;margin:0 auto!important}
+.app-shell.theme-light{--frame-divider:rgba(77,83,112,.16)}
+.app-shell.theme-dark{--frame-divider:rgba(190,198,225,.17)}
+.app-shell.theme-light>.app-sidebar{background:#f0eff6!important}
+.app-shell.theme-dark>.app-sidebar{background:#171526!important}
+.app-shell.theme-light .workspace-header{background:rgba(255,253,250,.96)!important}
+.app-shell.theme-dark .workspace-header{background:rgba(28,26,42,.96)!important}
+@media(max-width:1100px){
+ .app-shell{grid-template-columns:78px minmax(0,1fr)!important}
+ .app-shell>.app-sidebar,.app-shell>.app-sidebar.sidebar-collapsed{width:78px!important;padding:16px 9px 12px!important}
+ .app-shell .workspace-header{height:64px!important;min-height:64px!important;flex-basis:64px!important}
+}
+@media(max-width:760px){
+ .app-shell{grid-template-columns:60px minmax(0,1fr)!important}
+ .app-shell>.app-sidebar,.app-shell>.app-sidebar.sidebar-collapsed{width:60px!important;height:100vh!important;min-height:100vh!important;padding:12px 6px 9px!important}
+ .app-shell .workspace-header{height:58px!important;min-height:58px!important;flex-basis:58px!important;padding-inline:9px!important}
+}
+@media(max-width:420px){
+ .app-shell{grid-template-columns:52px minmax(0,1fr)!important}
+ .app-shell>.app-sidebar,.app-shell>.app-sidebar.sidebar-collapsed{width:52px!important;padding-inline:4px!important}
+}
