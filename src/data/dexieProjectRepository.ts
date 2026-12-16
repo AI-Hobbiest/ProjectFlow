@@ -24,7 +24,13 @@ export class DexieProjectRepository implements ProjectRepository {
     return database.projects.get(id)
   }
 
+  private async ensureUniqueCode(code: string, exceptId?: string): Promise<void> {
+    const duplicate = await database.projects.where('code').equals(code).first()
+    if (duplicate && duplicate.id !== exceptId) throw new Error('That project code is already in use. Choose a unique code.')
+  }
+
   async create(input: ProjectInput): Promise<Project> {
+    await this.ensureUniqueCode(input.code.trim().toUpperCase())
     const now = new Date().toISOString()
     const project: Project = { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now }
     await database.projects.add(project)
@@ -34,6 +40,7 @@ export class DexieProjectRepository implements ProjectRepository {
   async update(id: string, input: ProjectInput): Promise<Project> {
     const existing = await database.projects.get(id)
     if (!existing) throw new Error('Project not found')
+    await this.ensureUniqueCode(input.code.trim().toUpperCase(), id)
     const project: Project = { ...existing, ...input, id, updatedAt: new Date().toISOString() }
     await database.projects.put(project)
     return project
