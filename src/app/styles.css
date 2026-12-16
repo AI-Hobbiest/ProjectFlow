@@ -621,3 +621,134 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
   .studio-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
   .studio-metric{min-width:0}
 }
+
+
+/* ProjectFlow layout correction — authoritative final layer (Dec 2026).
+   Explicitly targets the classes rendered by App.tsx. */
+.app-shell{
+  display:flex!important;align-items:stretch!important;gap:0!important;
+  min-height:100vh;width:100%;overflow-x:hidden;
+}
+.app-shell>.command-sidebar{
+  position:sticky!important;top:0!important;align-self:flex-start!important;
+  flex:0 0 272px!important;width:272px!important;height:100vh!important;
+  min-height:100vh!important;margin:0!important;padding:22px 15px 16px!important;
+  border-radius:0 20px 20px 0!important;overflow-y:auto!important;overflow-x:hidden!important;
+  z-index:30!important;
+}
+.app-shell>.command-sidebar.sidebar-collapsed{
+  flex-basis:76px!important;width:76px!important;
+}
+.app-shell>.main-area{
+  flex:1 1 auto!important;width:auto!important;min-width:0!important;
+  max-width:none!important;overflow:visible!important;position:relative;
+}
+.app-shell .topbar{
+  position:sticky!important;top:0!important;z-index:20!important;
+  display:flex;align-items:center;width:100%;height:68px!important;
+  min-width:0;padding:0 clamp(18px,2.4vw,34px)!important;
+  gap:14px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+}
+.app-shell .breadcrumb{min-width:0;flex:1 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.app-shell .breadcrumb strong{overflow:hidden;text-overflow:ellipsis}
+.app-shell .topbar-actions{flex:0 0 auto;gap:10px!important}
+.app-shell .page-content{
+  width:100%!important;max-width:1600px!important;margin:0 auto!important;
+  padding:24px clamp(18px,2.4vw,34px) 22px!important;
+}
+.app-shell .welcome-row{margin-bottom:16px!important}
+.app-shell .metric-grid{gap:12px!important;margin-bottom:18px!important}
+.app-shell .studio-grid{gap:14px!important}
+.app-shell .studio-panel{padding:18px!important}
+.app-shell .studio-hero{margin-bottom:15px!important;padding:26px 30px!important;min-height:205px}
+.app-shell .studio-metrics{margin-bottom:16px!important}
+.app-shell .studio-signoff{margin-top:12px!important;padding:12px 15px!important}
+.app-shell .command-brand{margin-bottom:18px!important}
+.app-shell .command-workspace{margin-bottom:16px!important}
+.app-shell .command-nav .nav-group{margin-bottom:12px!important}
+.app-shell .command-nav-item{height:42px!important;margin:2px 0!important}
+.app-shell .command-bottom{padding-top:10px!important}
+.app-shell .metric-card,.app-shell .module-card,.app-shell .profile-card{padding:15px 16px}
+.app-shell .section-heading,.app-shell .panel-heading{margin-bottom:10px!important}
+
+/* Raise the small-label floor: the original stylesheet used 8–10px text widely. */
+.app-shell .command-nav-item{font-size:13px!important}
+.app-shell .command-nav .nav-heading{font-size:10px!important}
+.app-shell .workspace-copy strong,.app-shell .profile-copy strong{font-size:13px!important}
+.app-shell .workspace-copy span,.app-shell .profile-copy span{font-size:11px!important}
+.app-shell .breadcrumb{font-size:13px!important}
+.app-shell .page-subtitle{font-size:14px!important}
+.app-shell .eyebrow,.app-shell .panel-kicker{font-size:11px!important}
+.app-shell .metric-top,.app-shell .metric-note,.app-shell .record-count,
+.app-shell .target-row time,.app-shell .studio-project-copy small,
+.app-shell .app-footer,.app-shell th,.app-shell td,
+.app-shell .module-card>p,.app-shell .module-card li,
+.app-shell .empty-state p,.app-shell .module-empty p{font-size:12px!important}
+.app-shell .studio-panel-heading p{font-size:12px!important}
+.app-shell .studio-project-copy strong{font-size:13px!important}
+.app-shell .metric-value{font-size:30px!important}
+.app-shell.theme-light{--ink:#211f32;--muted:#555467;--quiet:#6f6d80}
+.app-shell.theme-light .page-subtitle,.app-shell.theme-light .studio-panel-heading p,
+.app-shell.theme-light .metric-note,.app-shell.theme-light .metric-top,
+.app-shell.theme-light .record-count,.app-shell.theme-light .target-row time,
+.app-shell.theme-light .studio-project-copy small,.app-shell.theme-light .app-footer,
+.app-shell.theme-light th{color:#555467!important}
+.app-shell.theme-light .eyebrow,.app-shell.theme-light .panel-kicker,
+.app-shell.theme-light .studio-signoff span{color:#514d65!important}
+.app-shell.theme-light .command-nav .nav-heading{color:#625d75!important}
+.app-shell.theme-light .command-nav-item{color:#403b57!important}
+.app-shell.theme-light .command-workspace .workspace-copy>span:last-child,
+.app-shell.theme-light .command-profile .profile-copy span{color:#55516a!important}
+
+/* Tablet: icon rail, with the content and header remaining in their own column. */
+@media(max-width:1050px){
+  .app-shell>.command-sidebar,.app-shell>.command-sidebar.sidebar-collapsed{
+    flex:0 0 76px!important;width:76px!important;padding:16px 8px 12px!important;
+  }
+  .app-shell .command-brand{justify-content:center;padding:0;margin-bottom:16px!important}
+  .app-shell .command-brand .command-wordmark,.app-shell .command-toggle,
+  .app-shell .command-workspace .workspace-copy,.app-shell .command-workspace>svg,
+  .app-shell .command-nav .nav-heading,.app-shell .command-nav-label,
+  .app-shell .command-active-indicator,.app-shell .command-create>div,
+  .app-shell .command-create kbd,.app-shell .command-profile .profile-copy,
+  .app-shell .command-profile>.icon-button{display:none!important}
+  .app-shell .command-workspace{height:48px;justify-content:center;padding:5px;margin:0 0 14px!important}
+  .app-shell .command-nav .nav-group{margin-bottom:9px!important}
+  .app-shell .command-nav-item{justify-content:center;padding:0;gap:0}
+  .app-shell .command-create{justify-content:center;padding:7px}
+  .app-shell .command-profile{justify-content:center;padding:10px 0 0}
+  .app-shell .page-content{padding:21px 20px 18px!important}
+  .app-shell .topbar{height:64px!important;padding-inline:20px!important}
+}
+@media(max-width:700px){
+  .app-shell>.command-sidebar,.app-shell>.command-sidebar.sidebar-collapsed{
+    flex:0 0 60px!important;width:60px!important;padding:12px 5px 9px!important;
+  }
+  .app-shell .command-mark{width:34px;height:34px}
+  .app-shell .command-brand{height:38px;margin-bottom:12px!important}
+  .app-shell .command-workspace{height:40px;margin-bottom:10px!important}
+  .app-shell .command-nav-item{height:39px!important}
+  .app-shell .command-nav-icon{width:29px;height:29px}
+  .app-shell .topbar{height:58px!important;padding-inline:9px!important;gap:6px}
+  .app-shell .breadcrumb{font-size:11px!important;gap:6px}
+  .app-shell .topbar-actions{gap:2px!important}
+  .app-shell .topbar-actions .icon-button{width:30px;height:30px}
+  .app-shell .top-avatar{width:28px;height:28px}
+  .app-shell .search-trigger{margin:0;padding:7px}
+  .app-shell .search-trigger input,.app-shell .search-trigger kbd{display:none!important}
+  .app-shell .page-content{padding:17px 12px 16px!important}
+  .app-shell .welcome-row{gap:10px;flex-wrap:wrap}
+  .app-shell .studio-hero{padding:20px 17px!important;min-height:190px}
+  .app-shell .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .app-shell .studio-grid{grid-template-columns:1fr}
+}
+@media(max-width:390px){
+  .app-shell>.command-sidebar,.app-shell>.command-sidebar.sidebar-collapsed{
+    flex-basis:52px!important;width:52px!important;padding-inline:3px!important;
+  }
+  .app-shell .command-nav-icon{width:27px;height:27px}
+  .app-shell .topbar{padding-inline:6px!important}
+  .app-shell .breadcrumb span:first-child,.app-shell .crumb-slash{display:none}
+  .app-shell .topbar-actions .icon-button[aria-label="Help"]{display:none}
+  .app-shell .page-content{padding-inline:9px!important}
+}
