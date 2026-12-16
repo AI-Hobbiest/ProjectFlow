@@ -752,3 +752,43 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
   .app-shell .topbar-actions .icon-button[aria-label="Help"]{display:none}
   .app-shell .page-content{padding-inline:9px!important}
 }
+
+
+/* ProjectFlow readability + dashboard density correction, based on desktop review. */
+.app-shell .page-content{padding:22px clamp(20px,2vw,30px) 20px!important}
+.app-shell .studio-hero{min-height:178px!important;padding:22px 26px!important;margin-bottom:12px!important}
+.app-shell .metric-grid{gap:10px!important;margin-bottom:13px!important}
+.app-shell .studio-metrics{margin-bottom:13px!important}
+.app-shell .metric-card,.app-shell .studio-metric{min-height:116px!important;padding:15px 17px!important}
+.app-shell .metric-top{font-size:14px!important;line-height:1.35}
+.app-shell .metric-note{font-size:13px!important;line-height:1.4}
+.app-shell .metric-value{font-size:32px!important}
+.app-shell .studio-grid{gap:11px!important}
+.app-shell .studio-panel{padding:16px!important}
+.app-shell .studio-panel-heading h2{font-size:19px!important}
+.app-shell .studio-panel-heading p{font-size:13px!important;line-height:1.45}
+.app-shell .panel-kicker{font-size:11px!important;letter-spacing:1.15px}
+.app-shell .methodology-row,.app-shell .health-legend{font-size:13px!important}
+.app-shell .methodology-foot{font-size:12px!important}
+.app-shell .breadcrumb{font-size:13px!important}
+.app-shell .search-trigger,.app-shell .search-trigger input{font-size:13px!important}
+.app-shell .command-nav-item{font-size:14px!important}
+.app-shell .command-nav .nav-heading{font-size:10px!important}
+.app-shell .workspace-copy strong,.app-shell .profile-copy strong{font-size:14px!important}
+.app-shell .workspace-copy span,.app-shell .profile-copy span{font-size:12px!important}
+.app-shell .app-footer{font-size:11px!important}
+@media(max-width:1050px){
+ .app-shell .page-content{padding:19px 18px 17px!important}
+ .app-shell .studio-hero{min-height:165px!important;padding:20px 22px!important}
+ .app-shell .studio-panel{padding:14px!important}
+}
+@media(max-width:700px){
+ .app-shell .page-content{padding:15px 10px 14px!important}
+ .app-shell .studio-hero{min-height:0!important;padding:18px 15px!important}
+ .app-shell .metric-card,.app-shell .studio-metric{min-height:104px!important;padding:12px!important}
+ .app-shell .metric-top{font-size:13px!important}
+ .app-shell .metric-note{font-size:12px!important}
+ .app-shell .metric-value{font-size:28px!important}
+ .app-shell .studio-panel{padding:13px!important}
+ .app-shell .studio-panel-heading h2{font-size:17px!important}
+}
