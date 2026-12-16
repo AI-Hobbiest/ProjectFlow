@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   Activity, AlertTriangle, ArrowRight, Bell, Blocks, BookOpenCheck, BriefcaseBusiness,
   CalendarDays, CheckCircle2, ChevronDown, CircleHelp, ClipboardCheck, Command,
-  FileBarChart, Gauge, GitBranch, LayoutDashboard, ListTodo, Menu, Plus, Search,
+  FileBarChart, Gauge, LayoutDashboard, ListTodo, Menu, Search,
   Settings2, ShieldCheck, Sparkles, Target, Users, Workflow, X,
 } from 'lucide-react'
 
@@ -152,7 +152,7 @@ function App() {
             <>
               <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/>{selectedPage.eyebrow}</div><h1>{active}</h1><p className="page-subtitle">{selectedPage.description}</p></div><div className="page-icon"><SelectedIcon size={23}/></div></div>
               <div className="demo-note"><span className="demo-dot"/> Module blueprint · these are planned capabilities; live records and workflows will be added incrementally.</div>
-              <section className="module-metrics">{selectedPage.cards.map((card,i)=><article className="module-metric" key={card.title}><span>{card.title}</span><strong>{card.value}</strong><small>{card.note}</small></article>)}</section>
+              <section className="module-metrics">{selectedPage.cards.map(card=><article className="module-metric" key={card.title}><span>{card.title}</span><strong>{card.value}</strong><small>{card.note}</small></article>)}</section>
               <div className="module-section-grid">{selectedPage.sections.map((section,i)=><section className="module-card" key={section.title}><div className="module-card-head"><div className="module-card-icon"><Blocks size={17}/></div><span className="module-index">0{i+1}</span></div><h2>{section.title}</h2><p>{section.description}</p><ul>{section.items.map(item=><li key={item}><CheckCircle2 size={14}/><span>{item}</span></li>)}</ul><div className="module-card-foot"><span>PLANNED CAPABILITY</span><ArrowRight size={15}/></div></section>)}</div>
               <section className="roadmap-panel"><div className="roadmap-icon"><BookOpenCheck size={18}/></div><div><strong>Built in increments, not mock buttons</strong><p>Next, we’ll turn this module blueprint into working screens with real local data, usable forms and connected workflows. Your existing navigation will stay consistent.</p></div></section>
             </>
