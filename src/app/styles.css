@@ -883,3 +883,5 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
  .app-shell{grid-template-columns:52px minmax(0,1fr)!important}
  .app-shell>.app-sidebar,.app-shell>.app-sidebar.sidebar-collapsed{width:52px!important;padding-inline:4px!important}
 }
+
+.app-shell:has(>.app-sidebar.sidebar-collapsed){grid-template-columns:76px minmax(0,1fr)!important}
