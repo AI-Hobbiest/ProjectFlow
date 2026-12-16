@@ -210,3 +210,85 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
  .connected-workflows p{font-size:12px}.workflow-chips span{font-size:11px}
  .app-footer{font-size:9px;gap:8px;flex-wrap:wrap}
 }
+
+
+/* ProjectFlow command rail — navigation as a focused workspace, not a legacy menu */
+.app-shell{gap:0;background:#f2f4ef}
+.command-sidebar{
+  width:292px;min-height:calc(100vh - 28px);height:calc(100vh - 28px);position:sticky;top:14px;
+  margin:14px 0 14px 14px;padding:22px 15px 14px;border:1px solid #ffffff12;
+  border-radius:25px;background:
+    radial-gradient(ellipse at 10% 0%,rgba(95,113,154,.22),transparent 35%),
+    linear-gradient(160deg,#1b2734 0%,#121d29 65%,#182433 100%);
+  box-shadow:0 18px 50px rgba(18,29,41,.13),inset 0 1px 0 #ffffff12;
+  overflow:hidden;transition:width .24s ease,padding .24s ease;
+}
+.command-sidebar:after{content:"";position:absolute;left:-70px;bottom:70px;width:210px;height:210px;border-radius:50%;background:radial-gradient(circle,#b4d85d0d,transparent 70%);pointer-events:none}
+.command-sidebar.sidebar-collapsed{width:86px;padding-left:12px;padding-right:12px}
+.command-brand{height:50px;padding:0 7px;margin-bottom:27px;gap:12px;position:relative;z-index:1}
+.command-mark{width:42px;height:42px;border-radius:15px;background:linear-gradient(145deg,#e5ff8a,#b8e94d);color:#1a2834;box-shadow:0 8px 22px #c9f45a25}
+.command-wordmark{min-width:0}
+.command-brand .brand-name{font-size:22px;letter-spacing:-1.2px}
+.command-brand .brand-caption{font-size:9px;letter-spacing:1.5px;color:#9aa9b6;margin-top:5px}
+.command-toggle{width:34px;height:34px;border-radius:11px;color:#9aa9b6;margin-left:auto}
+.command-toggle:hover{background:#ffffff12;color:#eff4f7}
+.command-workspace{height:76px;margin:0 1px 25px;padding:12px;border-radius:17px;border:1px solid #ffffff17;
+  background:linear-gradient(115deg,#ffffff10,#ffffff05);gap:11px;position:relative;z-index:1}
+.command-workspace .workspace-avatar{width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#52657a,#34475a);color:#dfff88}
+.command-workspace .workspace-copy{gap:3px}
+.command-workspace .workspace-copy .workspace-kicker{font-size:9px;letter-spacing:1.2px;color:#9babba;font-weight:750}
+.command-workspace .workspace-copy strong{font-size:13px;color:#f2f5f7}
+.command-workspace .workspace-copy>span:last-child{font-size:10px;color:#8d9dab}
+.command-workspace>svg{color:#93a1af}
+.command-nav{position:relative;z-index:1;padding:0 1px;scrollbar-width:thin;scrollbar-color:#ffffff20 transparent}
+.command-nav .nav-group{margin-bottom:22px}
+.command-nav .nav-heading{font-size:9px;letter-spacing:1.45px;color:#8394a3;padding:0 12px;margin:0 0 9px;font-weight:800}
+.command-nav-item{position:relative;height:47px;border-radius:13px;gap:12px;padding:0 10px;margin:3px 0;color:#aab7c3;font-size:13px;font-weight:560;transition:background .16s ease,color .16s ease,transform .16s ease}
+.command-nav-icon{width:31px;height:31px;border-radius:10px;display:grid;place-items:center;flex-shrink:0;color:#a6b5c3;background:transparent;transition:all .16s ease}
+.command-nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.command-nav-item:hover{background:#ffffff0c;color:#f5f8fa;transform:translateX(2px)}
+.command-nav-item:hover .command-nav-icon{background:#ffffff0b;color:#e6f2b4}
+.command-nav-item.active{background:linear-gradient(100deg,#d9ff6320,#d9ff630c);color:#f0f8d9;font-weight:720;box-shadow:inset 0 0 0 1px #d9ff6322}
+.command-nav-item.active:before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 4px 4px 0;background:#d9ff63}
+.command-nav-item.active .command-nav-icon{background:#d9ff63;color:#1c2b34;box-shadow:0 4px 13px #d9ff6325}
+.command-active-indicator{width:6px;height:6px;border-radius:50%;background:#d9ff63;margin-left:auto;box-shadow:0 0 0 4px #d9ff6314}
+.command-bottom{position:relative;z-index:1;border-top:1px solid #ffffff16;padding:15px 0 0;margin-top:5px}
+.command-create{width:100%;display:flex;align-items:center;gap:11px;text-align:left;padding:11px 12px;border:1px solid #d9ff6340;border-radius:14px;background:linear-gradient(110deg,#d9ff631c,#d9ff6308);color:#e8f4c4;margin-bottom:14px;transition:all .18s ease}
+.command-create:hover{background:linear-gradient(110deg,#d9ff632c,#d9ff6312);border-color:#d9ff6370;transform:translateY(-1px)}
+.command-create>span{width:34px;height:34px;border-radius:11px;background:#d9ff63;color:#1b2934;display:grid;place-items:center}
+.command-create>div{display:flex;flex-direction:column;gap:3px;flex:1}
+.command-create strong{font-size:12px;color:#eff8d7}
+.command-create small{font-size:10px;color:#a9ba8d}
+.command-create kbd{font:10px inherit;color:#a7b88c;border:1px solid #d9ff6333;border-radius:5px;padding:3px 6px}
+.command-create-compact{height:43px;justify-content:center;padding:0;margin-bottom:12px}
+.command-profile{padding:13px 5px 0;margin:0;border-top:1px solid #ffffff10;gap:10px}
+.command-profile .profile-avatar{width:36px;height:36px;background:linear-gradient(145deg,#64758a,#3b4c60);color:#f4f7fb;border:1px solid #ffffff1c}
+.command-profile .profile-copy strong{font-size:12px;color:#edf2f6}
+.command-profile .profile-copy span{font-size:10px;color:#93a2af}
+.command-profile>.icon-button{color:#8c9ba8}
+.command-sidebar.sidebar-collapsed .command-brand{justify-content:center;padding:0}
+.command-sidebar.sidebar-collapsed .command-toggle{position:absolute;right:-4px;top:0;background:#ffffff0b}
+.command-sidebar.sidebar-collapsed .command-workspace{justify-content:center;padding:8px}
+.command-sidebar.sidebar-collapsed .command-nav-item{justify-content:center;padding:0}
+.command-sidebar.sidebar-collapsed .command-nav-item.active:before{left:-1px}
+.command-sidebar.sidebar-collapsed .command-profile{justify-content:center;padding-top:13px}
+@media(max-width:1050px){
+ .command-sidebar{width:260px}.command-sidebar.sidebar-collapsed{width:82px}
+}
+@media(max-width:700px){
+ .app-shell{gap:0}
+ .command-sidebar,.command-sidebar.sidebar-collapsed{width:68px;height:calc(100vh - 16px);min-height:calc(100vh - 16px);top:8px;margin:8px 0 8px 8px;padding:13px 8px 10px;border-radius:20px}
+ .command-brand{height:42px;margin-bottom:18px;padding:0;justify-content:center}
+ .command-mark{width:38px;height:38px;border-radius:13px}
+ .command-toggle{display:none}
+ .command-workspace{height:48px;margin:0 0 18px;padding:6px;justify-content:center;border-radius:13px}
+ .command-workspace .workspace-avatar{width:34px;height:34px;border-radius:11px}
+ .command-nav{margin-top:0}
+ .command-nav .nav-group{margin-bottom:13px}
+ .command-nav .nav-item{height:43px;margin:2px 0}
+ .command-nav-icon{width:32px;height:32px}
+ .command-bottom{padding-top:10px}
+ .command-create-compact{height:39px;border-radius:12px}
+ .command-profile{padding-top:10px}
+ .command-profile .profile-avatar{width:32px;height:32px}
+}
