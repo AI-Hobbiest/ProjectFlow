@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  Activity, AlertTriangle, ArrowRight, Bell, Blocks, BookOpenCheck, BriefcaseBusiness,
-  CalendarDays, CheckCircle2, ChevronDown, CircleHelp, ClipboardCheck, Command,
-  FileBarChart, Gauge, LayoutDashboard, ListTodo, Menu, Search,
-  Settings2, ShieldCheck, Sparkles, Target, Users, Workflow, X,
+  Activity, AlertTriangle, Archive, ArrowLeft, ArrowRight, Bell, BriefcaseBusiness,
+  CalendarDays, Check, ChevronDown, CircleHelp, Command, FileBarChart, Gauge,
+  LayoutDashboard, ListTodo, Menu, Plus, Search, Settings2, ShieldCheck,
+  Sparkles, Target, Users, Workflow, X,
 } from 'lucide-react'
+import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
+import { projectRepository } from '../data/dexieProjectRepository'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -20,148 +22,119 @@ const navigation = [
   { label: 'Team & Resources', icon: Users, group: 'SETUP' },
   { label: 'Administration', icon: Settings2, group: 'SETUP' },
 ]
-
-const projects = [
-  { name: 'Core Banking Modernisation', code: 'CBM-024', method: 'Hybrid', progress: 68, health: 'On track', tone: 'green', due: '18 Mar 2027', owner: 'RK' },
-  { name: 'Customer 360 Platform', code: 'C360-011', method: 'Agile', progress: 42, health: 'At risk', tone: 'amber', due: '02 Apr 2027', owner: 'SP' },
-  { name: 'Payments Regulatory Upgrade', code: 'PRU-008', method: 'Waterfall', progress: 81, health: 'On track', tone: 'green', due: '21 Feb 2027', owner: 'AM' },
-  { name: 'Data Centre Exit', code: 'DCE-015', method: 'Hybrid', progress: 29, health: 'Delayed', tone: 'red', due: '30 May 2027', owner: 'JK' },
-]
-
-const pageInfo: Record<string, { eyebrow: string; description: string; icon: typeof BriefcaseBusiness; cards: { title: string; value: string; note: string }[]; sections: { title: string; description: string; items: string[] }[] }> = {
-  'My Delivery Cockpit': {
-    eyebrow: 'PERSONAL WORKSPACE', description: 'Your priorities, commitments and follow-ups in one focused view.', icon: Gauge,
-    cards: [{ title: 'My open actions', value: '—', note: 'Assigned to you' }, { title: 'Due this week', value: '—', note: 'Upcoming commitments' }, { title: 'Decisions waiting', value: '—', note: 'Your input needed' }],
-    sections: [{ title: 'My action queue', description: 'A consolidated list across all your projects.', items: ['Actions assigned to me', 'Overdue commitments', 'Upcoming milestones'] }, { title: 'My project watchlist', description: 'Keep the delivery items that matter most close at hand.', items: ['Pinned projects', 'Recently viewed', 'Updates since last visit'] }],
-  },
-  'Projects & Portfolio': {
-    eyebrow: 'DELIVERY OVERVIEW', description: 'Create, organise and monitor initiatives across your portfolio.', icon: BriefcaseBusiness,
-    cards: [{ title: 'Projects', value: '—', note: 'Across all statuses' }, { title: 'Portfolio health', value: '—', note: 'Based on delivery signals' }, { title: 'Unassigned owners', value: '—', note: 'Ownership gaps' }],
-    sections: [{ title: 'Project register', description: 'The source of truth for scope, ownership, methodology and delivery health.', items: ['Project profile and objectives', 'Sponsor, delivery lead and team', 'Methodology: Waterfall, Agile or Hybrid'] }, { title: 'Portfolio controls', description: 'Group and compare initiatives without losing project-level detail.', items: ['Portfolio views and filters', 'Prioritisation and dependencies', 'Project stage and health'] }],
-  },
-  'Lifecycle Management': {
-    eyebrow: 'DELIVERY FRAMEWORK', description: 'Manage the complete delivery lifecycle, with governance gates and methodology-specific execution.', icon: Workflow,
-    cards: [{ title: 'Lifecycle model', value: '3', note: 'Waterfall · Agile · Hybrid' }, { title: 'Stage gates', value: '—', note: 'Configured per project' }, { title: 'Gate decisions', value: '—', note: 'Evidence and approvals' }],
-    sections: [{ title: 'Waterfall lifecycle', description: 'A structured phase-and-gate path from initiation through closure.', items: ['Initiation and planning', 'Design, development and testing', 'SIT, UAT, deployment, hypercare and closure'] }, { title: 'Agile delivery', description: 'Iterative execution with product and engineering work structures.', items: ['Epics, features and user stories', 'Backlog, sprint and release planning', 'Definition of ready / done and acceptance'] }, { title: 'Hybrid delivery', description: 'Combine common governance with iterative team execution.', items: ['Shared governance milestones', 'Agile work inside delivery phases', 'Traceability from outcomes to releases'] }],
-  },
-  'Boards & Work Items': {
-    eyebrow: 'EXECUTION MANAGEMENT', description: 'Plan and move work visually, from portfolio outcomes to team-level tasks.', icon: ListTodo,
-    cards: [{ title: 'Backlog items', value: '—', note: 'Stories, tasks and bugs' }, { title: 'Active iterations', value: '—', note: 'Current sprint cycles' }, { title: 'Blocked work', value: '—', note: 'Needs intervention' }],
-    sections: [{ title: 'Work hierarchy', description: 'Keep strategy and delivery connected through a consistent hierarchy.', items: ['Initiative → Epic → Feature', 'User story → Task / Bug', 'Acceptance criteria and dependencies'] }, { title: 'Visual execution', description: 'Drag work across configurable states and swimlanes.', items: ['Kanban and Scrum boards', 'WIP limits and blocked indicators', 'Bulk edit, filters and saved views'] }],
-  },
-  'Timeline & Planning': {
-    eyebrow: 'SCHEDULE & DEPENDENCIES', description: 'Build realistic plans and understand the impact of change across milestones.', icon: CalendarDays,
-    cards: [{ title: 'Milestones', value: '—', note: 'Planned delivery points' }, { title: 'Dependencies', value: '—', note: 'Cross-team relationships' }, { title: 'Schedule variance', value: '—', note: 'Baseline versus forecast' }],
-    sections: [{ title: 'Planning workspace', description: 'Plan at the level that suits the delivery method.', items: ['Gantt timeline and critical path', 'Sprint and release calendar', 'Milestone baselines and forecasts'] }, { title: 'Dependency management', description: 'Make sequencing and downstream impact visible.', items: ['Predecessor / successor links', 'Cross-project dependencies', 'Impact analysis when dates move'] }],
-  },
-  'Risk Management': {
-    eyebrow: 'DELIVERY ASSURANCE', description: 'Identify, assess and actively manage risks, assumptions, issues and dependencies.', icon: AlertTriangle,
-    cards: [{ title: 'Open risks', value: '—', note: 'Across active projects' }, { title: 'High exposure', value: '—', note: 'Priority attention' }, { title: 'Mitigations overdue', value: '—', note: 'Action follow-up' }],
-    sections: [{ title: 'RAID register', description: 'One consistent control model with project and portfolio views.', items: ['Risk, assumption, issue and dependency records', 'Probability × impact scoring and exposure', 'Owner, response, due date and status'] }, { title: 'Risk response', description: 'Turn risk visibility into accountable action.', items: ['Mitigation and contingency plans', 'Escalation thresholds and triggers', 'Risk trend and ageing analysis'] }],
-  },
-  'Governance Centre': {
-    eyebrow: 'CONTROL & ACCOUNTABILITY', description: 'Bring decisions, approvals, evidence and governance cadence into one place.', icon: ShieldCheck,
-    cards: [{ title: 'Pending approvals', value: '—', note: 'Awaiting a decision' }, { title: 'Governance actions', value: '—', note: 'Open follow-ups' }, { title: 'Evidence gaps', value: '—', note: 'Required artefacts' }],
-    sections: [{ title: 'Governance workflow', description: 'Consistent controls without slowing delivery teams down.', items: ['Stage-gate reviews and sign-offs', 'Decision log with rationale and owner', 'Evidence checklist and audit trail'] }, { title: 'Governance calendar', description: 'Keep forums, checkpoints and obligations visible.', items: ['SteerCo and working group cadence', 'RAID and milestone reviews', 'Escalations and action tracking'] }],
-  },
-  'Delivery Intelligence': {
-    eyebrow: 'DELIVERY INTELLIGENCE', description: 'Convert delivery data into explainable early warnings and practical recommendations.', icon: Sparkles,
-    cards: [{ title: 'Signals detected', value: '—', note: 'Rules and thresholds' }, { title: 'Emerging trends', value: '—', note: 'Across delivery data' }, { title: 'Actions suggested', value: '—', note: 'Human-reviewed' }],
-    sections: [{ title: 'Early warning signals', description: 'Spot patterns before they become delivery surprises.', items: ['Milestone slippage and velocity changes', 'Risk concentration and ageing actions', 'Dependency bottlenecks and capacity pressure'] }, { title: 'Explainable recommendations', description: 'Every insight should show why it appeared and what data supports it.', items: ['Evidence and calculation behind each signal', 'Suggested next actions and accountable owner', 'Accept, dismiss or track recommendation'] }],
-  },
-  'Reports & Analytics': {
-    eyebrow: 'PERFORMANCE & INSIGHT', description: 'Understand delivery performance at project, programme and portfolio level.', icon: FileBarChart,
-    cards: [{ title: 'Saved reports', value: '—', note: 'Reusable reporting views' }, { title: 'Portfolio trends', value: '—', note: 'Health over time' }, { title: 'Export formats', value: 'CSV / PDF', note: 'Shareable outputs' }],
-    sections: [{ title: 'Delivery reporting', description: 'Consistent reporting for different audiences and methodologies.', items: ['Executive portfolio status', 'Milestone and schedule performance', 'RAID, financials and resource reports'] }, { title: 'Analysis workspace', description: 'Explore trends and produce evidence-led updates.', items: ['Configurable filters and date ranges', 'Drill-down from portfolio to work item', 'Export and reporting snapshots'] }],
-  },
-  'Team & Resources': {
-    eyebrow: 'PEOPLE & CAPACITY', description: 'Understand ownership, team structure, availability and delivery capacity.', icon: Users,
-    cards: [{ title: 'Team members', value: '—', note: 'Across the workspace' }, { title: 'Capacity', value: '—', note: 'Planned availability' }, { title: 'Allocation conflicts', value: '—', note: 'Potential overbooking' }],
-    sections: [{ title: 'Resource planning', description: 'Connect people and skills to delivery commitments.', items: ['Roles, skills and team membership', 'Capacity and allocation planning', 'Workload and utilisation views'] }, { title: 'Ownership', description: 'Make accountability clear throughout the lifecycle.', items: ['RACI and responsibility mapping', 'Action and deliverable ownership', 'Resource demand by phase or sprint'] }],
-  },
-  Administration: {
-    eyebrow: 'WORKSPACE CONFIGURATION', description: 'Configure the ProjectFlow workspace, standards and reusable delivery templates.', icon: Settings2,
-    cards: [{ title: 'Workspace', value: 'Local', note: 'Current storage mode' }, { title: 'Templates', value: '—', note: 'Reusable frameworks' }, { title: 'Integrations', value: 'Not connected', note: 'Future capability' }],
-    sections: [{ title: 'Workspace settings', description: 'Set up the defaults that make ProjectFlow feel like your delivery environment.', items: ['Profile, preferences and theme', 'Statuses, fields and numbering', 'Local data backup and restore'] }, { title: 'Delivery standards', description: 'Build repeatable practices without forcing every project into one method.', items: ['Waterfall, Agile and Hybrid templates', 'Banking and IT delivery playbooks', 'Custom lifecycle and governance rules'] }],
-  },
+const emptyInput: ProjectInput = {
+  name: '', code: '', objective: '', sponsor: '', deliveryOwner: '',
+  methodology: 'Hybrid', startDate: '', targetDate: '', priority: 'Medium',
+  status: 'Proposed', health: 'Not Assessed',
 }
+const statuses: ProjectStatus[] = ['Proposed', 'Active', 'On Hold', 'Completed']
+const methods: Methodology[] = ['Waterfall', 'Agile', 'Hybrid']
+const priorities: ProjectPriority[] = ['Critical', 'High', 'Medium', 'Low']
 
 function App() {
   const [active, setActive] = useState('Executive Dashboard')
   const [collapsed, setCollapsed] = useState(false)
-  const [showNotice, setShowNotice] = useState(true)
+  const [projects, setProjects] = useState<Project[]>([])
+  const [loading, setLoading] = useState(true)
+  const [modal, setModal] = useState(false)
+  const [editing, setEditing] = useState<Project | null>(null)
+  const [selected, setSelected] = useState<Project | null>(null)
   const [query, setQuery] = useState('')
-  const selectedPage = pageInfo[active]
-  const SelectedIcon = selectedPage?.icon
+  const [filter, setFilter] = useState('All')
+  const [form, setForm] = useState<ProjectInput>(emptyInput)
+  const [error, setError] = useState('')
+
+  const refresh = async () => {
+    setLoading(true)
+    try { setProjects(await projectRepository.list()) }
+    catch { setError('Could not read the local project store. Please refresh the page.') }
+    finally { setLoading(false) }
+  }
+  useEffect(() => { void refresh() }, [])
+
+  const filteredProjects = useMemo(() => projects.filter(p => {
+    const matches = [p.name, p.code, p.sponsor, p.deliveryOwner].join(' ').toLowerCase().includes(query.toLowerCase())
+    return matches && (filter === 'All' || p.status === filter)
+  }), [projects, query, filter])
+
+  const openCreate = () => { setEditing(null); setForm(emptyInput); setError(''); setModal(true) }
+  const openEdit = (project: Project) => {
+    setEditing(project)
+    const { id: _id, createdAt: _created, updatedAt: _updated, archivedAt: _archived, ...input } = project
+    void _id; void _created; void _updated; void _archived
+    setForm(input); setError(''); setModal(true)
+  }
+  const saveProject = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!form.name.trim() || !form.code.trim()) { setError('Project name and project code are required.'); return }
+    if (form.targetDate && form.startDate && form.targetDate < form.startDate) { setError('Target date cannot be earlier than the start date.'); return }
+    try {
+      const normalized = { ...form, name: form.name.trim(), code: form.code.trim().toUpperCase() }
+      const saved = editing ? await projectRepository.update(editing.id, normalized) : await projectRepository.create(normalized)
+      setModal(false); setEditing(null); setSelected(saved); await refresh()
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save this project.') }
+  }
+  const archiveProject = async (project: Project) => {
+    if (!window.confirm(`Archive "${project.name}"? It will be removed from active views but retained locally.`)) return
+    await projectRepository.archive(project.id); setSelected(null); await refresh()
+  }
+
+  const methodClass = (method: Methodology) => method.toLowerCase()
+  const healthClass = (health: ProjectHealth) => health === 'On Track' ? 'green' : health === 'At Risk' ? 'amber' : health === 'Delayed' ? 'red' : 'neutral'
+  const statusClass = (status: ProjectStatus) => status.toLowerCase().replaceAll(' ', '-')
 
   return (
     <div className="app-shell">
       <aside className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
-        <div className="brand">
-          <div className="brand-mark"><Command size={19} strokeWidth={2.5} /></div>
-          {!collapsed && <div><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">DELIVERY MANAGEMENT</div></div>}
-          <button className="icon-button sidebar-toggle" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar"><Menu size={18} /></button>
-        </div>
-        <div className="workspace-switch">
-          <div className="workspace-avatar">JP</div>
-          {!collapsed && <div className="workspace-copy"><strong>Personal workspace</strong><span>Local environment</span></div>}
-          {!collapsed && <ChevronDown size={15} className="muted-icon" />}
-        </div>
-        <nav className="nav-list">
-          {['WORKSPACE', 'DELIVERY', 'CONTROL', 'INSIGHTS', 'SETUP'].map(group => (
-            <div className="nav-group" key={group}>
-              {!collapsed && <div className="nav-heading">{group}</div>}
-              {navigation.filter(item => item.group === group).map(item => {
-                const Icon = item.icon
-                return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item ${active === item.label ? 'active' : ''}`} onClick={() => setActive(item.label)}><Icon size={17} /><span>{!collapsed && item.label}</span>{!collapsed && item.label === 'Risk Management' && <i className="nav-count">!</i>}</button>
-              })}
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="profile-row"><div className="profile-avatar">JP</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}{!collapsed && <ChevronDown size={15} />}</div>
-        </div>
+        <div className="brand"><div className="brand-mark"><Command size={19}/></div>{!collapsed && <div><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">DELIVERY MANAGEMENT</div></div>}<button className="icon-button sidebar-toggle" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar"><Menu size={18}/></button></div>
+        <div className="workspace-switch"><div className="workspace-avatar">PF</div>{!collapsed && <div className="workspace-copy"><strong>Personal workspace</strong><span>Local-first · This device</span></div>}{!collapsed && <ChevronDown size={15}/>}</div>
+        <nav className="nav-list">{['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>{!collapsed && <div className="nav-heading">{group}</div>}{navigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><Icon size={17}/><span>{!collapsed && item.label}</span></button> })}</div>)}</nav>
+        <div className="sidebar-bottom"><div className="profile-row"><div className="profile-avatar">PF</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}</div></div>
       </aside>
 
       <main className="main-area">
-        <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{active}</strong></div>
-          <div className="topbar-actions">
-            <label className="search-trigger"><Search size={16} /><input aria-label="Search workspace" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)} /><kbd>⌘ K</kbd></label>
-            <button className="icon-button" aria-label="Help"><CircleHelp size={18} /></button>
-            <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /></button>
-            <div className="top-avatar">JP</div>
-          </div>
-        </header>
+        <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
 
         <div className="page-content">
-          {active === 'Executive Dashboard' ? (
+          {selected ? (
+            <ProjectProfile project={selected} onBack={() => setSelected(null)} onEdit={() => openEdit(selected)} onArchive={() => void archiveProject(selected)} methodClass={methodClass} healthClass={healthClass}/>
+          ) : active === 'Projects & Portfolio' ? (
             <>
-              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot" /> YOUR DELIVERY OVERVIEW</div><h1>Good afternoon.</h1><p className="page-subtitle">A clear view of delivery health, decisions and what needs attention.</p></div><span className="workspace-tag">PERSONAL WORKSPACE</span></div>
-              {showNotice && <div className="notice"><div className="notice-icon"><Sparkles size={17} /></div><div><strong>Your delivery command centre starts here</strong><span>One connected workspace for Waterfall, Agile and Hybrid delivery — with governance and risk built in.</span></div><button className="notice-close" onClick={() => setShowNotice(false)} aria-label="Dismiss"><X size={16} /></button></div>}
-              <div className="demo-note"><span className="demo-dot" /> Preview workspace · figures and project records are illustrative, not live project data.</div>
-              <section className="metric-grid">
-                {[{ label: 'Active projects', value: '08', note: 'Across your portfolio', icon: BriefcaseBusiness, tone: 'blue' }, { label: 'On-track delivery', value: '75%', note: '6 of 8 projects', icon: Target, tone: 'green' }, { label: 'Open risks', value: '12', note: '3 high exposure', icon: AlertTriangle, tone: 'amber' }, { label: 'Pending decisions', value: '04', note: '2 need attention', icon: ClipboardCheck, tone: 'violet' }].map(m => { const Icon = m.icon; return <article className="metric-card" key={m.label}><div className="metric-top"><span>{m.label}</span><div className={`metric-icon ${m.tone}`}><Icon size={17} /></div></div><div className="metric-value">{m.value}</div><div className="metric-note">{m.note}</div></article> })}
+              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button></div>
+              <div className="portfolio-toolbar"><div className="filter-tabs">{['All', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} onClick={() => setFilter(s)}>{s}</button>)}</div><span className="record-count">{filteredProjects.length} projects</span></div>
+              {error && <div className="inline-error">{error}</div>}
+              <section className="portfolio-card">
+                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
+                {projects.length > 0 && <div className="table-footer"><span>Stored on this device · IndexedDB</span><span>Cloud sync is not connected</span></div>}
               </section>
-              <div className="section-heading"><div><h2>Delivery portfolio</h2><p>Illustrative project records · your actual register will appear here</p></div><button className="text-button" onClick={() => setActive('Projects & Portfolio')}>Explore portfolio <ArrowRight size={15} /></button></div>
-              <section className="portfolio-card"><div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>PROGRESS</th><th>HEALTH</th><th>TARGET DATE</th><th>OWNER</th></tr></thead><tbody>{projects.map(p => <tr key={p.code}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${p.method.toLowerCase()}`}>{p.method}</span></td><td><div className="progress-cell"><div className="progress-track"><div className="progress-fill" style={{ width: `${p.progress}%` }} /></div><span>{p.progress}%</span></div></td><td><span className={`health-pill ${p.tone}`}><i />{p.health}</span></td><td className="date-cell">{p.due}</td><td><div className="owner-avatar">{p.owner}</div></td></tr>)}</tbody></table></div><div className="table-footer"><span>Sample data · 4 illustrative projects</span><button className="text-button" onClick={() => setActive('Projects & Portfolio')}>Open project register <ArrowRight size={14} /></button></div></section>
-              <div className="bottom-grid"><section className="panel"><div className="panel-heading"><div><h2>Delivery priorities</h2><p>Examples of the actions this workspace will surface</p></div><span className="small-count">03</span></div><div className="action-list">{['Review UAT entry criteria','Update API dependency risk','Confirm sprint scope'].map((t,i)=><div className="action-item" key={t}><div className={`action-marker ${i===1?'red':i===2?'violet':'amber'}`}><AlertTriangle size={16}/></div><div className="action-copy"><strong>{t}</strong><span>{['Core Banking Modernisation','Customer 360 Platform','Payments Regulatory Upgrade'][i]}</span></div><span className="action-date">{i===2?'Tomorrow':'Today'}</span></div>)}</div><button className="panel-link" onClick={() => setActive('Governance Centre')}>Open governance centre <ArrowRight size={14}/></button></section>
-              <section className="panel intelligence-panel"><div className="panel-heading"><div><div className="intelligence-label"><Sparkles size={14}/> DELIVERY INTELLIGENCE</div><h2>Early signals</h2><p>Explainable delivery insights</p></div><div className="pulse-icon"><Activity size={18}/></div></div><div className="signal-card"><div className="signal-top"><span className="signal-dot amber-dot"/> SAMPLE SIGNAL</div><strong>Dependency exposure</strong><p>When enabled, ProjectFlow will flag dependencies that could affect upcoming milestones and show the evidence behind each signal.</p><button onClick={() => setActive('Delivery Intelligence')}>Explore intelligence <ArrowRight size={13}/></button></div><div className="signal-foot"><ShieldCheck size={14}/> Insights will show their source and calculation.</div></section></div>
             </>
-          ) : selectedPage ? (
-            <>
-              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/>{selectedPage.eyebrow}</div><h1>{active}</h1><p className="page-subtitle">{selectedPage.description}</p></div><div className="page-icon"><SelectedIcon size={23}/></div></div>
-              <div className="demo-note"><span className="demo-dot"/> Module blueprint · these are planned capabilities; live records and workflows will be added incrementally.</div>
-              <section className="module-metrics">{selectedPage.cards.map(card=><article className="module-metric" key={card.title}><span>{card.title}</span><strong>{card.value}</strong><small>{card.note}</small></article>)}</section>
-              <div className="module-section-grid">{selectedPage.sections.map((section,i)=><section className="module-card" key={section.title}><div className="module-card-head"><div className="module-card-icon"><Blocks size={17}/></div><span className="module-index">0{i+1}</span></div><h2>{section.title}</h2><p>{section.description}</p><ul>{section.items.map(item=><li key={item}><CheckCircle2 size={14}/><span>{item}</span></li>)}</ul><div className="module-card-foot"><span>PLANNED CAPABILITY</span><ArrowRight size={15}/></div></section>)}</div>
-              <section className="roadmap-panel"><div className="roadmap-icon"><BookOpenCheck size={18}/></div><div><strong>Built in increments, not mock buttons</strong><p>Next, we’ll turn this module blueprint into working screens with real local data, usable forms and connected workflows. Your existing navigation will stay consistent.</p></div></section>
-            </>
-          ) : null}
-          <footer className="app-footer"><span>PROJECTFLOW <b>0.2.0</b></span><span>Local-first foundation <i/> Cloud sync is planned, not connected</span></footer>
+          ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
+            <Dashboard projects={projects} loading={loading} onCreate={openCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
+          ) : (
+            <ModulePlaceholder active={active} onProjects={() => setActive('Projects & Portfolio')}/>
+          )}
+          <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
       </main>
+
+      {modal && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setModal(false) }}><section className="project-modal" role="dialog" aria-modal="true" aria-labelledby="project-modal-title"><div className="modal-heading"><div><div className="eyebrow">PROJECT FOUNDATION</div><h2 id="project-modal-title">{editing ? 'Edit project' : 'Create a project'}</h2><p>One project record will connect the delivery workflows that follow.</p></div><button className="icon-button" onClick={() => setModal(false)} aria-label="Close"><X size={19}/></button></div><form onSubmit={saveProject}><div className="form-grid"><label className="field full"><span>Project name <b>*</b></span><input autoFocus value={form.name} onChange={e => setForm({...form,name:e.target.value})} placeholder="e.g. Core Banking Modernisation" required/></label><label className="field"><span>Project code <b>*</b></span><input value={form.code} onChange={e => setForm({...form,code:e.target.value})} placeholder="e.g. CBM-001" required/></label><label className="field"><span>Methodology</span><select value={form.methodology} onChange={e => setForm({...form,methodology:e.target.value as Methodology})}>{methods.map(m => <option key={m}>{m}</option>)}</select></label><label className="field full"><span>Objective / business outcome</span><textarea rows={3} value={form.objective} onChange={e => setForm({...form,objective:e.target.value})} placeholder="What outcome is this project expected to deliver?"/></label><label className="field"><span>Sponsor</span><input value={form.sponsor} onChange={e => setForm({...form,sponsor:e.target.value})} placeholder="Executive sponsor"/></label><label className="field"><span>Delivery owner</span><input value={form.deliveryOwner} onChange={e => setForm({...form,deliveryOwner:e.target.value})} placeholder="Project / delivery lead"/></label><label className="field"><span>Start date</span><input type="date" value={form.startDate} onChange={e => setForm({...form,startDate:e.target.value})}/></label><label className="field"><span>Target date</span><input type="date" value={form.targetDate} onChange={e => setForm({...form,targetDate:e.target.value})}/></label><label className="field"><span>Priority</span><select value={form.priority} onChange={e => setForm({...form,priority:e.target.value as ProjectPriority})}>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label className="field"><span>Status</span><select value={form.status} onChange={e => setForm({...form,status:e.target.value as ProjectStatus})}>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>{error && <div className="inline-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setModal(false)}>Cancel</button><button type="submit" className="primary-button"><Check size={16}/>{editing ? 'Save changes' : 'Create project'}</button></div></form></section></div>}
     </div>
   )
+}
+
+function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { projects: Project[]; loading: boolean; onCreate: () => void; onOpenRegister: () => void; onSelect: (project: Project) => void }) {
+  const active = projects.filter(p => p.status === 'Active').length
+  const atRisk = projects.filter(p => p.health === 'At Risk' || p.health === 'Delayed').length
+  const onTrack = projects.filter(p => p.health === 'On Track').length
+  return <><div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> DELIVERY COMMAND CENTRE</div><h1>Your delivery, connected.</h1><p className="page-subtitle">A live view of the projects and delivery commitments in this workspace.</p></div><button className="primary-button" onClick={onCreate}><Plus size={16}/> New project</button></div><section className="metric-grid">{[{label:'Total projects',value:loading?'…':projects.length,note:'In your register',icon:BriefcaseBusiness,tone:'blue'},{label:'Active projects',value:loading?'…':active,note:'Currently delivering',icon:Target,tone:'green'},{label:'On-track health',value:loading?'…':onTrack,note:'Health assessed',icon:Activity,tone:'violet'},{label:'Needs attention',value:loading?'…':atRisk,note:'At risk or delayed',icon:AlertTriangle,tone:'amber'}].map(m=>{const Icon=m.icon;return <article className="metric-card" key={m.label}><div className="metric-top"><span>{m.label}</span><div className={`metric-icon ${m.tone}`}><Icon size={17}/></div></div><div className="metric-value">{m.value}</div><div className="metric-note">{m.note}</div></article>})}</section><div className="section-heading"><div><h2>Delivery portfolio</h2><p>Actual records from your local project register</p></div><button className="text-button" onClick={onOpenRegister}>Open register <ArrowRight size={14}/></button></div><section className="portfolio-card">{loading ? <div className="empty-state">Loading delivery portfolio…</div> : projects.length === 0 ? <div className="empty-state compact"><div className="empty-icon"><Sparkles size={22}/></div><h2>No projects yet</h2><p>Create a project to activate your delivery command centre. No sample metrics or fabricated project records are shown.</p><button className="primary-button" onClick={onCreate}><Plus size={16}/> Create first project</button></div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHOD</th><th>STATUS</th><th>HEALTH</th><th>TARGET DATE</th></tr></thead><tbody>{projects.slice(0,6).map(p=><tr key={p.id} className="clickable-row" onClick={()=>onSelect(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${p.methodology.toLowerCase()}`}>{p.methodology}</span></td><td><span className={`status-pill ${p.status.toLowerCase().replaceAll(' ','-')}`}>{p.status}</span></td><td><span className={`health-pill ${p.health==='On Track'?'green':p.health==='At Risk'?'amber':p.health==='Delayed'?'red':'neutral'}`}>{p.health}</span></td><td className="date-cell">{p.targetDate||'Not set'}</td></tr>)}</tbody></table></div>}</section><div className="differentiator-grid"><article><Sparkles size={18}/><strong>Delivery Intelligence</strong><p>Explainable early warnings based on real milestone, risk and dependency data.</p></article><article><Workflow size={18}/><strong>Hybrid-native execution</strong><p>Governance and iterative team delivery in one connected model.</p></article><article><ShieldCheck size={18}/><strong>Governance automation</strong><p>Evidence, decisions and stage gates connected to the work they control.</p></article></div></>
+}
+
+function ProjectProfile({ project, onBack, onEdit, onArchive, methodClass, healthClass }: { project: Project; onBack: () => void; onEdit: () => void; onArchive: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string }) {
+  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div><div className="profile-actions"><button className="secondary-button" onClick={onArchive}><Archive size={15}/> Archive</button><button className="primary-button" onClick={onEdit}>Edit project</button></div></div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong>{project.status}</strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
+}
+
+function ModulePlaceholder({ active, onProjects }: { active: string; onProjects: () => void }) {
+  return <><div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> CONNECTED DELIVERY WORKSPACE</div><h1>{active}</h1><p className="page-subtitle">This module will work from the same project records and shared delivery data.</p></div></div><section className="module-empty"><div className="empty-icon"><Workflow size={24}/></div><h2>Built on the project foundation</h2><p>Project register and local persistence are now the source of truth. The next workflow increments will connect this module to each project's lifecycle, work, plans, risks and governance records.</p><button className="secondary-button" onClick={onProjects}>Open project register <ArrowRight size={15}/></button></section></>
 }
 
 export default App
