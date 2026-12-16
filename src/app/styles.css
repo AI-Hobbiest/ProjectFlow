@@ -885,3 +885,46 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
 }
 
 .app-shell:has(>.app-sidebar.sidebar-collapsed){grid-template-columns:76px minmax(0,1fr)!important}
+
+
+/* Unified workspace surface: one canvas across sidebar, header and content. */
+.app-shell.theme-light{
+  --workspace-canvas:#f6f4f8;
+  --frame-divider:transparent;
+}
+.app-shell.theme-dark{
+  --workspace-canvas:#171526;
+  --frame-divider:transparent;
+}
+.app-shell,
+.app-shell>.app-sidebar,
+.app-shell>.main-area,
+.app-shell .workspace-header,
+.app-shell .page-content{
+  background:var(--workspace-canvas)!important;
+}
+.app-shell>.app-sidebar{
+  border-right:0!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+}
+.app-shell>.app-sidebar::-webkit-scrollbar,
+.app-shell .nav-list::-webkit-scrollbar{
+  display:none!important;
+  width:0!important;
+  height:0!important;
+}
+.app-shell>.app-sidebar,
+.app-shell .nav-list{
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+}
+.app-shell .nav-list{
+  overflow-y:auto!important;
+  overflow-x:hidden!important;
+}
+.app-shell .workspace-header{
+  border-bottom:0!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
