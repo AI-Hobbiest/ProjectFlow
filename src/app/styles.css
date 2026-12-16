@@ -530,3 +530,94 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
 @media(max-width:700px){
   .topbar{position:sticky;top:0;z-index:15}
 }
+
+
+/* Layout refinement: tighter rhythm, clear column boundaries and resilient navigation. */
+.app-shell{align-items:flex-start;gap:0}
+.command-sidebar{flex:0 0 276px;width:276px;margin:10px 0 10px 10px;min-width:0;z-index:6}
+.command-sidebar.sidebar-collapsed{flex-basis:78px;width:78px}
+.main-area{flex:1 1 0%;width:0;min-width:0;max-width:100%;overflow:clip}
+.topbar{position:sticky;top:0;z-index:5;width:100%;min-width:0;padding-inline:clamp(16px,2.2vw,30px)}
+.breadcrumb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar-actions{flex:0 0 auto;gap:10px}
+.page-content{width:100%;max-width:1600px;padding:26px clamp(18px,2.2vw,30px) 22px}
+.welcome-row{margin-bottom:16px}
+.metric-grid{gap:10px;margin-bottom:18px}
+.studio-grid{gap:12px}
+.studio-panel{padding:18px}
+.studio-hero{margin-bottom:15px;padding:28px 32px;min-height:220px}
+.studio-metrics{margin-bottom:16px}
+.studio-signoff{margin-top:13px;padding:12px 15px}
+.command-brand{margin-bottom:18px}
+.command-workspace{margin-bottom:17px}
+.command-nav .nav-group{margin-bottom:14px}
+.command-nav-item{height:42px;margin:2px 0}
+.command-bottom{padding-top:11px}
+.metric-card,.module-card,.profile-card{padding:14px 15px}
+.section-heading,.panel-heading{margin-bottom:10px}
+
+/* Stronger readable typography, especially muted labels on the light canvas. */
+.theme-light{--ink:#211f32;--muted:#555467;--quiet:#6f6d80}
+.theme-light .page-subtitle,.theme-light .studio-panel-heading p,
+.theme-light .metric-note,.theme-light .metric-top,.theme-light .record-count,
+.theme-light .target-row time,.theme-light .studio-project-copy small,
+.theme-light .app-footer{color:#666477}
+.theme-light .eyebrow,.theme-light .panel-kicker,.theme-light .studio-signoff span{color:#625f75}
+.theme-light .command-nav .nav-heading{color:#706b83}
+.theme-light .command-nav-item{color:#4e4a63}
+.theme-light .command-workspace .workspace-copy>span:last-child{color:#625d75}
+.theme-light .command-profile .profile-copy span{color:#625d75}
+.theme-light th{color:#666477}
+.theme-light td,.theme-light .project-code{color:#555f70}
+.theme-light .module-card>p,.theme-light .module-card li,
+.theme-light .empty-state p,.theme-light .module-empty p{color:#5f6071}
+
+/* Tablet: reserve a compact icon rail so the content never collides with navigation. */
+@media(max-width:1100px){
+  .command-sidebar,.command-sidebar.sidebar-collapsed{flex:0 0 78px;width:78px;padding:16px 9px 12px}
+  .command-brand{justify-content:center;padding:0;margin-bottom:17px}
+  .command-brand .command-wordmark,.command-toggle,.command-workspace .workspace-copy,
+  .command-workspace>svg,.command-nav .nav-heading,.command-nav-label,
+  .command-active-indicator,.command-create>div,.command-create kbd,
+  .command-profile .profile-copy,.command-profile>.icon-button{display:none}
+  .command-workspace{height:52px;justify-content:center;padding:6px;margin:0 0 16px}
+  .command-nav .nav-group{margin-bottom:10px}
+  .command-nav-item{justify-content:center;padding:0;gap:0;height:42px}
+  .command-create{justify-content:center;padding:7px}
+  .command-profile{justify-content:center;padding:12px 0 0}
+  .page-content{padding:22px 20px}
+  .topbar{height:68px;padding-inline:20px}
+}
+@media(max-width:760px){
+  .command-sidebar,.command-sidebar.sidebar-collapsed{flex-basis:60px;width:60px;height:calc(100vh - 12px);min-height:0;top:6px;margin:6px 0 6px 6px;padding:12px 6px 9px;border-radius:17px}
+  .command-mark{width:36px;height:36px}
+  .command-brand{height:38px;margin-bottom:13px}
+  .command-workspace{height:43px;margin-bottom:12px}
+  .command-workspace .workspace-avatar{width:31px;height:31px}
+  .command-nav .nav-group{margin-bottom:8px}
+  .command-nav-item{height:39px}
+  .command-nav-icon{width:29px;height:29px}
+  .command-bottom{padding-top:8px}
+  .command-create>span{width:30px;height:30px}
+  .command-profile .profile-avatar{width:29px;height:29px}
+  .topbar{height:58px;padding-inline:10px;gap:8px}
+  .breadcrumb{font-size:11px;gap:6px}
+  .topbar-actions{gap:3px}
+  .topbar-actions .icon-button{width:30px;height:30px}
+  .top-avatar{width:28px;height:28px}
+  .search-trigger{margin:0;padding:7px}
+  .search-trigger input{display:none}
+  .page-content{padding:18px 12px 18px}
+  .welcome-row{gap:10px;flex-wrap:wrap}
+  .studio-hero{padding:22px 18px;min-height:205px}
+}
+@media(max-width:420px){
+  .command-sidebar,.command-sidebar.sidebar-collapsed{flex-basis:52px;width:52px;margin-left:4px;padding-inline:4px}
+  .command-nav-icon{width:27px;height:27px}
+  .topbar{padding-inline:7px}
+  .breadcrumb span:first-child,.crumb-slash{display:none}
+  .topbar-actions .icon-button[aria-label="Help"]{display:none}
+  .page-content{padding-inline:10px}
+  .studio-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .studio-metric{min-width:0}
+}
