@@ -419,3 +419,114 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
 .theme-dark .studio-metric.blue{--metric-glow:#24324c}.theme-dark .studio-metric.green{--metric-glow:#1d3a39}.theme-dark .studio-metric.violet{--metric-glow:#30294c}.theme-dark .studio-metric.amber{--metric-glow:#40352b}
 @media(max-width:1050px){.hero-art{right:3%;opacity:.72}.studio-hero-copy{max-width:58%}.health-visual{gap:20px}.health-donut{width:125px;height:125px}}
 @media(max-width:700px){.studio-hero{min-height:230px;padding:25px 22px;border-radius:19px}.studio-hero h1{font-size:31px;max-width:280px}.studio-hero p{font-size:13px;max-width:280px}.studio-hero-copy{max-width:100%}.hero-art{right:-90px;opacity:.23}.hero-index{right:18px;bottom:14px}.hero-actions{gap:12px;flex-wrap:wrap}.studio-grid{grid-template-columns:1fr;gap:12px}.portfolio-panel{grid-column:auto}.studio-panel{padding:18px;border-radius:16px}.health-visual{gap:20px}.health-donut{width:112px;height:112px}.health-donut strong{font-size:25px}.health-legend{gap:11px}.studio-project-row{gap:8px}.studio-project-row .health-pill{font-size:9px}.studio-signoff{align-items:flex-start}.studio-signoff>span{display:none}.studio-metrics{margin-bottom:14px}.studio-metric{min-height:112px;padding:14px}.studio-metric .metric-value{font-size:27px}.studio-panel-heading h2{font-size:17px}.target-row{grid-template-columns:10px minmax(0,1fr);}.target-row time{grid-column:2}.theme-toggle{width:34px;height:34px}}
+
+
+/* ProjectFlow visual direction v2 — violet + coral, theme-aware command rail */
+:root{
+  --brand-primary:#6857e8;
+  --brand-primary-strong:#5543d4;
+  --brand-primary-soft:#efedff;
+  --brand-accent:#ff795f;
+  --brand-accent-soft:#fff0eb;
+  --lime:#ff795f;
+  --blue:#6857e8;
+  --blue-soft:#efedff;
+}
+.app-shell.theme-light{
+  --canvas:#f7f5f2;--paper:#fffdfa;--ink:#25243a;--muted:#706e82;--quiet:#9693a3;
+  --line:#eae6e1;--track:#eeebf0;--surface-soft:#f6f3f0;--row-hover:#f7f4ff;
+  --accent:#6857e8;--accent-soft:#efedff;
+}
+.app-shell.theme-dark{
+  --canvas:#151421;--paper:#201e30;--ink:#f4f1fb;--muted:#b4afc6;--quiet:#89849e;
+  --line:#353147;--track:#39354c;--surface-soft:#28253a;--row-hover:#2b2740;
+  --accent:#b4a9ff;--accent-soft:#332e4c;
+}
+/* Light theme: the navigation becomes a light, editorial rail rather than staying dark. */
+.theme-light .command-sidebar{
+  background:linear-gradient(160deg,#fffdfa 0%,#f1eefb 100%);
+  border:1px solid #e8e2f4;
+  box-shadow:0 18px 48px rgba(62,49,100,.09),inset 0 1px 0 #ffffff;
+}
+.theme-light .command-brand .brand-name{color:#29263e}
+.theme-light .command-brand .brand-name span{color:#6857e8}
+.theme-light .command-brand .brand-caption{color:#9690a8}
+.theme-light .command-mark{background:linear-gradient(145deg,#7768f1,#5d4cdb);color:#fff;box-shadow:0 8px 22px #6857e82b}
+.theme-light .command-toggle{color:#77728d}
+.theme-light .command-toggle:hover{background:#6857e812;color:#423b65}
+.theme-light .command-workspace{background:linear-gradient(115deg,#ffffff,#f5f1ff);border-color:#e7e1f2}
+.theme-light .command-workspace .workspace-avatar{background:#e9e4ff;color:#6857e8}
+.theme-light .command-workspace .workspace-copy .workspace-kicker{color:#918aa7}
+.theme-light .command-workspace .workspace-copy strong{color:#302b49}
+.theme-light .command-workspace .workspace-copy>span:last-child{color:#89839a}
+.theme-light .command-workspace>svg{color:#8c85a1}
+.theme-light .command-nav .nav-heading{color:#9690a5}
+.theme-light .command-nav-item{color:#69657c}
+.theme-light .command-nav-item:hover{background:#6857e80d;color:#40385f}
+.theme-light .command-nav-item:hover .command-nav-icon{background:#6857e812;color:#6857e8}
+.theme-light .command-nav-item.active{background:linear-gradient(100deg,#e8e3ff,#f3f0ff);color:#5142bf;box-shadow:inset 0 0 0 1px #d9d1ff}
+.theme-light .command-nav-item.active:before{background:#6857e8}
+.theme-light .command-nav-item.active .command-nav-icon{background:#6857e8;color:#fff;box-shadow:0 4px 13px #6857e82c}
+.theme-light .command-active-indicator{background:#ff795f;box-shadow:0 0 0 4px #ff795f1a}
+.theme-light .command-bottom{border-color:#e6e0ed}
+.theme-light .command-create{background:linear-gradient(110deg,#fff0eb,#fff8f4);border-color:#ffd7cc;color:#9b4d40}
+.theme-light .command-create:hover{background:linear-gradient(110deg,#ffe7df,#fff2ed);border-color:#ffbcae}
+.theme-light .command-create>span{background:#ff795f;color:#fff}
+.theme-light .command-create strong{color:#703e39}
+.theme-light .command-create small{color:#a76c61}
+.theme-light .command-create kbd{color:#a76c61;border-color:#ffc9bd}
+.theme-light .command-profile{border-color:#e9e3ee}
+.theme-light .command-profile .profile-avatar{background:#e7e2f4;color:#5a5076;border-color:#dcd5e9}
+.theme-light .command-profile .profile-copy strong{color:#38334c}
+.theme-light .command-profile .profile-copy span{color:#8e879e}
+.theme-light .command-profile>.icon-button{color:#817a93}
+/* Dark theme keeps the command rail deep, but uses the new violet/coral identity. */
+.theme-dark .command-sidebar{
+  background:linear-gradient(160deg,#26233a 0%,#191827 72%,#211e32 100%);
+  border-color:#3b3652;
+}
+.theme-dark .command-mark{background:linear-gradient(145deg,#9b8cff,#6857e8);color:#fff;box-shadow:0 8px 22px #6857e83b}
+.theme-dark .command-brand .brand-name span{color:#ff927d}
+.theme-dark .command-workspace .workspace-avatar{background:#40385f;color:#d4ccff}
+.theme-dark .command-nav-item.active{background:linear-gradient(100deg,#6857e83b,#6857e817);color:#e6e0ff;box-shadow:inset 0 0 0 1px #8f80f044}
+.theme-dark .command-nav-item.active:before{background:#a99cff}
+.theme-dark .command-nav-item.active .command-nav-icon{background:#8b7af2;color:#fff;box-shadow:0 4px 13px #6857e83b}
+.theme-dark .command-active-indicator{background:#ff927d;box-shadow:0 0 0 4px #ff927d1a}
+.theme-dark .command-create{background:linear-gradient(110deg,#ff795f25,#ff795f0d);border-color:#ff927d55;color:#ffe1da}
+.theme-dark .command-create>span{background:#ff795f;color:#241c2b}
+.theme-dark .command-create strong{color:#ffe9e4}
+.theme-dark .command-create small{color:#c69a93}
+.theme-dark .command-create kbd{color:#d6a49b;border-color:#ff927d44}
+.theme-dark .command-profile .profile-avatar{background:#40385f;color:#f0ecff;border-color:#ffffff1c}
+/* Carry the new palette through actions, accents and the dashboard artwork. */
+.primary-button{background:#6857e8;box-shadow:0 7px 18px #6857e82b}
+.primary-button:hover{background:#5543d4;box-shadow:0 10px 22px #6857e83b}
+.text-button,.panel-link,.inline-action{color:#6857e8}
+.filter-tabs button.selected{background:#efedff;border-color:#ded9ff;color:#5543d4}
+.studio-hero{background:linear-gradient(112deg,#27233f 0%,#493b79 55%,#87516d 100%);box-shadow:0 18px 42px rgba(63,48,105,.16)}
+.studio-hero:after{background:radial-gradient(ellipse,#ff795f42,transparent 68%)}
+.studio-hero .eyebrow-dot{background:#ff927d;box-shadow:0 0 0 4px #ff927d24}
+.studio-hero .primary-button{background:#ff795f;color:#2c2030;box-shadow:0 8px 24px #ff795f28}
+.studio-hero .primary-button:hover{background:#ff927d}
+.hero-link:hover{color:#ff927d}
+.hero-orbit{border-color:#c7baff55}
+.orbit-two{border-color:#ff927d55}
+.hero-core{color:#d5caff;box-shadow:0 0 45px #a58bff55,inset 0 1px #ffffff35}
+.hero-node{color:#cfc5ff}
+.node-two{color:#ff9b88}.node-three{color:#f5c4e8}
+.health-legend span{color:var(--muted)}
+.method-bar i{background:linear-gradient(90deg,#6857e8,#ff927d)}
+.quick-actions button:hover{border-color:#b9adff;background:var(--accent-soft)}
+.theme-dark .studio-hero{background:linear-gradient(112deg,#211d35 0%,#382d60 55%,#623c59 100%);border-color:#494064}
+.theme-dark .topbar{background:rgba(28,26,42,.88);border-color:#353147}
+.theme-light .topbar{background:rgba(255,253,250,.9);border-color:#eae6e1}
+/* Keep the complete brand/search/action bar visible while the workspace scrolls. */
+.topbar{
+  position:sticky;top:0;z-index:15;
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+}
+.main-area{min-width:0;overflow:visible}
+@media(max-width:700px){
+  .topbar{position:sticky;top:0;z-index:15}
+}
