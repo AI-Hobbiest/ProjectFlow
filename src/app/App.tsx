@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { projectRepository } from '../data/dexieProjectRepository'
+import PhaseOneModules from './PhaseOneModules'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -130,7 +131,7 @@ function App() {
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
             <Dashboard projects={projects} loading={loading} onCreate={openCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
           ) : (
-            <ModulePlaceholder active={active} onProjects={() => setActive('Projects & Portfolio')}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
