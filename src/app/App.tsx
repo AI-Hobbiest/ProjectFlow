@@ -85,11 +85,28 @@ function App() {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
-        <div className="brand"><div className="brand-mark"><Command size={19}/></div>{!collapsed && <div><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">DELIVERY MANAGEMENT</div></div>}<button className="icon-button sidebar-toggle" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar"><Menu size={18}/></button></div>
-        <div className="workspace-switch"><div className="workspace-avatar">PF</div>{!collapsed && <div className="workspace-copy"><strong>Personal workspace</strong><span>Local-first · This device</span></div>}{!collapsed && <ChevronDown size={15}/>}</div>
-        <nav className="nav-list">{['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>{!collapsed && <div className="nav-heading">{group}</div>}{navigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><Icon size={17}/><span>{!collapsed && item.label}</span></button> })}</div>)}</nav>
-        <div className="sidebar-bottom"><div className="profile-row"><div className="profile-avatar">PF</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}</div></div>
+      <aside className={`sidebar command-sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
+        <div className="brand command-brand">
+          <div className="brand-mark command-mark"><Command size={19}/></div>
+          {!collapsed && <div className="command-wordmark"><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">MAKE DELIVERY MOVE</div></div>}
+          <button className="icon-button sidebar-toggle command-toggle" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle navigation"><Menu size={18}/></button>
+        </div>
+        <div className="workspace-switch command-workspace">
+          <div className="workspace-avatar"><Activity size={17}/></div>
+          {!collapsed && <div className="workspace-copy"><span className="workspace-kicker">YOUR SPACE</span><strong>Personal workspace</strong><span>Local-first · This device</span></div>}
+          {!collapsed && <ChevronDown size={15}/>}
+        </div>
+        <nav className="nav-list command-nav">
+          {['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>
+            {!collapsed && <div className="nav-heading">{({WORKSPACE:'YOUR OVERVIEW',DELIVERY:'DELIVERY STUDIO',CONTROL:'CONTROL ROOM',INSIGHTS:'SIGNALS & INSIGHTS',SETUP:'WORKSPACE SETUP'} as Record<string,string>)[group]}</div>}
+            {navigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon"><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
+          </div>)}
+        </nav>
+        <div className="sidebar-bottom command-bottom">
+          {!collapsed && <button className="command-create" onClick={openCreate}><span><Plus size={17}/></span><div><strong>New project</strong><small>Start something great</small></div><kbd>N</kbd></button>}
+          {collapsed && <button className="command-create command-create-compact" onClick={openCreate} title="New project"><Plus size={19}/></button>}
+          <div className="profile-row command-profile"><div className="profile-avatar">PF</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}{!collapsed && <button className="icon-button" aria-label="Profile settings"><Settings2 size={17}/></button>}</div>
+        </div>
       </aside>
 
       <main className="main-area">
