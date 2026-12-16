@@ -5,8 +5,8 @@ import {
   LayoutDashboard, ListTodo, Menu, Plus, Search, Settings2, ShieldCheck,
   Sparkles, Target, Users, Workflow, X,
 } from 'lucide-react'
-import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from './domain/project'
-import { projectRepository } from './data/dexieProjectRepository'
+import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
+import { projectRepository } from '../data/dexieProjectRepository'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -52,7 +52,6 @@ function App() {
   }
   useEffect(() => { void refresh() }, [])
 
-  const activeProjects = projects.filter(p => p.status === 'Active' || p.status === 'Proposed')
   const filteredProjects = useMemo(() => projects.filter(p => {
     const matches = [p.name, p.code, p.sponsor, p.deliveryOwner].join(' ').toLowerCase().includes(query.toLowerCase())
     return matches && (filter === 'All' || p.status === filter)
