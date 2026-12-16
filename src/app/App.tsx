@@ -87,7 +87,7 @@ function App() {
 
   return (
     <div className={`app-shell ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
-      <aside className={`sidebar command-sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
+      <aside className={`app-sidebar command-sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
         <div className="brand command-brand">
           <div className="brand-mark command-mark"><Command size={19}/></div>
           {!collapsed && <div className="command-wordmark"><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">MAKE DELIVERY MOVE</div></div>}
@@ -112,7 +112,7 @@ function App() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
+        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
 
         <div className="page-content">
           {selected ? (
