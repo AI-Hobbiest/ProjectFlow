@@ -21,6 +21,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [canManagePool, setCanManagePool] = useState(false)
+  const [canViewResources, setCanViewResources] = useState(true)
   const [allowedProjectIds, setAllowedProjectIds] = useState<string[]>([])
 
   const refresh = async () => {
@@ -40,6 +41,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
     setCanManagePool(portfolioAdmin)
     const scoped = memberships.filter(item => item.userId === selectedUserId && item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => item.projectId)
     setAllowedProjectIds(portfolioAdmin ? projectRows.map(item => item.id) : scoped)
+    setCanViewResources(portfolioAdmin || scoped.length > 0)
   }
 
   useEffect(() => { void refresh() }, [selectedUserId])
@@ -112,6 +114,8 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   }
   const employeeName = (id: string) => employees.find(item => item.id === id)?.fullName || 'Employee unavailable'
   const projectName = (id: string) => { const item = projects.find(project => project.id === id); return item ? item.code + ' · ' + item.name : 'Project unavailable' }
+
+  if (!canViewResources) return <section className="studio-panel"><span className="panel-kicker">ACCESS RESTRICTED</span><h2>Resource Management is not assigned to this user</h2><p>Workspace resource administration is available to Administrators, Delivery Partners and Client Partners. Project Managers and Backup PMs can manage allocations only for their assigned projects.</p></section>
 
   return <div className="employee-resource-management">
     <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
