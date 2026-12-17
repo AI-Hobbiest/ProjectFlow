@@ -1,0 +1,238 @@
+import { useEffect, useMemo, useState } from 'react'
+import { database } from '../data/dexieProjectRepository'
+import { projectRepository } from '../data/dexieProjectRepository'
+import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
+import type { Project } from '../domain/project'
+import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
+
+const timestamp = () => new Date().toISOString()
+
+export default function UserRoleManagement() {
+  const [users, setUsers] = useState<WorkspaceUser[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [assignments, setAssignments] = useState<ProjectAssignment[]>([])
+  const [displayName, setDisplayName] = useState('')
+  const [email, setEmail] = useState('')
+  const [workspaceRole, setWorkspaceRole] = useState<WorkspaceRole | ''>('')
+  const [assignmentUserId, setAssignmentUserId] = useState('')
+  const [assignmentProjectId, setAssignmentProjectId] = useState('')
+  const [assignmentRole, setAssignmentRole] = useState<ProjectRole>('Team Member')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [updateMode, setUpdateMode] = useState(false)
+
+  const refresh = async () => {
+    const [userRows, projectRows, membershipRows] = await Promise.all([
+      database.users.orderBy('displayName').toArray(),
+      projectRepository.list(),
+      database.memberships.toArray(),
+    ])
+    setUsers(userRows)
+    setProjects(projectRows)
+    setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+    if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
+      setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
+    }
+    if (!assignmentProjectId && projectRows[0]) setAssignmentProjectId(projectRows[0].id)
+  }
+
+  useEffect(() => { void refresh() }, [])
+
+  const activeUsers = useMemo(() => users.filter(user => user.status === 'Active'), [users])
+  const assignmentCount = assignments.filter(assignment => assignment.active !== false).length
+
+  const addUser = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!updateMode) return
+    setError('')
+    setMessage('')
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!displayName.trim() || !normalizedEmail) return
+    setBusy(true)
+    try {
+      const duplicate = users.some(user => user.email.toLowerCase() === normalizedEmail)
+      if (duplicate) throw new Error('A user with this email address already exists.')
+      const now = timestamp()
+      const user: WorkspaceUser = {
+        id: crypto.randomUUID(),
+        displayName: displayName.trim(),
+        email: normalizedEmail,
+        workspaceRole: workspaceRole || null,
+        status: 'Active',
+        createdAt: now,
+        updatedAt: now,
+      }
+      await database.users.add(user)
+      setDisplayName('')
+      setEmail('')
+      setWorkspaceRole('')
+      setMessage('User added to the local workspace directory.')
+      await refresh()
+      setAssignmentUserId(user.id)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to add this user.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const changeWorkspaceRole = async (user: WorkspaceUser, value: string) => {
+    if (!updateMode) return
+    await database.users.update(user.id, {
+      workspaceRole: (value || null) as WorkspaceRole | null,
+      updatedAt: timestamp(),
+    })
+    await refresh()
+  }
+
+  const toggleUserStatus = async (user: WorkspaceUser) => {
+    if (!updateMode) return
+    const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
+    await database.transaction('rw', database.users, database.memberships, async () => {
+      await database.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
+      if (nextStatus === 'Inactive') {
+        const current = await database.memberships.where('userId').equals(user.id).toArray()
+        await Promise.all(current.map(item => database.memberships.update(item.id, {
+          active: false,
+          updatedAt: timestamp(),
+        })))
+      }
+    })
+    setMessage(nextStatus === 'Inactive'
+      ? 'User deactivated. All project assignments have also been deactivated.'
+      : 'User reactivated. Previous project assignments remain inactive until explicitly reassigned.')
+    await refresh()
+  }
+
+  const saveAssignment = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!updateMode) return
+    setError('')
+    setMessage('')
+    const user = users.find(item => item.id === assignmentUserId)
+    if (!user || user.status !== 'Active') {
+      setError('Choose an active workspace user.')
+      return
+    }
+    if (!projects.some(project => project.id === assignmentProjectId)) {
+      setError('Choose a project before assigning a project role.')
+      return
+    }
+    const validation = validateProjectRoleAssignment(assignmentProjectId, assignmentUserId, assignmentRole, assignments)
+    if (validation) {
+      setError(validation)
+      return
+    }
+    setBusy(true)
+    try {
+      const now = timestamp()
+      const existing = await database.memberships
+        .where('[projectId+userId]')
+        .equals([assignmentProjectId, assignmentUserId])
+        .first()
+      if (existing) {
+        await database.memberships.put({ ...existing, role: assignmentRole, active: true, updatedAt: now })
+        setMessage('Project assignment updated.')
+      } else {
+        await database.memberships.add({
+          id: crypto.randomUUID(),
+          projectId: assignmentProjectId,
+          userId: assignmentUserId,
+          role: assignmentRole,
+          active: true,
+          createdAt: now,
+          updatedAt: now,
+        })
+        setMessage('Project assignment created.')
+      }
+      await refresh()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save this project assignment.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deactivateAssignment = async (assignment: ProjectAssignment) => {
+    if (!updateMode) return
+    await database.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
+    setMessage('Project assignment deactivated.')
+    await refresh()
+  }
+
+  const userName = (id: string) => users.find(user => user.id === id)?.displayName || 'Unknown user'
+  const projectName = (id: string) => {
+    const project = projects.find(item => item.id === id)
+    return project ? `${project.code} · ${project.name}` : 'Project no longer available'
+  }
+
+  return <div className="user-role-management">
+    <section className="studio-panel" style={{ marginBottom: 16 }}>
+      <div className="studio-panel-heading">
+        <div>
+          <span className="panel-kicker">WORKSPACE DIRECTORY</span>
+          <h2>Users & workspace roles</h2>
+          <p>Add people to the workspace and allocate portfolio-level responsibilities.</p>
+        </div>
+        <button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button>
+        <div className="role-summary">
+          <strong>{users.length}</strong><span>Users</span>
+          <strong>{activeUsers.length}</strong><span>Active</span>
+        </div>
+      </div>
+      <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
+        <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
+        <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
+        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
+      </form>
+      <div className="table-wrap" style={{ marginTop: 16 }}>
+        <table>
+          <thead><tr><th>USER</th><th>WORKSPACE ROLE</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
+          <tbody>{users.map(user => <tr key={user.id}>
+            <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
+            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
+            <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
+            <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
+          </tr>)}</tbody>
+        </table>
+        {users.length === 0 && <div className="panel-empty">No users have been added. Start by adding workspace members above.</div>}
+      </div>
+    </section>
+
+    <section className="studio-panel" style={{ marginBottom: 16 }}>
+      <div className="studio-panel-heading">
+        <div><span className="panel-kicker">PROJECT MEMBERSHIP</span><h2>Allocate project roles</h2><p>Assign a Project Manager, Backup PM, Team Member or Viewer to an individual project.</p></div>
+        <div className="role-summary"><strong>{assignmentCount}</strong><span>Active assignments</span></div>
+      </div>
+      <form className="form-grid" onSubmit={saveAssignment} style={{ alignItems: 'end' }}>
+        <label className="field"><span>Workspace user</span><select disabled={!updateMode} value={assignmentUserId} onChange={event => setAssignmentUserId(event.target.value)} required><option value="">Select user</option>{activeUsers.map(user => <option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}</select></label>
+        <label className="field"><span>Project</span><select disabled={!updateMode} value={assignmentProjectId} onChange={event => setAssignmentProjectId(event.target.value)} required><option value="">Select project</option>{projects.map(project => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
+        <label className="field"><span>Project role</span><select disabled={!updateMode} value={assignmentRole} onChange={event => setAssignmentRole(event.target.value as ProjectRole)}>{projectRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <button className="primary-button" type="submit" disabled={!updateMode || busy || activeUsers.length === 0 || projects.length === 0}>{busy ? 'Saving…' : 'Save assignment'}</button>
+      </form>
+      <div className="table-wrap" style={{ marginTop: 16 }}>
+        <table>
+          <thead><tr><th>USER</th><th>PROJECT</th><th>PROJECT ROLE</th><th>STATUS</th><th>ACTION</th></tr></thead>
+          <tbody>{assignments.map(assignment => <tr key={assignment.id}>
+            <td>{userName(assignment.userId)}</td><td>{projectName(assignment.projectId)}</td><td><strong>{assignment.role}</strong></td>
+            <td><span className={`status-chip ${assignment.active === false ? 'on-hold' : 'approved'}`}>{assignment.active === false ? 'Inactive' : 'Active'}</span></td>
+            <td>{updateMode && assignment.active !== false && <button type="button" className="text-button" onClick={() => void deactivateAssignment(assignment)}>Deactivate</button>}</td>
+          </tr>)}</tbody>
+        </table>
+        {assignments.length === 0 && <div className="panel-empty">No project memberships have been configured yet.</div>}
+      </div>
+    </section>
+
+    {(error || message) && <p className={error ? 'inline-error' : 'page-subtitle'} role="status">{error || message}</p>}
+    {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE to make local workspace directory changes.</p>}
+    <section className="studio-panel role-security-note">
+      <span className="panel-kicker">CURRENT SECURITY BOUNDARY</span>
+      <h2>Local workspace directory — not sign-in</h2>
+      <p>These user records and assignments are stored in this browser's IndexedDB. They do not create passwords, authenticate people or protect data from another person using the same browser. Secure multi-user access requires individual authentication and server-side permission checks.</p>
+      <p>Deactivating a user also deactivates their project assignments. Reactivating a user does not silently restore those assignments.</p>
+    </section>
+  </div>
+}

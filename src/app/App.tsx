@@ -6,7 +6,9 @@ import {
   Sparkles, Users, Workflow, X, Sun, Moon,
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
-import { projectRepository } from '../data/dexieProjectRepository'
+import { database, projectRepository } from '../data/dexieProjectRepository'
+import { canAccessProject, canCreateProjects, canPerform, type AccessContext } from '../domain/accessControl'
+import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { createSampleProject } from '../data/sampleProject'
 
@@ -39,6 +41,9 @@ function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('projectflow-theme') as 'light' | 'dark') || 'light')
   useEffect(() => { localStorage.setItem('projectflow-theme', theme) }, [theme])
   const [projects, setProjects] = useState<Project[]>([])
+  const [directoryUsers, setDirectoryUsers] = useState<WorkspaceUser[]>([])
+  const [memberships, setMemberships] = useState<ProjectAssignment[]>([])
+  const [selectedUserId, setSelectedUserId] = useState('')
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
@@ -51,18 +56,29 @@ function App() {
 
   const refresh = async () => {
     setLoading(true)
-    try { setProjects(await projectRepository.list()) }
+    try {
+      const [projectRows, userRows, membershipRows] = await Promise.all([projectRepository.list(), database.users.toArray(), database.memberships.toArray()])
+      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows)
+    }
     catch { setError('Could not read the local project store. Please refresh the page.') }
     finally { setLoading(false) }
   }
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => { void refresh() }, [active])
 
-  const filteredProjects = useMemo(() => projects.filter(p => {
+  const selectedUser = directoryUsers.find(user => user.id === selectedUserId && user.status === 'Active')
+  const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: memberships } : undefined
+  const visibleProjects = useMemo(() => selectedUserId ? (accessContext ? projects.filter(project => canAccessProject(accessContext, project.id)) : []) : projects, [projects, selectedUserId, memberships, directoryUsers])
+  const canCreate = Boolean(selectedUser && canCreateProjects(selectedUser.workspaceRole ?? undefined))
+  const canAdminister = !selectedUser || selectedUser.workspaceRole === 'Administrator'
+  useEffect(() => { if (selectedUser && active === 'Administration' && !canAdminister) setActive('Executive Dashboard') }, [selectedUserId, active, directoryUsers])
+  const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
+  const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
+  const filteredProjects = useMemo(() => visibleProjects.filter(p => {
     const matches = [p.name, p.code, p.sponsor, p.deliveryOwner].join(' ').toLowerCase().includes(query.toLowerCase())
     return matches && (filter === 'All' || p.status === filter)
-  }), [projects, query, filter])
+  }), [visibleProjects, query, filter, directoryUsers])
 
-  const openCreate = () => { setEditing(null); setForm(emptyInput); setError(''); setModal(true) }
+  const openCreate = () => { if (!canCreate) return; setEditing(null); setForm(emptyInput); setError(''); setModal(true) }
   const openEdit = (project: Project) => {
     setEditing(project)
     const { id: _id, createdAt: _created, updatedAt: _updated, archivedAt: _archived, ...input } = project
@@ -71,6 +87,7 @@ function App() {
   }
   const saveProject = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (editing ? !canEditProject(editing) : !canCreate) { setError('The selected role does not have permission to save this project.'); return }
     if (!form.name.trim() || !form.code.trim()) { setError('Project name and project code are required.'); return }
     if (form.targetDate && form.startDate && form.targetDate < form.startDate) { setError('Target date cannot be earlier than the start date.'); return }
     try {
@@ -84,6 +101,7 @@ function App() {
     await projectRepository.archive(project.id); setSelected(null); await refresh()
   }
   const loadSampleProject = async () => {
+    if (!canCreate) return
     setLoadingSample(true); setError('')
     try { await createSampleProject(); await refresh(); setActive('Lifecycle Management'); setSelected(null) }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to create the sample project.') }
@@ -110,36 +128,36 @@ function App() {
         <nav className="nav-list command-nav">
           {['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'YOUR OVERVIEW',DELIVERY:'DELIVERY STUDIO',CONTROL:'CONTROL ROOM',INSIGHTS:'SIGNALS & INSIGHTS',SETUP:'WORKSPACE SETUP'} as Record<string,string>)[group]}</div>}
-            {navigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon"><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
+            {navigation.filter(n => n.group === group && (n.label !== 'Administration' || canAdminister)).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon"><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
           </div>)}
         </nav>
         <div className="sidebar-bottom command-bottom">
-          {!collapsed && <button className="command-create" onClick={openCreate}><span><Plus size={17}/></span><div><strong>New project</strong><small>Start something great</small></div><kbd>N</kbd></button>}
-          {collapsed && <button className="command-create command-create-compact" onClick={openCreate} title="New project"><Plus size={19}/></button>}
+          {!collapsed && canCreate && <button className="command-create" onClick={openCreate}><span><Plus size={17}/></span><div><strong>New project</strong><small>Start something great</small></div><kbd>N</kbd></button>}
+          {collapsed && canCreate && <button className="command-create command-create-compact" onClick={openCreate} title="New project"><Plus size={19}/></button>}
           <div className="profile-row command-profile"><div className="profile-avatar">PF</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}{!collapsed && <button className="icon-button" aria-label="Profile settings"><Settings2 size={17}/></button>}</div>
         </div>
       </aside>
 
       <main className="main-area">
-        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
+        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="field" style={{minWidth:210,margin:0}}><span>Access preview · not sign-in</span><select aria-label="Preview workspace user" value={selectedUserId} onChange={e=>{setSelectedUserId(e.target.value);setSelected(null)}}><option value="">No user selected · read only</option>{directoryUsers.filter(user=>user.status==='Active').map(user=><option key={user.id} value={user.id}>{user.displayName} · {user.workspaceRole||'Project role'}</option>)}</select></label><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
 
         <div className="page-content">
           {selected ? (
-            <ProjectProfile project={selected} onBack={() => setSelected(null)} onEdit={() => openEdit(selected)} onArchive={() => void archiveProject(selected)} methodClass={methodClass} healthClass={healthClass}/>
+            <ProjectProfile project={selected} onBack={() => setSelected(null)} onEdit={canEditProject(selected) ? () => openEdit(selected) : undefined} onArchive={canArchiveProject(selected) ? () => void archiveProject(selected) : undefined} methodClass={methodClass} healthClass={healthClass}/>
           ) : active === 'Projects & Portfolio' ? (
             <>
-              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><div className="profile-actions"><button className="secondary-button" onClick={()=>void loadSampleProject()} disabled={loadingSample}><Sparkles size={16}/>{loadingSample?'Preparing sample…':'Load sample project'}</button><button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button></div></div>
+              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><div className="profile-actions">{canCreate&&<button className="secondary-button" onClick={()=>void loadSampleProject()} disabled={loadingSample}><Sparkles size={16}/>{loadingSample?'Preparing sample…':'Load sample project'}</button>}{canCreate&&<button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button>}</div></div>
               <div className="portfolio-toolbar"><div className="filter-tabs">{['All', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} onClick={() => setFilter(s)}>{s}</button>)}</div><span className="record-count">{filteredProjects.length} projects</span></div>
               {error && <div className="inline-error">{error}</div>}
               <section className="portfolio-card">
-                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
+                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : visibleProjects.length === 0 && selectedUser ? 'No projects are assigned to this user' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : visibleProjects.length === 0 && selectedUser ? 'This project-scoped user has no active project assignments.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && canCreate && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
                 {projects.length > 0 && <div className="table-footer"><span>Stored on this device · IndexedDB</span><span>Cloud sync is not connected</span></div>}
               </section>
             </>
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
-            <Dashboard projects={projects} loading={loading} onCreate={openCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
+            <Dashboard projects={visibleProjects} loading={loading} onCreate={openCreate} canCreate={canCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
           ) : (
-            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
@@ -150,7 +168,7 @@ function App() {
   )
 }
 
-function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { projects: Project[]; loading: boolean; onCreate: () => void; onOpenRegister: () => void; onSelect: (project: Project) => void }) {
+function Dashboard({ projects, loading, onCreate, canCreate, onOpenRegister, onSelect }: { projects: Project[]; loading: boolean; onCreate: () => void; canCreate: boolean; onOpenRegister: () => void; onSelect: (project: Project) => void }) {
   const active = projects.filter(p => p.status === 'Active').length
   const atRisk = projects.filter(p => p.health === 'At Risk' || p.health === 'Delayed').length
   const onTrack = projects.filter(p => p.health === 'On Track').length
@@ -167,7 +185,7 @@ function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { 
         <div className="pf-overline"><span/> DELIVERY CONTROL / OVERVIEW</div>
         <h1>Delivery,<br/><em>in motion.</em></h1>
         <p>Your portfolio, work in progress and delivery signals — together in one live command centre.</p>
-        <div className="pf-hero-actions"><button className="pf-action-primary" onClick={onCreate}><Plus size={17}/> Start a project</button><button className="pf-action-quiet" onClick={onOpenRegister}>Open portfolio <ArrowRight size={16}/></button></div>
+        <div className="pf-hero-actions">{canCreate&&<button className="pf-action-primary" onClick={onCreate}><Plus size={17}/> Start a project</button>}<button className="pf-action-quiet" onClick={onOpenRegister}>Open portfolio <ArrowRight size={16}/></button></div>
       </div>
       <div className="pf-hero-pulse">
         <div className="pf-pulse-top"><span>PORTFOLIO PULSE</span><span className="pf-live-dot">LIVE</span></div>
@@ -188,7 +206,7 @@ function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { 
     <div className="pf-command-grid">
       <section className="pf-panel pf-portfolio-panel">
         <div className="pf-panel-head"><div><span className="pf-panel-code">01 / ACTIVE WORK</span><h2>On the floor</h2><p>Projects currently moving through delivery.</p></div><button onClick={onOpenRegister}>ALL PROJECTS <ArrowRight size={14}/></button></div>
-        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=><button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(p.health==='On Track'?'good':p.health==='At Risk'?'warn':p.health==='Delayed'?'bad':'unset')}>{p.health}</span><ArrowRight size={16}/></button>)}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>Create a project or open the register to get delivery moving.</span><button onClick={onCreate}>Create project <ArrowRight size={14}/></button></div>}
+        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=><button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(p.health==='On Track'?'good':p.health==='At Risk'?'warn':p.health==='Delayed'?'bad':'unset')}>{p.health}</span><ArrowRight size={16}/></button>)}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>{canCreate ? "Create a project or open the register to get delivery moving." : "Open the portfolio to review projects available to this role."}</span>{canCreate&&<button onClick={onCreate}>Create project <ArrowRight size={14}/></button>}</div>}
       </section>
       <section className="pf-panel pf-health-panel">
         <div className="pf-panel-head"><div><span className="pf-panel-code">02 / DELIVERY SIGNAL</span><h2>Portfolio health</h2><p>Current status across assessed projects.</p></div></div>
@@ -208,8 +226,8 @@ function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { 
   </div>
 }
 
-function ProjectProfile({ project, onBack, onEdit, onArchive, methodClass, healthClass }: { project: Project; onBack: () => void; onEdit: () => void; onArchive: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string }) {
-  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div><div className="profile-actions"><button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button><button className="primary-button" onClick={onEdit}>Edit project</button></div></div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong>{project.status}</strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
+function ProjectProfile({ project, onBack, onEdit, onArchive, methodClass, healthClass }: { project: Project; onBack: () => void; onEdit?: () => void; onArchive?: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string }) {
+  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div>{(onArchive||onEdit)&&<div className="profile-actions">{onArchive&&<button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button>}{onEdit&&<button className="primary-button" onClick={onEdit}>Edit project</button>}</div>}</div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong>{project.status}</strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
 }
 
 export default App
