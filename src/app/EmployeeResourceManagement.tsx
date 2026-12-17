@@ -44,7 +44,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
     setCanViewResources(portfolioAdmin || scoped.length > 0)
   }
 
-  useEffect(() => { void refresh() }, [selectedUserId])
+  useEffect(() => { setCanViewResources(!selectedUserId); void refresh() }, [selectedUserId])
   const visibleProjects = useMemo(() => projects.filter(item => allowedProjectIds.includes(item.id)), [projects, allowedProjectIds])
   const activeEmployees = employees.filter(item => item.status === 'Active')
   const today = new Date().toISOString().slice(0, 10)
