@@ -7,6 +7,7 @@ export interface FlowRecord { id:string; projectId:string; title:string; type:st
 class ProjectFlowDatabase extends Dexie {
   projects!: Table<Project, string>
   lifecycle!: Table<FlowRecord, string>
+  milestones!: Table<FlowRecord, string>
   workItems!: Table<FlowRecord, string>
   risks!: Table<FlowRecord, string>
   governance!: Table<FlowRecord, string>
@@ -19,6 +20,15 @@ class ProjectFlowDatabase extends Dexie {
     this.version(2).stores({
       projects: 'id, code, name, methodology, status, priority, targetDate, updatedAt, archivedAt',
       lifecycle: 'id, projectId, type, status, dueDate, updatedAt',
+      workItems: 'id, projectId, type, status, priority, dueDate, updatedAt',
+      risks: 'id, projectId, status, priority, dueDate, updatedAt',
+      governance: 'id, projectId, type, status, dueDate, updatedAt',
+      audit: 'id, projectId, type, createdAt',
+    })
+    this.version(3).stores({
+      projects: 'id, code, name, methodology, status, priority, targetDate, updatedAt, archivedAt',
+      lifecycle: 'id, projectId, type, status, dueDate, updatedAt',
+      milestones: 'id, projectId, type, status, dueDate, updatedAt',
       workItems: 'id, projectId, type, status, priority, dueDate, updatedAt',
       risks: 'id, projectId, status, priority, dueDate, updatedAt',
       governance: 'id, projectId, type, status, dueDate, updatedAt',
