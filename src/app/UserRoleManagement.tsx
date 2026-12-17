@@ -105,6 +105,18 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     await onDirectoryChanged?.()
   }
 
+  const changeProjectRole = async (assignment: ProjectAssignment, value: string) => {
+    if (!updateMode) return
+    const nextRole = value as ProjectRole
+    const validation = validateProjectRoleAssignment(assignment.projectId, assignment.userId, nextRole, assignments.filter(item => item.id !== assignment.id))
+    if (validation) { setError(validation); return }
+    setError('')
+    await database.memberships.update(assignment.id, { role: nextRole, updatedAt: timestamp() })
+    setMessage('Project role updated.')
+    await refresh()
+    await onDirectoryChanged?.()
+  }
+
   const toggleUserStatus = async (user: WorkspaceUser) => {
     if (!updateMode) return
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
@@ -199,7 +211,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
           <h2>Application users & access</h2>
           <p>Manage application access separately from the employee master. A matching employee email links the records automatically; project roles are assigned to specific projects below.</p>
         </div>
-        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className="secondary-button" onClick={downloadAccountDirectory} disabled={!accountsLoaded}>Download account JSON</button><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className="secondary-button" onClick={downloadAccountDirectory} disabled={!accountsLoaded}>Download account JSON</button><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'LOCK ACCESS' : 'UPDATE ACCESS'}</button></div>
         <div className="role-summary">
           <strong>{users.length}</strong><span>Users</span>
           <strong>{activeUsers.length}</strong><span>Active</span>
@@ -218,7 +230,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
           <tbody>{users.map(user => <tr key={user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
-            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td><select className="role-select" title={updateMode?'Change workspace role':'Select UPDATE ACCESS to change role'} disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
@@ -243,7 +255,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         <table>
           <thead><tr><th>USER</th><th>PROJECT</th><th>PROJECT ROLE</th><th>STATUS</th><th>ACTION</th></tr></thead>
           <tbody>{assignments.map(assignment => <tr key={assignment.id}>
-            <td>{userName(assignment.userId)}</td><td>{projectName(assignment.projectId)}</td><td><strong>{assignment.role}</strong></td>
+            <td>{userName(assignment.userId)}</td><td>{projectName(assignment.projectId)}</td><td>{assignableProjectRoles.includes(assignment.role) ? <select className="role-select" title={updateMode?'Change project role':'Select UPDATE ACCESS to change role'} disabled={!updateMode} aria-label={`Project role for ${userName(assignment.userId)}`} value={assignment.role} onChange={event=>void changeProjectRole(assignment,event.target.value)}>{assignableProjectRoles.map(role=><option key={role} value={role}>{role}</option>)}</select> : <span className="role-label">{assignment.role} · resource designation</span>}</td>
             <td><span className={`status-chip ${assignment.active === false ? 'on-hold' : 'approved'}`}>{assignment.active === false ? 'Inactive' : 'Active'}</span></td>
             <td>{updateMode && assignment.active !== false && <button type="button" className="text-button" onClick={() => void deactivateAssignment(assignment)}>Deactivate</button>}</td>
           </tr>)}</tbody>
@@ -253,7 +265,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     </section>
 
     {(error || message) && <p className={error ? 'inline-error' : 'page-subtitle'} role="status">{error || message}</p>}
-    {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE to make local workspace directory changes.</p>}
+    {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE ACCESS to enable workspace and project role changes. The edit state applies only to this Administration page.</p>}
     <section className="studio-panel role-security-note">
       <span className="panel-kicker">CURRENT SECURITY BOUNDARY</span>
       <h2>Static account directory · MVP security boundary</h2>
