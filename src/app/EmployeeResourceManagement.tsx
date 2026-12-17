@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import * as XLSX from 'xlsx'
 import { database } from '../data/dexieProjectRepository'
 import { projectRepository } from '../data/dexieProjectRepository'
 import type { Project } from '../domain/project'
@@ -23,6 +24,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const [canManagePool, setCanManagePool] = useState(false)
   const [canViewResources, setCanViewResources] = useState(true)
   const [allowedProjectIds, setAllowedProjectIds] = useState<string[]>([])
+  const [importSummary, setImportSummary] = useState('')
 
   const refresh = async () => {
     const [employeeRows, allocationRows, projectRows, users, memberships] = await Promise.all([
@@ -55,6 +57,64 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const totalCapacity = activeEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const allocatedCapacity = activeAllocations.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const utilization = totalCapacity ? Math.round(allocatedCapacity / totalCapacity * 100) : 0
+
+  const importEmployees = async (file: File) => {
+    setError(''); setMessage(''); setImportSummary('')
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+      const sheet = workbook.Sheets[workbook.SheetNames[0]]
+      if (!sheet) throw new Error('The workbook has no worksheet.')
+      const source = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
+      const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
+      const get = (row: Record<string, unknown>, aliases: string[]) => {
+        const found = Object.entries(row).find(([name]) => aliases.includes(key(name)))
+        return String(found?.[1] ?? '').trim()
+      }
+      const existingCodes = new Set(employees.map(item => item.employeeCode.toLowerCase()))
+      const existingEmails = new Set(employees.map(item => item.email.toLowerCase()))
+      const batchCodes = new Set<string>(), batchEmails = new Set<string>()
+      const rows: Employee[] = []
+      const issues: string[] = []
+      source.forEach((row, index) => {
+        const employeeCode = get(row, ['employeeid','employeecode','staffid','associateid']).toUpperCase()
+        const fullName = get(row, ['fullname','employeename','name','associatename'])
+        const email = get(row, ['email','workemail','emailaddress']).toLowerCase()
+        if (!employeeCode && !fullName && !email) return
+        if (!employeeCode || !fullName || !email || !email.includes('@')) { issues.push('Row '+(index+2)+': Employee ID, full name and valid email are required.'); return }
+        if (existingCodes.has(employeeCode.toLowerCase()) || existingEmails.has(email) || batchCodes.has(employeeCode.toLowerCase()) || batchEmails.has(email)) {
+          issues.push('Row '+(index+2)+': Duplicate Employee ID or email; skipped.'); return
+        }
+        batchCodes.add(employeeCode.toLowerCase()); batchEmails.add(email)
+        rows.push({
+          id: crypto.randomUUID(), employeeCode, fullName, email,
+          department: get(row, ['department','function']),
+          designation: get(row, ['designation','role','jobtitle']),
+          location: get(row, ['location','office']),
+          skills: get(row, ['skills','competencies']),
+          weeklyCapacityHours: Math.max(1, Math.min(168, Number(get(row, ['weeklycapacityhours','capacityhours','weeklycapacity'])) || 40)),
+          status: 'Active', createdAt: stamp(), updatedAt: stamp(),
+        })
+      })
+      if (!rows.length) throw new Error(issues[0] || 'No valid associates found. Check the template columns.')
+      await database.employees.bulkAdd(rows)
+      for (const employee of rows) {
+        const linkedUser = await database.users.where('email').equals(employee.email).first()
+        if (linkedUser) await database.users.update(linkedUser.id, { employeeId: employee.id, updatedAt: stamp() })
+      }
+      await refresh()
+      setImportSummary(rows.length+' associates imported.'+(issues.length?' '+issues.length+' row(s) skipped.':''))
+      setMessage('Bulk associate import completed.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to import associates.')
+    }
+  }
+
+  const downloadEmployeeTemplate = () => {
+    const rows = [['Employee ID','Full Name','Email','Department','Designation','Location','Skills','Weekly Capacity Hours'],['EMP-001','Aarav Menon','aarav.menon@example.com','Technology','Developer','Chennai','Java; SQL',40]]
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Associates')
+    XLSX.writeFile(book, 'ProjectFlow-Associate-Import-Template.xlsx')
+  }
 
   const saveEmployee = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -133,6 +193,11 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
     {!canManagePool && selectedUserId && <div className="notice"><div><strong>Project-scoped resource access</strong><span>You can view and manage allocations for projects where you are Project Manager or Backup PM. Employee master data remains restricted to workspace resource administrators.</span></div></div>}
     <section className="studio-panel" style={{ marginBottom: 16 }}>
       <div className="studio-panel-heading"><div><span className="panel-kicker">EMPLOYEE MASTER</span><h2>Employee directory</h2><p>One organisation-wide record per employee. Deactivation preserves historical allocations.</p></div><div className="role-summary"><strong>{activeEmployees.length}</strong><span>Active employees</span></div></div>
+      {canManagePool && updateMode && <div className="form-grid" style={{alignItems:'end',marginBottom:14}}>
+        <label className="field"><span>Bulk import associates (.xlsx / .xls / .csv)</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void importEmployees(file);e.currentTarget.value=''}}/></label>
+        <button type="button" className="secondary-button" onClick={downloadEmployeeTemplate}>Download import template</button>
+        {importSummary&&<p className="page-subtitle" role="status">{importSummary}</p>}
+      </div>}
       {canManagePool && updateMode && <form className="form-grid" onSubmit={saveEmployee} style={{ alignItems: 'end' }}>
         <label className="field"><span>Employee ID *</span><input value={employeeForm.employeeCode} onChange={e=>setEmployeeForm({...employeeForm,employeeCode:e.target.value})} required placeholder="EMP-001"/></label>
         <label className="field"><span>Full name *</span><input value={employeeForm.fullName} onChange={e=>setEmployeeForm({...employeeForm,fullName:e.target.value})} required placeholder="Employee name"/></label>
