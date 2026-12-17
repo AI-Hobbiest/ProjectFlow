@@ -13,7 +13,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const [allocations, setAllocations] = useState<ResourceAllocation[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [employeeForm, setEmployeeForm] = useState(emptyEmployee)
-  const [allocationForm, setAllocationForm] = useState(emptyAllocation)
+  const [allocationForm, setAllocationForm] = useState<{ employeeId: string; projectId: string; role: string; allocationPercent: number; startDate: string; endDate: string; status: ResourceAllocation['status'] }>(emptyAllocation)
   const [editingEmployee, setEditingEmployee] = useState<string | null>(null)
   const [editingAllocation, setEditingAllocation] = useState<string | null>(null)
   const [updateMode, setUpdateMode] = useState(false)
@@ -47,7 +47,8 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   useEffect(() => { void refresh() }, [selectedUserId])
   const visibleProjects = useMemo(() => projects.filter(item => allowedProjectIds.includes(item.id)), [projects, allowedProjectIds])
   const activeEmployees = employees.filter(item => item.status === 'Active')
-  const activeAllocations = allocations.filter(item => item.status !== 'Completed')
+  const today = new Date().toISOString().slice(0, 10)
+  const activeAllocations = allocations.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && visibleProjects.some(project => project.id === item.projectId))
   const totalCapacity = activeEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const allocatedCapacity = activeAllocations.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const utilization = totalCapacity ? Math.round(allocatedCapacity / totalCapacity * 100) : 0
@@ -121,7 +122,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
     <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
     <div className="metric-grid">
       <section className="metric-card"><div className="metric-top">Employees in pool</div><div className="metric-value">{employees.length}</div><div className="metric-change">{activeEmployees.length} active</div></section>
-      <section className="metric-card"><div className="metric-top">Active allocations</div><div className="metric-value">{activeAllocations.length}</div><div className="metric-change">Planned and active</div></section>
+      <section className="metric-card"><div className="metric-top">Active allocations</div><div className="metric-value">{activeAllocations.length}</div><div className="metric-change">Effective today</div></section>
       <section className="metric-card"><div className="metric-top">Available capacity</div><div className="metric-value">{Math.max(0, 100 - utilization)}%</div><div className="metric-change">Based on recorded weekly capacity</div></section>
       <section className="metric-card"><div className="metric-top">Allocated capacity</div><div className="metric-value">{utilization}%</div><div className="metric-change">{allocatedCapacity} of {totalCapacity} hours / week</div></section>
     </div>
