@@ -23,7 +23,7 @@ const navigation = [
   { label: 'Governance Centre', icon: ShieldCheck, group: 'CONTROL' },
   { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL' },
   { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS' },
-  { label: 'Team & Resources', icon: Users, group: 'SETUP' },
+  { label: 'Resource Management', icon: Users, group: 'DELIVERY' },
   { label: 'Administration', icon: Settings2, group: 'SETUP' },
 ]
 const emptyInput: ProjectInput = {
