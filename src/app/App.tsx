@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { database, projectRepository } from '../data/dexieProjectRepository'
-import { canAccessProject, canCreateProjects, canPerform, validateProjectRoleAssignment, type AccessContext } from '../domain/accessControl'
+import { canAccessProject, canCreateProjects, canPerform, type AccessContext } from '../domain/accessControl'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { createSampleProject } from '../data/sampleProject'
