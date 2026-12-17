@@ -193,7 +193,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
         <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
         <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
-        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project Manager</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
         <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
       </form>
       <p className="page-subtitle" style={{marginTop:10}}>Project Manager is a project-level role, not a portfolio-wide permission. Assign the person to each project in the Project Membership section below; use Delivery Partner, Client Partner or PMO only for workspace-wide responsibilities.</p>
@@ -203,7 +203,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
           <tbody>{users.map(user => <tr key={user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
-            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project Manager</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
