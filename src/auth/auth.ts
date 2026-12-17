@@ -5,7 +5,7 @@ export interface AuthAccount {
   userId: string
   displayName: string
   email: string
-  workspaceRole: WorkspaceRole
+  workspaceRole: WorkspaceRole | null
   status: 'Active' | 'Inactive'
   salt: string
   passwordHash: string
