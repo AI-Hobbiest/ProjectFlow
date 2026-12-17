@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { projectRepository } from '../data/dexieProjectRepository'
+import PhaseOneModules from './PhaseOneModules'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -130,7 +131,7 @@ function App() {
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
             <Dashboard projects={projects} loading={loading} onCreate={openCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
           ) : (
-            <ModulePlaceholder active={active} onProjects={() => setActive('Projects & Portfolio')}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
@@ -165,10 +166,6 @@ function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { 
 
 function ProjectProfile({ project, onBack, onEdit, onArchive, methodClass, healthClass }: { project: Project; onBack: () => void; onEdit: () => void; onArchive: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string }) {
   return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div><div className="profile-actions"><button className="secondary-button" onClick={onArchive}><Archive size={15}/> Archive</button><button className="primary-button" onClick={onEdit}>Edit project</button></div></div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong>{project.status}</strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
-}
-
-function ModulePlaceholder({ active, onProjects }: { active: string; onProjects: () => void }) {
-  return <><div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> CONNECTED DELIVERY WORKSPACE</div><h1>{active}</h1><p className="page-subtitle">This module will work from the same project records and shared delivery data.</p></div></div><section className="module-empty"><div className="empty-icon"><Workflow size={24}/></div><h2>Built on the project foundation</h2><p>Project register and local persistence are now the source of truth. The next workflow increments will connect this module to each project's lifecycle, work, plans, risks and governance records.</p><button className="secondary-button" onClick={onProjects}>Open project register <ArrowRight size={15}/></button></section></>
 }
 
 export default App
