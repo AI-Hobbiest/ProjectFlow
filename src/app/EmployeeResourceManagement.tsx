@@ -35,11 +35,14 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
     setEmployees(employeeRows)
     setAllocations(allocationRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
     setProjects(projectRows)
+    const previewRole = selectedUserId.startsWith('__preview__:') ? selectedUserId.slice('__preview__:'.length) : ''
     const user = users.find(item => item.id === selectedUserId && item.status === 'Active')
-    const portfolioRole = user?.workspaceRole
+    const portfolioRole = previewRole === 'Platform Admin' ? 'Administrator' : previewRole || user?.workspaceRole
     const portfolioAdmin = !selectedUserId || ['Administrator', 'Delivery Partner', 'Client Partner'].includes(portfolioRole || '')
     setCanManagePool(portfolioAdmin)
-    const scoped = memberships.filter(item => item.userId === selectedUserId && item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => item.projectId)
+    const scoped = previewRole && ['Project Manager', 'Backup PM'].includes(previewRole)
+      ? projectRows.map(item => item.id)
+      : memberships.filter(item => item.userId === selectedUserId && item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => item.projectId)
     setAllowedProjectIds(portfolioAdmin ? projectRows.map(item => item.id) : scoped)
     setCanViewResources(portfolioAdmin || scoped.length > 0)
   }
