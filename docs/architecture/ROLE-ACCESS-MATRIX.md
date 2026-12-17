@@ -64,3 +64,7 @@ Delivery modules now load records in read-only mode. The toolbar provides an exp
 The selected directory user is labelled **Access preview — not sign-in**. It is a local testing aid only and must never be treated as proof of identity. A person with access to the browser can change the preview identity or inspect/modify IndexedDB. User and role administration also opens read-only and requires its own UPDATE control before local changes.
 
 These UI checks are not a security boundary. Do not use them to claim authenticated access control. Server-side identity and authorization are still required before multi-user production use.
+
+## Project register enforcement
+
+The workspace access-preview selector is available in the application header. When a preview identity is selected, the project register, dashboard and project selector show only projects the identity can access. Delivery Partner, Client Partner and Administrator can create projects; PMO cannot. Project Manager and Backup PM can edit only assigned project records, while archive and project-creation actions remain limited to roles with those explicit permissions. With no preview identity selected, the local workspace remains in read-only browsing mode and project creation is unavailable.
