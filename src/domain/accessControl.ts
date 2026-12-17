@@ -1,0 +1,154 @@
+export const workspaceRoles = [
+  'Administrator',
+  'Delivery Partner',
+  'Client Partner',
+  'PMO',
+] as const
+
+export const projectRoles = [
+  'Project Manager',
+  'Backup PM',
+  'Team Member',
+  'Viewer',
+] as const
+
+export type WorkspaceRole = (typeof workspaceRoles)[number]
+export type ProjectRole = (typeof projectRoles)[number]
+export type UserRole = WorkspaceRole | ProjectRole
+
+export const permissions = [
+  'workspace.admin',
+  'project.read',
+  'project.create',
+  'project.edit',
+  'project.archive',
+  'project.manageMembers',
+  'project.manageLifecycle',
+  'workItem.read',
+  'workItem.create',
+  'workItem.edit',
+  'workItem.delete',
+  'workItem.editAssigned',
+  'resource.read',
+  'resource.assign',
+  'risk.read',
+  'risk.manage',
+  'governance.read',
+  'governance.manage',
+  'approval.review',
+  'finance.read',
+  'finance.manage',
+  'pmo.manage',
+  'reports.read',
+] as const
+
+export type Permission = (typeof permissions)[number]
+
+export interface ProjectMembership {
+  projectId: string
+  userId: string
+  role: ProjectRole
+  active?: boolean
+}
+
+export interface AccessContext {
+  userId: string
+  workspaceRole?: WorkspaceRole
+  projectMemberships: readonly ProjectMembership[]
+}
+
+const allPermissions = new Set<Permission>(permissions)
+
+const grants: Record<UserRole, readonly Permission[]> = {
+  Administrator: permissions,
+  'Delivery Partner': [
+    'project.read', 'project.create', 'project.edit', 'project.archive',
+    'project.manageMembers', 'project.manageLifecycle',
+    'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
+    'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
+    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+  ],
+  'Client Partner': [
+    'project.read', 'project.create', 'project.edit', 'project.archive',
+    'project.manageMembers', 'project.manageLifecycle',
+    'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
+    'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
+    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+  ],
+  PMO: [
+    'project.read', 'finance.read', 'finance.manage', 'pmo.manage',
+    'governance.read', 'reports.read',
+  ],
+  'Project Manager': [
+    'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
+    'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
+    'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
+    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+  ],
+  'Backup PM': [
+    'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
+    'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
+    'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
+    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+  ],
+  'Team Member': [
+    'project.read', 'workItem.read', 'workItem.editAssigned', 'resource.read',
+  ],
+  Viewer: ['project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read'],
+}
+
+const workspaceWideRoles = new Set<WorkspaceRole>([
+  'Administrator', 'Delivery Partner', 'Client Partner', 'PMO',
+])
+
+export function hasWorkspaceWideProjectAccess(role?: WorkspaceRole): boolean {
+  return role !== undefined && workspaceWideRoles.has(role)
+}
+
+export function canCreateProjects(role?: WorkspaceRole): boolean {
+  return role === 'Administrator' || role === 'Delivery Partner' || role === 'Client Partner'
+}
+
+export function getProjectRole(
+  context: AccessContext,
+  projectId: string,
+): ProjectRole | undefined {
+  return context.projectMemberships.find(
+    membership => membership.projectId === projectId
+      && membership.userId === context.userId
+      && membership.active !== false,
+  )?.role
+}
+
+export function canAccessProject(context: AccessContext, projectId: string): boolean {
+  if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
+  return getProjectRole(context, projectId) !== undefined
+}
+
+export function getProjectPermissions(
+  context: AccessContext,
+  projectId: string,
+): ReadonlySet<Permission> {
+  const result = new Set<Permission>()
+
+  if (context.workspaceRole) {
+    for (const permission of grants[context.workspaceRole]) result.add(permission)
+  }
+
+  const projectRole = getProjectRole(context, projectId)
+  if (projectRole) {
+    for (const permission of grants[projectRole]) result.add(permission)
+  }
+
+  return result
+}
+
+export function canPerform(
+  context: AccessContext,
+  projectId: string,
+  permission: Permission,
+): boolean {
+  if (context.workspaceRole === 'Administrator') return allPermissions.has(permission)
+  return canAccessProject(context, projectId)
+    && getProjectPermissions(context, projectId).has(permission)
+}
