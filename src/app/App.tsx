@@ -69,6 +69,8 @@ function App() {
   const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: memberships } : undefined
   const visibleProjects = useMemo(() => selectedUserId ? (accessContext ? projects.filter(project => canAccessProject(accessContext, project.id)) : []) : projects, [projects, selectedUserId, memberships, directoryUsers])
   const canCreate = Boolean(selectedUser && canCreateProjects(selectedUser.workspaceRole ?? undefined))
+  const canAdminister = !selectedUser || selectedUser.workspaceRole === 'Administrator'
+  useEffect(() => { if (selectedUser && active === 'Administration' && !canAdminister) setActive('Executive Dashboard') }, [selectedUserId, active, directoryUsers])
   const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
   const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
   const filteredProjects = useMemo(() => visibleProjects.filter(p => {
@@ -126,7 +128,7 @@ function App() {
         <nav className="nav-list command-nav">
           {['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'YOUR OVERVIEW',DELIVERY:'DELIVERY STUDIO',CONTROL:'CONTROL ROOM',INSIGHTS:'SIGNALS & INSIGHTS',SETUP:'WORKSPACE SETUP'} as Record<string,string>)[group]}</div>}
-            {navigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon"><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
+            {navigation.filter(n => n.group === group && (n.label !== 'Administration' || canAdminister)).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon"><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
           </div>)}
         </nav>
         <div className="sidebar-bottom command-bottom">
