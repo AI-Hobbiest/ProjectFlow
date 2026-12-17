@@ -13,7 +13,7 @@ export interface AuthAccount {
 }
 interface AccountDirectory { version: number; kdf: 'PBKDF2-SHA-256'; iterations: number; accounts: AuthAccount[] }
 const SESSION_KEY = 'projectflow-auth-session'
-const directoryUrl = () => `${import.meta.env.BASE_URL}data/projectflow-accounts.json`
+const directoryUrl = () => new URL('data/projectflow-accounts.json', document.baseURI).toString()
 export async function loadAccountDirectory(): Promise<AccountDirectory> {
   const response = await fetch(directoryUrl(), { cache: 'no-store' })
   if (!response.ok) throw new Error('The ProjectFlow account directory could not be loaded.')
