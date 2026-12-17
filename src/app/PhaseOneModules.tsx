@@ -5,7 +5,7 @@ import { projectRepository } from '../data/dexieProjectRepository'
 import type { Project } from '../domain/project'
 import UserRoleManagement from './UserRoleManagement'
 import EmployeeResourceManagement from './EmployeeResourceManagement'
-import { canAccessProject, canPerform, type AccessContext, type Permission } from '../domain/accessControl'
+import { canAccessProject, canPerform, projectRoles, workspaceRoles, type AccessContext, type Permission, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 
 type Area='Lifecycle Management'|'Boards & Work Items'|'Timeline & Planning'|'Risk Management'|'Governance Centre'|'Delivery Intelligence'|'Reports & Analytics'|'Resource Management'|'Administration'
@@ -53,8 +53,16 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,onDirect
  const refresh=async()=>{const [ps,userRows,membershipRows]=await Promise.all([projectRepository.list(),database.users.toArray(),database.memberships.toArray()]);setProjects(ps);setDirectoryUsers(userRows);setMemberships(membershipRows);const id=projectId||ps[0]?.id||'';if(!projectId&&id)setProjectId(id);if(id){const keys=['workItems','milestones','risks','lifecycle','governance','audit'];const data=await Promise.all(keys.map(async key=>(await table(key).where('projectId').equals(id).toArray()) as FlowRecord[]));const snapshot=Object.fromEntries(keys.map((key,i)=>[key,data[i]])) as Record<string,FlowRecord[]>;setPortfolioData(snapshot);let found=(await table(storage).where('projectId').equals(id).toArray()) as FlowRecord[];if(active==='Lifecycle Management'&&found.length===0){const p=ps.find(x=>x.id===id);if(p){const items=(stages[p.methodology]||stages.Hybrid).map((s,i)=>make(id,s,'Stage',{status:i===0?'In Progress':'Not Started',order:i,priority:'Medium'}));await table('lifecycle').bulkAdd(items);found=items;snapshot.lifecycle=items;setPortfolioData(snapshot)}}setRows(found.sort((a,b)=>String(a.order??a.dueDate).localeCompare(String(b.order??b.dueDate))))}else{setRows([]);setPortfolioData({workItems:[],milestones:[],risks:[],lifecycle:[],governance:[],audit:[]})}}
  useEffect(()=>{setEditingRow(null);void refresh()},[active,projectId])
  const project=projects.find(p=>p.id===projectId)
- const selectedUser=directoryUsers.find(user=>user.id===selectedUserId&&user.status==='Active')
- const accessContext:AccessContext|undefined=selectedUser?{userId:selectedUser.id,workspaceRole:selectedUser.workspaceRole??undefined,projectMemberships:memberships}:undefined
+ const previewRole=selectedUserId.startsWith('__preview__:')?selectedUserId.slice('__preview__:'.length):''
+ const selectedUser:WorkspaceUser|undefined=previewRole?{
+  id:selectedUserId,displayName:`${previewRole} preview`,email:'role-preview@projectflow.local',
+  workspaceRole:previewRole==='Platform Admin'?'Administrator':(workspaceRoles as readonly string[]).includes(previewRole)?previewRole as WorkspaceRole:null,
+  status:'Active',createdAt:'',updatedAt:'',
+ }:directoryUsers.find(user=>user.id===selectedUserId&&user.status==='Active')
+ const previewMemberships:ProjectAssignment[]=previewRole&&(projectRoles as readonly string[]).includes(previewRole)?projects.map(item=>({
+  id:`${selectedUserId}:${item.id}`,projectId:item.id,userId:selectedUser!.id,role:previewRole as ProjectRole,active:true,createdAt:'',updatedAt:'',
+ })):memberships
+ const accessContext:AccessContext|undefined=selectedUser?{userId:selectedUser.id,workspaceRole:selectedUser.workspaceRole??undefined,projectMemberships:previewRole?previewMemberships:memberships}:undefined
  const visibleProjects=selectedUserId?(accessContext?projects.filter(item=>canAccessProject(accessContext,item.id)):[]):projects
  const permission=(name:Permission)=>Boolean(accessContext&&projectId&&canPerform(accessContext,projectId,name))
  const canEditRow=(row:FlowRecord)=>{if(!accessContext||!projectId)return false;const manage=managePermissionForArea(active);if(manage&&permission(manage))return true;return active==='Boards & Work Items'&&permission('workItem.editAssigned')&&Boolean(row.owner)&&[selectedUser?.displayName,selectedUser?.email].some(value=>value?.toLowerCase()===row.owner.toLowerCase())}
