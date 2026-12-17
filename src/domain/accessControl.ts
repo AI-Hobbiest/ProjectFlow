@@ -152,3 +152,29 @@ export function canPerform(
   return canAccessProject(context, projectId)
     && getProjectPermissions(context, projectId).has(permission)
 }
+
+/**
+ * Project Manager and Backup PM are unique named positions per project.
+ * Team Member and Viewer can have multiple active assignments.
+ */
+export function validateProjectRoleAssignment(
+  projectId: string,
+  userId: string,
+  role: ProjectRole,
+  memberships: readonly ProjectMembership[],
+): string | null {
+  if (role !== 'Project Manager' && role !== 'Backup PM') return null
+
+  const conflictingAssignment = memberships.find(membership =>
+    membership.projectId === projectId
+      && membership.userId !== userId
+      && membership.active !== false
+      && membership.role === role,
+  )
+
+  if (conflictingAssignment) {
+    return `This project already has an active ${role} assigned.`
+  }
+
+  return null
+}
