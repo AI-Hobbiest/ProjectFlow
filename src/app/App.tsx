@@ -63,7 +63,7 @@ function App() {
     catch { setError('Could not read the local project store. Please refresh the page.') }
     finally { setLoading(false) }
   }
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => { void refresh() }, [active])
 
   const selectedUser = directoryUsers.find(user => user.id === selectedUserId && user.status === 'Active')
   const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: memberships } : undefined
@@ -74,7 +74,7 @@ function App() {
   const filteredProjects = useMemo(() => visibleProjects.filter(p => {
     const matches = [p.name, p.code, p.sponsor, p.deliveryOwner].join(' ').toLowerCase().includes(query.toLowerCase())
     return matches && (filter === 'All' || p.status === filter)
-  }), [visibleProjects, query, filter])
+  }), [visibleProjects, query, filter, directoryUsers])
 
   const openCreate = () => { if (!canCreate) return; setEditing(null); setForm(emptyInput); setError(''); setModal(true) }
   const openEdit = (project: Project) => {
@@ -130,8 +130,8 @@ function App() {
           </div>)}
         </nav>
         <div className="sidebar-bottom command-bottom">
-          {!collapsed && <button className="command-create" onClick={openCreate}><span><Plus size={17}/></span><div><strong>New project</strong><small>Start something great</small></div><kbd>N</kbd></button>}
-          {collapsed && <button className="command-create command-create-compact" onClick={openCreate} title="New project"><Plus size={19}/></button>}
+          {!collapsed && canCreate && <button className="command-create" onClick={openCreate}><span><Plus size={17}/></span><div><strong>New project</strong><small>Start something great</small></div><kbd>N</kbd></button>}
+          {collapsed && canCreate && <button className="command-create command-create-compact" onClick={openCreate} title="New project"><Plus size={19}/></button>}
           <div className="profile-row command-profile"><div className="profile-avatar">PF</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}{!collapsed && <button className="icon-button" aria-label="Profile settings"><Settings2 size={17}/></button>}</div>
         </div>
       </aside>
@@ -148,7 +148,7 @@ function App() {
               <div className="portfolio-toolbar"><div className="filter-tabs">{['All', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} onClick={() => setFilter(s)}>{s}</button>)}</div><span className="record-count">{filteredProjects.length} projects</span></div>
               {error && <div className="inline-error">{error}</div>}
               <section className="portfolio-card">
-                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && canCreate && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
+                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : visibleProjects.length === 0 && selectedUser ? 'No projects are assigned to this user' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : visibleProjects.length === 0 && selectedUser ? 'This project-scoped user has no active project assignments.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && canCreate && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
                 {projects.length > 0 && <div className="table-footer"><span>Stored on this device · IndexedDB</span><span>Cloud sync is not connected</span></div>}
               </section>
             </>
