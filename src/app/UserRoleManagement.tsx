@@ -177,8 +177,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <div className="studio-panel-heading">
         <div>
           <span className="panel-kicker">WORKSPACE DIRECTORY</span>
-          <h2>Users & workspace roles</h2>
-          <p>Add people to the workspace and allocate portfolio-level responsibilities.</p>
+          <h2>Application users & access</h2>
+          <p>Manage application access separately from the employee master. Employee profiles are maintained in Resource Management; project roles are assigned to specific projects below.</p>
         </div>
         <button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button>
         <div className="role-summary">
@@ -189,15 +189,16 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
         <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
         <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
-        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project Manager</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
         <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
       </form>
+      <p className="page-subtitle" style={{marginTop:10}}>Project Manager is a project-level role, not a portfolio-wide permission. Assign the person to each project in the Project Membership section below; use Delivery Partner, Client Partner or PMO only for workspace-wide responsibilities.</p>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
           <thead><tr><th>USER</th><th>WORKSPACE ROLE</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
           <tbody>{users.map(user => <tr key={user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
-            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project Manager</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
