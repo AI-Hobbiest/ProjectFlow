@@ -69,6 +69,26 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,onDirect
  const exportBackup=async()=>{const data={version:2,exportedAt:now(),projects:await database.projects.toArray(),lifecycle:await database.lifecycle.toArray(),milestones:await database.milestones.toArray(),workItems:await database.workItems.toArray(),risks:await database.risks.toArray(),governance:await database.governance.toArray(),audit:await database.audit.toArray(),users:await database.users.toArray(),memberships:await database.memberships.toArray()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='projectflow-backup.json';a.click();URL.revokeObjectURL(url)}
  const exportCurrentExcel=()=>{
   const book=XLSX.utils.book_new()
+  if(active==='Boards & Work Items'&&viewMode==='board'){
+   const grouped=statuses.map(status=>rows.filter(row=>row.status===status))
+   const maxRows=Math.max(0,...grouped.map(items=>items.length))
+   const boardData:unknown[][]=[
+    [active],
+    [`Project: ${project?.code||''} · ${project?.name||''}`],
+    [],
+    statuses,
+    ...Array.from({length:maxRows},(_,index)=>grouped.map(items=>{
+     const item=items[index]
+     return item?`${item.title}\n${item.owner||'Unassigned'} · ${item.priority}\nPlan: ${item.plannedStartDate||'—'} → ${item.plannedEndDate||'—'}\nActual: ${item.actualStartDate||'—'} → ${item.actualEndDate||'—'}`:''
+    })),
+   ]
+   const boardSheet=XLSX.utils.aoa_to_sheet(boardData)
+   boardSheet['!cols']=statuses.map(()=>({wch:38}))
+   boardSheet['!rows']=[{hpt:26},{hpt:20},{hpt:10},{hpt:24},...Array.from({length:maxRows},()=>({hpt:68}))]
+   XLSX.utils.book_append_sheet(book,boardSheet,'Work Board')
+   XLSX.writeFile(book,`ProjectFlow-${project?.code||'project'}-work-board.xlsx`)
+   return
+  }
   const columns:{header:string;key:string}[]=[
    {header:'Item',key:'title'},{header:'Type',key:'type'},{header:'Status',key:'status'},
    {header:'Owner',key:'owner'},{header:'Priority',key:'priority'},
