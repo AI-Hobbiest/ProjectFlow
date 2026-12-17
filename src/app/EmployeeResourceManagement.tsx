@@ -48,7 +48,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const visibleProjects = useMemo(() => projects.filter(item => allowedProjectIds.includes(item.id)), [projects, allowedProjectIds])
   const activeEmployees = employees.filter(item => item.status === 'Active')
   const today = new Date().toISOString().slice(0, 10)
-  const activeAllocations = allocations.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && visibleProjects.some(project => project.id === item.projectId))
+  const activeAllocations = allocations.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && activeEmployees.some(employee => employee.id === item.employeeId) && visibleProjects.some(project => project.id === item.projectId))
   const totalCapacity = activeEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const allocatedCapacity = activeAllocations.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const utilization = totalCapacity ? Math.round(allocatedCapacity / totalCapacity * 100) : 0
@@ -65,6 +65,8 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
       const existing = employees.find(item => item.id === editingEmployee)
       const next: Employee = { ...employeeForm, id: editingEmployee || crypto.randomUUID(), employeeCode: employeeForm.employeeCode.trim().toUpperCase(), fullName: employeeForm.fullName.trim(), email, department: employeeForm.department.trim(), designation: employeeForm.designation.trim(), location: employeeForm.location.trim(), skills: employeeForm.skills.trim(), status: existing?.status || 'Active', createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
       await database.employees.put(next)
+      const linkedUser = await database.users.where('email').equals(email).first()
+      if (linkedUser) await database.users.update(linkedUser.id, { employeeId: next.id, updatedAt: stamp() })
       setEmployeeForm(emptyEmployee); setEditingEmployee(null); setMessage(editingEmployee ? 'Employee profile updated.' : 'Employee added to the resource pool.')
       await refresh()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save employee.') }
