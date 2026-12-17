@@ -23,6 +23,41 @@ export async function createSampleProject():Promise<Project>{
     project=await projectRepository.update(project.id,{...input,status:'Active'})
   }
 
+  // Seed an idempotent associate pool and project allocations for Resource Management testing.
+  const sampleAssociates = [
+    ['SMP-BA-01','Meera Iyer','meera.iyer.sample@example.com','Business Analysis','Business Analyst','Chennai','Requirements, process mapping, user stories'],
+    ['SMP-DEV-01','Arjun Kumar','arjun.kumar.sample@example.com','Engineering','Developer','Chennai','Java, APIs, SQL'],
+    ['SMP-DEV-02','Nila Raman','nila.raman.sample@example.com','Engineering','Senior Developer','Bengaluru','Java, integration, microservices'],
+    ['SMP-QA-01','Karthik Raj','karthik.raj.sample@example.com','Quality Engineering','Tester','Chennai','SIT, API testing, automation'],
+    ['SMP-QA-02','Ananya Das','ananya.das.sample@example.com','Quality Engineering','Senior Tester','Hyderabad','UAT, regression, automation'],
+    ['SMP-PM-01','Vikram Suresh','vikram.suresh.sample@example.com','Delivery','Project Manager','Chennai','Delivery governance, planning'],
+  ] as const
+  const seededEmployees = []
+  for (const [employeeCode,fullName,email,department,designation,location,skills] of sampleAssociates) {
+    let employee = await database.employees.where('employeeCode').equals(employeeCode).first()
+    if (!employee) {
+      employee = { id:crypto.randomUUID(),employeeCode,fullName,email,department,designation,location,skills,weeklyCapacityHours:40,status:'Active' as const,createdAt:stamp(),updatedAt:stamp() }
+      await database.employees.add(employee)
+    }
+    seededEmployees.push(employee)
+  }
+  const allocationRows = await database.resourceAllocations.where('projectId').equals(project.id).toArray()
+  const allocationPlan = [
+    ['SMP-BA-01','Business Analyst',100],['SMP-DEV-01','Developer',100],
+    ['SMP-DEV-02','Developer',80],['SMP-QA-01','Tester',100],
+    ['SMP-QA-02','Tester',60],['SMP-PM-01','Project Manager',50],
+  ] as const
+  for (const [code,role,allocationPercent] of allocationPlan) {
+    const employee = seededEmployees.find(item=>item.employeeCode===code)
+    if (!employee || allocationRows.some(item=>item.employeeId===employee.id && item.projectId===project!.id)) continue
+    await database.resourceAllocations.add({
+      id:crypto.randomUUID(),employeeId:employee.id,projectId:project.id,role,allocationPercent,
+      weeklyCapacityHours:Math.round(employee.weeklyCapacityHours*allocationPercent/100),
+      startDate:'2026-12-01',endDate:'2027-04-30',status:'Active',createdAt:stamp(),updatedAt:stamp(),
+    })
+  }
+
+
   const stages=[
     ['Initiation','Done','2026-12-05'],['Requirements & Analysis','Done','2026-12-20'],
     ['Solution Design','In Progress','2027-01-10'],['Development','Not Started','2027-02-20'],
