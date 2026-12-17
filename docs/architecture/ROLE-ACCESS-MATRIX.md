@@ -51,11 +51,11 @@ The local-first workspace directory stores user display name, normalized email a
 - Team Member and Viewer assignments may be held by multiple users.
 - Deactivating a user deactivates all their project assignments.
 - Reactivating a user does not automatically reactivate old project assignments; they must be deliberately reassigned.
-- User and membership records are included in version 2 JSON backup and restore.
+- User, membership, employee and resource allocation records are included in version 3 JSON backup and restore. Application users are linked to employee profiles by matching normalized work email; this is a convenience relationship and not identity verification.
 
 ## Current UI scope
 
-Administration now contains the local workspace directory and project role allocation screen. This is a role-management data-entry foundation only. It does not create login credentials, establish user identity or make the browser database private to each person. The application must not present these local records as authenticated sessions. Individual sign-in, server-side authorization and per-request access enforcement remain prerequisites for production multi-user security.
+Administration contains application user access and project role assignment. Employee profiles are maintained separately in Resource Management. This is a role-management data-entry foundation only. It does not create login credentials, establish user identity or make the browser database private to each person. The application must not present these local records as authenticated sessions. Individual sign-in, server-side authorization and per-request access enforcement remain prerequisites for production multi-user security.
 
 ## Read-only default and access preview
 
@@ -68,3 +68,11 @@ These UI checks are not a security boundary. Do not use them to claim authentica
 ## Project register enforcement
 
 The workspace access-preview selector is available in the application header. When a preview identity is selected, the project register, dashboard and project selector show only projects the identity can access. Delivery Partner, Client Partner and Administrator can create projects; PMO cannot. Project Manager and Backup PM can edit only assigned project records, while archive and project-creation actions remain limited to roles with those explicit permissions. With no preview identity selected, the local workspace remains in read-only browsing mode and project creation is unavailable.
+
+## Employee and resource management
+
+Resource Management maintains the employee master separately from application access. Portfolio-level employee-pool administration is available to Administrator, Delivery Partner and Client Partner. Project Managers and Backup PMs can manage allocations only for their assigned projects. PMO and other project roles do not receive organisation-wide resource-pool access.
+
+Allocations capture employee, project, project assignment, allocation percentage, effective dates and status. Non-completed overlapping allocations for the same employee are validated so their combined allocation cannot exceed 100%. Current utilisation counts Active allocations whose date range includes the current date. Employee deactivation preserves allocation history.
+
+Project create/edit also captures one Project Manager and one Backup PM. Saving leadership assignments deactivates replaced assignments and retains their history. The portfolio register and project profile display the assigned leadership.
