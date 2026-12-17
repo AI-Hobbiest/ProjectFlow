@@ -3,7 +3,7 @@ import { database, projectRepository, type FlowRecord } from './dexieProjectRepo
 
 const stamp = () => new Date().toISOString()
 const record = (projectId:string,title:string,type:string,fields:Partial<FlowRecord>={}):FlowRecord => ({
-  id:crypto.randomUUID(),projectId,title,type,status:'Not Started',owner:'',dueDate:'',priority:'Medium',description:'',createdAt:stamp(),updatedAt:stamp(),...fields,
+  id:crypto.randomUUID(),projectId,title,type,status:'Not Started',owner:'',dueDate:'',priority:'Medium',description:'',plannedStartDate:'2026-12-01',plannedEndDate:String(fields.dueDate??''),actualStartDate:(fields.status==='Done'||fields.status==='In Progress')?'2026-12-02':'',actualEndDate:fields.status==='Done'?String(fields.dueDate??''):'',createdAt:stamp(),updatedAt:stamp(),...fields,
 })
 
 export async function createSampleProject():Promise<Project>{
@@ -22,8 +22,6 @@ export async function createSampleProject():Promise<Project>{
     void id;void createdAt;void updatedAt;void archivedAt
     project=await projectRepository.update(project.id,{...input,status:'Active'})
   }
-  const existing=await database.lifecycle.where('projectId').equals(project.id).count()
-  if(existing>0)return project
 
   const stages=[
     ['Initiation','Done','2026-12-05'],['Requirements & Analysis','Done','2026-12-20'],
@@ -31,7 +29,7 @@ export async function createSampleProject():Promise<Project>{
     ['SIT','Not Started','2027-03-15'],['UAT','Not Started','2027-04-05'],
     ['Deployment','Not Started','2027-04-20'],['Hypercare & Closure','Not Started','2027-04-30'],
   ] as const
-  await database.lifecycle.bulkAdd(stages.map(([title,status,dueDate],order)=>record(project.id,title,'Stage',{status,dueDate,order,owner:'Delivery Lead'})))
+  if(await database.lifecycle.where('projectId').equals(project.id).count()===0)await database.lifecycle.bulkAdd(stages.map(([title,status,dueDate],order)=>record(project.id,title,'Stage',{status,dueDate,order,owner:'Delivery Lead',plannedStartDate:order===0?'2026-12-01':`2026-12-${String(Math.min(28,order*3+1)).padStart(2,'0')}`,plannedEndDate:dueDate,actualStartDate:status==='Done'||status==='In Progress'?'2026-12-02':'',actualEndDate:status==='Done'?dueDate:''})))
   const work=[
     ['Confirm project charter','Task','Done','Project Manager','High','2026-12-05',5,'Foundation'],
     ['Map current-state processes','Task','Done','Business Analyst','High','2026-12-15',8,'Discovery'],
@@ -46,24 +44,37 @@ export async function createSampleProject():Promise<Project>{
     ['Complete production readiness review','Task','Not Started','Release Manager','High','2027-04-18',3,'Release'],
     ['Complete hypercare handover','Task','Not Started','Service Manager','Medium','2027-04-30',3,'Closure'],
   ] as const
-  await database.workItems.bulkAdd(work.map(([title,type,status,owner,priority,dueDate,estimate,sprint])=>record(project.id,title,type,{status,owner,priority,dueDate,estimate,sprint,description:'Sample delivery record for testing.'})))
+  if(await database.workItems.where('projectId').equals(project.id).count()===0)await database.workItems.bulkAdd(work.map(([title,type,status,owner,priority,dueDate,estimate,sprint],i)=>record(project.id,title,type,{status,owner,priority,dueDate,estimate,sprint,plannedStartDate:`2026-12-${String(Math.min(28,i+2)).padStart(2,'0')}`,plannedEndDate:dueDate,actualStartDate:status==='Done'||status==='In Progress'?'2026-12-03':'',actualEndDate:status==='Done'?dueDate:'',description:'Sample delivery record for testing.'})))
   const milestones=[
     ['Project charter approved','Done','2026-12-05'],['Requirements baseline','In Progress','2026-12-22'],
     ['SIT exit','Not Started','2027-03-15'],['Production go-live','Not Started','2027-04-20'],
   ] as const
-  await database.milestones.bulkAdd(milestones.map(([title,status,dueDate])=>record(project.id,title,'Milestone',{status,dueDate,owner:'Delivery Lead',priority:'High'})))
+  if(await database.milestones.where('projectId').equals(project.id).count()===0)await database.milestones.bulkAdd(milestones.map(([title,status,dueDate],i)=>record(project.id,title,'Milestone',{status,dueDate,owner:'Delivery Lead',priority:'High',plannedStartDate:`2026-12-${String(5+i*5).padStart(2,'0')}`,plannedEndDate:dueDate,actualStartDate:status==='Done'?'2026-12-05':'',actualEndDate:status==='Done'?dueDate:''})))
   const risks=[
     ['Legacy data quality may delay migration','In Progress',4,4,'Profile source data early; agree cleansing owners.'],
     ['Business SMEs have limited UAT capacity','Not Started',3,4,'Reserve UAT calendar slots and nominate backups.'],
     ['Integration test environment readiness','Blocked',4,3,'Track environment dependencies in weekly governance.'],
   ] as const
-  await database.risks.bulkAdd(risks.map(([title,status,likelihood,impact,mitigation])=>record(project.id,title,'Risk',{status,priority:'High',likelihood,impact,inherentScore:likelihood*impact,residualLikelihood:2,residualImpact:2,residualScore:4,mitigation,escalationRequired:likelihood*impact>=15,description:'Sample risk for testing.'})))
+  if(await database.risks.where('projectId').equals(project.id).count()===0)await database.risks.bulkAdd(risks.map(([title,status,likelihood,impact,mitigation],i)=>record(project.id,title,'Risk',{status,priority:'High',likelihood,impact,inherentScore:likelihood*impact,residualLikelihood:2,residualImpact:2,residualScore:4,mitigation,escalationRequired:likelihood*impact>=15,plannedStartDate:`2026-12-${String(8+i*4).padStart(2,'0')}`,plannedEndDate:'2027-01-15',description:'Sample risk for testing.'})))
   const governance=[
     ['Approve project charter','Approval','Done','Head of Retail Banking'],
     ['Confirm solution architecture','Approval','In Progress','Architecture Review Board'],
     ['Decision: phased migration approach','Decision','Not Started','Steering Committee'],
   ] as const
-  await database.governance.bulkAdd(governance.map(([title,type,status,owner])=>record(project.id,title,type,{status,approvalStatus:status==='Done'?'Approved':'Pending',owner,priority:'High'})))
+  if(await database.governance.where('projectId').equals(project.id).count()===0){await database.governance.bulkAdd(governance.map(([title,type,status,owner],i)=>record(project.id,title,type,{status,approvalStatus:status==='Done'?'Approved':'Pending',owner,priority:'High',plannedStartDate:`2026-12-${String(6+i*7).padStart(2,'0')}`,plannedEndDate:'2027-01-10',actualStartDate:status==='Done'?'2026-12-06':''})));await database.governance.bulkAdd([record(project.id,'Resource assignment: Business Analysis','Resource Assignment',{status:'In Progress',owner:'Business Analyst',priority:'High',plannedStartDate:'2026-12-05',plannedEndDate:'2027-01-10'}),record(project.id,'Resource assignment: SIT Testing','Resource Assignment',{status:'Not Started',owner:'Test Lead',priority:'Medium',plannedStartDate:'2027-02-20',plannedEndDate:'2027-03-15'}),record(project.id,'Resource assignment: Release Management','Resource Assignment',{status:'Not Started',owner:'Release Manager',priority:'High',plannedStartDate:'2027-04-01',plannedEndDate:'2027-04-20'})])}
+  const resourceRows=await database.governance.where('projectId').equals(project.id).filter(r=>r.type==='Resource Assignment').count()
+  if(resourceRows===0)await database.governance.bulkAdd([record(project.id,'Resource assignment: Business Analysis','Resource Assignment',{status:'In Progress',owner:'Business Analyst',priority:'High',plannedStartDate:'2026-12-05',plannedEndDate:'2027-01-10'}),record(project.id,'Resource assignment: SIT Testing','Resource Assignment',{status:'Not Started',owner:'Test Lead',priority:'Medium',plannedStartDate:'2027-02-20',plannedEndDate:'2027-03-15'}),record(project.id,'Resource assignment: Release Management','Resource Assignment',{status:'Not Started',owner:'Release Manager',priority:'High',plannedStartDate:'2027-04-01',plannedEndDate:'2027-04-20'})])
+  for(const name of ['lifecycle','workItems','milestones','risks','governance']){
+    const records=await database.table(name).where('projectId').equals(project.id).toArray() as FlowRecord[]
+    for(const row of records){
+      const patch:Partial<FlowRecord>={}
+      if(!row.plannedStartDate)patch.plannedStartDate='2026-12-01'
+      if(!row.plannedEndDate)patch.plannedEndDate=row.dueDate||'2027-04-30'
+      if(!row.actualStartDate&&(row.status==='Done'||row.status==='In Progress'))patch.actualStartDate='2026-12-02'
+      if(!row.actualEndDate&&row.status==='Done')patch.actualEndDate=row.dueDate||'2026-12-05'
+      if(Object.keys(patch).length)await database.table(name).put({...row,...patch,updatedAt:stamp()})
+    }
+  }
   await database.audit.add(record(project.id,'Sample project and linked test data created','Audit'))
   return project
 }
