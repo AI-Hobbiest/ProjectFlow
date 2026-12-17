@@ -56,3 +56,11 @@ The local-first workspace directory stores user display name, normalized email a
 ## Current UI scope
 
 Administration now contains the local workspace directory and project role allocation screen. This is a role-management data-entry foundation only. It does not create login credentials, establish user identity or make the browser database private to each person. The application must not present these local records as authenticated sessions. Individual sign-in, server-side authorization and per-request access enforcement remain prerequisites for production multi-user security.
+
+## Read-only default and access preview
+
+Delivery modules now load records in read-only mode. The toolbar provides an explicit **UPDATE** control; it is enabled only when the selected preview identity has a relevant write permission. Create, edit, delete, status-change and work-item import handlers also check the permission policy and update-mode state. The project selector is scoped to projects accessible to the selected preview identity. Team Members can edit only work items whose owner matches their directory display name or email; they cannot create or delete work items. PMO remains read-only in delivery modules.
+
+The selected directory user is labelled **Access preview — not sign-in**. It is a local testing aid only and must never be treated as proof of identity. A person with access to the browser can change the preview identity or inspect/modify IndexedDB. User and role administration also opens read-only and requires its own UPDATE control before local changes.
+
+These UI checks are not a security boundary. Do not use them to claim authenticated access control. Server-side identity and authorization are still required before multi-user production use.
