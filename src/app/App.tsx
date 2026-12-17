@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { database, projectRepository } from '../data/dexieProjectRepository'
-import { canAccessProject, canCreateProjects, canPerform, type AccessContext } from '../domain/accessControl'
+import { canAccessProject, canCreateProjects, canPerform, validateProjectRoleAssignment, type AccessContext } from '../domain/accessControl'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { createSampleProject } from '../data/sampleProject'
@@ -51,6 +51,8 @@ function App() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
   const [form, setForm] = useState<ProjectInput>(emptyInput)
+  const [projectManagerId, setProjectManagerId] = useState('')
+  const [backupProjectManagerId, setBackupProjectManagerId] = useState('')
   const [error, setError] = useState('')
   const [loadingSample, setLoadingSample] = useState(false)
 
@@ -85,21 +87,38 @@ function App() {
     return matches && (filter === 'All' || p.status === filter)
   }), [visibleProjects, query, filter, directoryUsers])
 
-  const openCreate = () => { if (!canCreate) return; setEditing(null); setForm(emptyInput); setError(''); setModal(true) }
+  const openCreate = () => { if (!canCreate) return; setEditing(null); setForm(emptyInput); setProjectManagerId(''); setBackupProjectManagerId(''); setError(''); setModal(true) }
   const openEdit = (project: Project) => {
     setEditing(project)
     const { id: _id, createdAt: _created, updatedAt: _updated, archivedAt: _archived, ...input } = project
     void _id; void _created; void _updated; void _archived
-    setForm(input); setError(''); setModal(true)
+    setForm(input)
+    setProjectManagerId(memberships.find(item => item.projectId === project.id && item.role === 'Project Manager' && item.active !== false)?.userId || '')
+    setBackupProjectManagerId(memberships.find(item => item.projectId === project.id && item.role === 'Backup PM' && item.active !== false)?.userId || '')
+    setError(''); setModal(true)
   }
   const saveProject = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (editing ? !canEditProject(editing) : !canCreate) { setError('The selected role does not have permission to save this project.'); return }
     if (!form.name.trim() || !form.code.trim()) { setError('Project name and project code are required.'); return }
     if (form.targetDate && form.startDate && form.targetDate < form.startDate) { setError('Target date cannot be earlier than the start date.'); return }
+    const activeUsers = directoryUsers.filter(user => user.status === 'Active')
+    if (projectManagerId && !activeUsers.some(user => user.id === projectManagerId)) { setError('Choose an active Project Manager.'); return }
+    if (backupProjectManagerId && !activeUsers.some(user => user.id === backupProjectManagerId)) { setError('Choose an active Backup PM.'); return }
+    if (projectManagerId && projectManagerId === backupProjectManagerId) { setError('Project Manager and Backup PM must be different people.'); return }
     try {
       const normalized = { ...form, name: form.name.trim(), code: form.code.trim().toUpperCase() }
       const saved = editing ? await projectRepository.update(editing.id, normalized) : await projectRepository.create(normalized)
+      const now = new Date().toISOString()
+      await database.transaction('rw', database.memberships, async () => {
+        const current = await database.memberships.where('projectId').equals(saved.id).toArray()
+        await Promise.all(current.filter(item => item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => database.memberships.update(item.id, { active: false, updatedAt: now })))
+        for (const [userId, role] of [[projectManagerId, 'Project Manager'], [backupProjectManagerId, 'Backup PM']] as const) {
+          if (!userId) continue
+          const prior = current.find(item => item.userId === userId && item.role === role)
+          await database.memberships.put({ id: prior?.id || crypto.randomUUID(), projectId: saved.id, userId, role, active: true, createdAt: prior?.createdAt || now, updatedAt: now })
+        }
+      })
       setModal(false); setEditing(null); setSelected(saved); await refresh()
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save this project.') }
   }
@@ -170,7 +189,7 @@ function App() {
         </div>
       </main>
 
-      {modal && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setModal(false) }}><section className="project-modal" role="dialog" aria-modal="true" aria-labelledby="project-modal-title"><div className="modal-heading"><div><div className="eyebrow">PROJECT FOUNDATION</div><h2 id="project-modal-title">{editing ? 'Edit project' : 'Create a project'}</h2><p>One project record will connect the delivery workflows that follow.</p></div><button className="icon-button" onClick={() => setModal(false)} aria-label="Close"><X size={19}/></button></div><form onSubmit={saveProject}><div className="form-grid"><label className="field full"><span>Project name <b>*</b></span><input autoFocus value={form.name} onChange={e => setForm({...form,name:e.target.value})} placeholder="e.g. Core Banking Modernisation" required/></label><label className="field"><span>Project code <b>*</b></span><input value={form.code} onChange={e => setForm({...form,code:e.target.value})} placeholder="e.g. CBM-001" required/></label><label className="field"><span>Methodology</span><select value={form.methodology} onChange={e => setForm({...form,methodology:e.target.value as Methodology})}>{methods.map(m => <option key={m}>{m}</option>)}</select></label><label className="field full"><span>Objective / business outcome</span><textarea rows={3} value={form.objective} onChange={e => setForm({...form,objective:e.target.value})} placeholder="What outcome is this project expected to deliver?"/></label><label className="field"><span>Sponsor</span><input value={form.sponsor} onChange={e => setForm({...form,sponsor:e.target.value})} placeholder="Executive sponsor"/></label><label className="field"><span>Delivery owner</span><input value={form.deliveryOwner} onChange={e => setForm({...form,deliveryOwner:e.target.value})} placeholder="Project / delivery lead"/></label><label className="field"><span>Start date</span><input type="date" value={form.startDate} onChange={e => setForm({...form,startDate:e.target.value})}/></label><label className="field"><span>Target date</span><input type="date" value={form.targetDate} onChange={e => setForm({...form,targetDate:e.target.value})}/></label><label className="field"><span>Priority</span><select value={form.priority} onChange={e => setForm({...form,priority:e.target.value as ProjectPriority})}>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label className="field"><span>Status</span><select value={form.status} onChange={e => setForm({...form,status:e.target.value as ProjectStatus})}>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>{error && <div className="inline-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setModal(false)}>Cancel</button><button type="submit" className="primary-button"><Check size={16}/>{editing ? 'Save changes' : 'Create project'}</button></div></form></section></div>}
+      {modal && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setModal(false) }}><section className="project-modal" role="dialog" aria-modal="true" aria-labelledby="project-modal-title"><div className="modal-heading"><div><div className="eyebrow">PROJECT FOUNDATION</div><h2 id="project-modal-title">{editing ? 'Edit project' : 'Create a project'}</h2><p>Set up the project foundation and assign its delivery leadership. Employee staffing can be completed in Resource Management.</p></div><button className="icon-button" onClick={() => setModal(false)} aria-label="Close"><X size={19}/></button></div><form onSubmit={saveProject}><div className="form-grid"><label className="field full"><span>Project name <b>*</b></span><input autoFocus value={form.name} onChange={e => setForm({...form,name:e.target.value})} placeholder="e.g. Core Banking Modernisation" required/></label><label className="field"><span>Project code <b>*</b></span><input value={form.code} onChange={e => setForm({...form,code:e.target.value})} placeholder="e.g. CBM-001" required/></label><label className="field"><span>Methodology</span><select value={form.methodology} onChange={e => setForm({...form,methodology:e.target.value as Methodology})}>{methods.map(m => <option key={m}>{m}</option>)}</select></label><label className="field full"><span>Objective / business outcome</span><textarea rows={3} value={form.objective} onChange={e => setForm({...form,objective:e.target.value})} placeholder="What outcome is this project expected to deliver?"/></label><label className="field"><span>Sponsor</span><input value={form.sponsor} onChange={e => setForm({...form,sponsor:e.target.value})} placeholder="Executive sponsor"/></label><label className="field"><span>Delivery owner</span><input value={form.deliveryOwner} onChange={e => setForm({...form,deliveryOwner:e.target.value})} placeholder="Project / delivery lead"/></label><label className="field"><span>Project Manager</span><select value={projectManagerId} onChange={e=>setProjectManagerId(e.target.value)}><option value="">Not assigned</option>{directoryUsers.filter(user=>user.status==='Active').map(user=><option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}</select></label><label className="field"><span>Backup PM</span><select value={backupProjectManagerId} onChange={e=>setBackupProjectManagerId(e.target.value)}><option value="">Not assigned</option>{directoryUsers.filter(user=>user.status==='Active'&&user.id!==projectManagerId).map(user=><option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}</select></label><label className="field"><span>Start date</span><input type="date" value={form.startDate} onChange={e => setForm({...form,startDate:e.target.value})}/></label><label className="field"><span>Target date</span><input type="date" value={form.targetDate} onChange={e => setForm({...form,targetDate:e.target.value})}/></label><label className="field"><span>Priority</span><select value={form.priority} onChange={e => setForm({...form,priority:e.target.value as ProjectPriority})}>{priorities.map(p => <option key={p}>{p}</option>)}</select></label><label className="field"><span>Status</span><select value={form.status} onChange={e => setForm({...form,status:e.target.value as ProjectStatus})}>{statuses.map(s => <option key={s}>{s}</option>)}</select></label></div>{error && <div className="inline-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setModal(false)}>Cancel</button><button type="submit" className="primary-button"><Check size={16}/>{editing ? 'Save changes' : 'Create project'}</button></div></form></section></div>}
     </div>
   )
 }
