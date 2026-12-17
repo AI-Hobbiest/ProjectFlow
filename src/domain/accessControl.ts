@@ -9,6 +9,9 @@ export const projectRoles = [
   'Project Manager',
   'Backup PM',
   'Team Member',
+  'Business Analyst',
+  'Developer',
+  'Tester',
   'Viewer',
 ] as const
 
@@ -92,6 +95,15 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'governance.read', 'governance.manage', 'approval.review', 'reports.read',
   ],
   'Team Member': [
+    'project.read', 'workItem.read', 'workItem.editAssigned', 'resource.read',
+  ],
+  'Business Analyst': [
+    'project.read', 'workItem.read', 'workItem.create', 'workItem.editAssigned', 'resource.read', 'risk.read', 'governance.read', 'reports.read',
+  ],
+  Developer: [
+    'project.read', 'workItem.read', 'workItem.editAssigned', 'resource.read',
+  ],
+  Tester: [
     'project.read', 'workItem.read', 'workItem.editAssigned', 'resource.read',
   ],
   Viewer: ['project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read'],
