@@ -15,18 +15,18 @@ import Login from './Login'
 import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
 
 const navigation = [
-  { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
-  { label: 'My Delivery Cockpit', icon: Gauge, group: 'WORKSPACE' },
-  { label: 'Projects & Portfolio', icon: BriefcaseBusiness, group: 'DELIVERY' },
-  { label: 'Lifecycle Management', icon: Workflow, group: 'DELIVERY' },
-  { label: 'Boards & Work Items', icon: ListTodo, group: 'DELIVERY' },
-  { label: 'Timeline & Planning', icon: CalendarDays, group: 'DELIVERY' },
-  { label: 'Risk Management', icon: AlertTriangle, group: 'CONTROL' },
-  { label: 'Governance Centre', icon: ShieldCheck, group: 'CONTROL' },
-  { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL' },
-  { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS' },
-  { label: 'Resource Management', icon: Users, group: 'DELIVERY' },
-  { label: 'Administration', icon: Settings2, group: 'SETUP' },
+  { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE', tone:'violet' },
+  { label: 'My Delivery Cockpit', icon: Gauge, group: 'WORKSPACE', tone:'cyan' },
+  { label: 'Projects & Portfolio', icon: BriefcaseBusiness, group: 'DELIVERY', tone:'blue' },
+  { label: 'Lifecycle Management', icon: Workflow, group: 'DELIVERY', tone:'indigo' },
+  { label: 'Boards & Work Items', icon: ListTodo, group: 'DELIVERY', tone:'orange' },
+  { label: 'Timeline & Planning', icon: CalendarDays, group: 'DELIVERY', tone:'teal' },
+  { label: 'Risk Management', icon: AlertTriangle, group: 'CONTROL', tone:'rose' },
+  { label: 'Governance Centre', icon: ShieldCheck, group: 'CONTROL', tone:'amber' },
+  { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL', tone:'purple' },
+  { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS', tone:'green' },
+  { label: 'Resource Management', icon: Users, group: 'DELIVERY', tone:'pink' },
+  { label: 'Administration', icon: Settings2, group: 'SETUP', tone:'slate' },
 ]
 const emptyInput: ProjectInput = {
   name: '', code: '', objective: '', sponsor: '', deliveryOwner: '',
@@ -36,6 +36,7 @@ const emptyInput: ProjectInput = {
 const statuses: ProjectStatus[] = ['Proposed', 'Active', 'On Hold', 'Completed']
 const methods: Methodology[] = ['Waterfall', 'Agile', 'Hybrid']
 const priorities: ProjectPriority[] = ['Critical', 'High', 'Medium', 'Low']
+const initials = (name:string) => name.trim().split(/\\s+/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()||'').join('') || 'U'
 
 function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: () => void }) {
   const [active, setActive] = useState('Executive Dashboard')
@@ -57,6 +58,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const [backupProjectManagerId, setBackupProjectManagerId] = useState('')
   const [error, setError] = useState('')
   const [loadingSample, setLoadingSample] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
 
   const refresh = async () => {
     setLoading(true)
@@ -154,18 +156,18 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
         <nav className="nav-list command-nav">
           {['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'YOUR OVERVIEW',DELIVERY:'DELIVERY STUDIO',CONTROL:'CONTROL ROOM',INSIGHTS:'SIGNALS & INSIGHTS',SETUP:'WORKSPACE SETUP'} as Record<string,string>)[group]}</div>}
-            {navigation.filter(n => n.group === group && (n.label !== 'Administration' || canAdminister)).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon"><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
+            {navigation.filter(n => n.group === group && (n.label !== 'Administration' || canAdminister)).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null) }}><span className="command-nav-icon" data-nav-tone={item.tone}><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
           </div>)}
         </nav>
         <div className="sidebar-bottom command-bottom">
           {!collapsed && canCreate && <button className="command-create" onClick={openCreate}><span><Plus size={17}/></span><div><strong>New project</strong><small>Start something great</small></div><kbd>N</kbd></button>}
           {collapsed && canCreate && <button className="command-create command-create-compact" onClick={openCreate} title="New project"><Plus size={19}/></button>}
-          <div className="profile-row command-profile"><div className="profile-avatar">PF</div>{!collapsed && <div className="profile-copy"><strong>Project Owner</strong><span>Personal edition</span></div>}{!collapsed && <button className="icon-button" aria-label="Profile settings"><Settings2 size={17}/></button>}</div>
+          <div className="profile-row command-profile"><div className="profile-avatar">{initials(account.displayName)}</div>{!collapsed && <div className="profile-copy"><strong>{account.displayName}</strong><span>{account.workspaceRole || "Project member"}</span></div>}</div>
         </div>
       </aside>
 
       <main className="main-area">
-        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{selectedUser?.workspaceRole || account.workspaceRole}</small></div><button className="secondary-button" type="button" onClick={onLogout}>Sign out</button><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
+        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{selectedUser?.workspaceRole || account.workspaceRole}</small></div><label className={`search-trigger ${active==='Projects & Portfolio'?'search-enabled':'search-coming-soon'}`} title={active==='Projects & Portfolio'?'Search projects':'Global search is planned for a later phase'}><Search size={16}/><input aria-label={active==='Projects & Portfolio'?'Search projects':'Global search coming soon'} placeholder={active==='Projects & Portfolio'?'Search projects':'Global search · coming soon'} value={query} onChange={e => setQuery(e.target.value)} disabled={active!=='Projects & Portfolio'}/></label><button className="icon-button theme-toggle" aria-label="Switch theme" title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="profile-menu-wrap"><button className="top-avatar" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} onClick={()=>setProfileOpen(value=>!value)}>{initials(account.displayName)}</button>{profileOpen&&<div className="profile-popover"><strong>{account.displayName}</strong><span>{account.username}</span><small>{account.workspaceRole||'Project member'}</small><button type="button" onClick={onLogout}>Sign out</button></div>}</div></div></header>
 
         <div className="page-content">
           {selected ? (
