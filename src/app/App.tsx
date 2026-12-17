@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { database, projectRepository } from '../data/dexieProjectRepository'
-import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
+import { canAccessProject, canCreateProjects, canPerform, type AccessContext } from '../domain/accessControl'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { createSampleProject } from '../data/sampleProject'
@@ -70,13 +70,6 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   useEffect(() => { void refresh() }, [active])
 
   const selectedUser: WorkspaceUser | undefined = directoryUsers.find(user => user.id === selectedUserId && user.status === 'Active')
-  const previewRoleLabel = (user: WorkspaceUser) => {
-    const roles = [
-      ...(user.workspaceRole ? [user.workspaceRole] : []),
-      ...memberships.filter(item => item.userId === user.id && item.active !== false).map(item => item.role),
-    ]
-    return [...new Set(roles)].join(' / ') || 'Role not assigned'
-  }
   const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: memberships } : undefined
   const visibleProjects = useMemo(() => selectedUserId ? (accessContext ? projects.filter(project => canAccessProject(accessContext, project.id)) : []) : projects, [projects, selectedUserId, memberships, directoryUsers])
   const canCreate = Boolean(selectedUser && canCreateProjects(selectedUser.workspaceRole ?? undefined))
