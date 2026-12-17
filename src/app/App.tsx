@@ -3,7 +3,7 @@ import {
   Activity, AlertTriangle, Archive, ArrowLeft, ArrowRight, Bell, BriefcaseBusiness,
   CalendarDays, Check, ChevronDown, CircleHelp, Command, FileBarChart, Gauge,
   LayoutDashboard, ListTodo, Menu, Plus, Search, Settings2, ShieldCheck,
-  Sparkles, Target, Users, Workflow, X, Sun, Moon,
+  Sparkles, Users, Workflow, X, Sun, Moon,
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { projectRepository } from '../data/dexieProjectRepository'
