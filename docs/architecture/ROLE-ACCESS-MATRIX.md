@@ -39,3 +39,20 @@ Backup PM is a project membership role, not a workspace-wide role. The user rece
 The domain policy in `src/domain/accessControl.ts` is the single source of truth for role grants and project-scope checks. UI actions must call this policy rather than infer access from labels or hide buttons alone.
 
 The current application is local-first and does not yet have authenticated multi-user identity. These checks provide consistent application-level policy for the local phase; they are not a security boundary. When multi-user/cloud access is introduced, the same policy must be enforced by a trusted backend and every data operation must validate the authenticated user's workspace role and project membership.
+
+
+## Workspace directory and assignments
+
+The local-first workspace directory stores user display name, normalized email address, optional workspace role, active/inactive status and timestamps. Project assignments link one directory user to one project and one project role.
+
+- Email addresses are unique in the local workspace directory.
+- A user can have one active project role per project; changing the role updates that membership rather than creating a duplicate.
+- A project can have at most one active Project Manager and one active Backup PM.
+- Team Member and Viewer assignments may be held by multiple users.
+- Deactivating a user deactivates all their project assignments.
+- Reactivating a user does not automatically reactivate old project assignments; they must be deliberately reassigned.
+- User and membership records are included in version 2 JSON backup and restore.
+
+## Current UI scope
+
+Administration now contains the local workspace directory and project role allocation screen. This is a role-management data-entry foundation only. It does not create login credentials, establish user identity or make the browser database private to each person. The application must not present these local records as authenticated sessions. Individual sign-in, server-side authorization and per-request access enforcement remain prerequisites for production multi-user security.
