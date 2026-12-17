@@ -97,7 +97,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
       if (!employee) throw new Error('Select an active employee.')
       if (!allocationForm.startDate || !allocationForm.endDate || allocationForm.endDate < allocationForm.startDate) throw new Error('Enter a valid allocation date range.')
       if (allocationForm.allocationPercent < 1 || allocationForm.allocationPercent > 100) throw new Error('Allocation must be between 1% and 100%.')
-      const occupied = getOverlappingAllocationPercent(employee.id, allocationForm.startDate, allocationForm.endDate, allocations, editingAllocation)
+      const occupied = getOverlappingAllocationPercent(employee.id, allocationForm.startDate, allocationForm.endDate, allocations, editingAllocation || undefined)
       if (occupied + allocationForm.allocationPercent > 100) throw new Error(`This allocation would take ${employee.fullName} to ${occupied + allocationForm.allocationPercent}% during the selected period. Available capacity is ${Math.max(0, 100 - occupied)}%.`)
       const existing = allocations.find(item => item.id === editingAllocation)
       const next: ResourceAllocation = { ...allocationForm, id: editingAllocation || crypto.randomUUID(), allocationPercent: Number(allocationForm.allocationPercent), weeklyCapacityHours: Math.round(employee.weeklyCapacityHours * Number(allocationForm.allocationPercent) / 100), createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
