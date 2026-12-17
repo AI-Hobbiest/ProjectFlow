@@ -3,7 +3,7 @@ import {
   Activity, AlertTriangle, Archive, ArrowLeft, ArrowRight, Bell, BriefcaseBusiness,
   CalendarDays, Check, ChevronDown, CircleHelp, Command, FileBarChart, Gauge,
   LayoutDashboard, ListTodo, Menu, Plus, Search, Settings2, ShieldCheck,
-  Sparkles, Target, Users, Workflow, X, Sun, Moon,
+  Sparkles, Users, Workflow, X, Sun, Moon,
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { projectRepository } from '../data/dexieProjectRepository'
@@ -157,19 +157,55 @@ function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { 
   const delayed = projects.filter(p => p.health === 'Delayed').length
   const assessed = projects.filter(p => ['On Track','At Risk','Delayed'].includes(p.health)).length
   const healthPercent = assessed ? Math.round(onTrack / assessed * 100) : 0
-  const healthGradient = assessed ? 'conic-gradient(#18bd83 0 ' + healthPercent + '%, #ffb84d ' + healthPercent + '% ' + Math.min(100,healthPercent + Math.round(projects.filter(p=>p.health==='At Risk').length/assessed*100)) + '%, #f06b78 0)' : 'conic-gradient(#dce2e8 0 100%)'
   const methodologyCounts = methods.map(method => ({ method, count: projects.filter(p => p.methodology === method).length }))
   const datedProjects = [...projects].filter(p => p.targetDate).sort((a,b) => a.targetDate.localeCompare(b.targetDate)).slice(0,4)
-  return <>
-    <section className="studio-hero"><div className="studio-hero-copy"><div className="eyebrow"><span className="eyebrow-dot"/> YOUR DELIVERY STUDIO</div><h1>Make progress visible.</h1><p>Plan, deliver and govern every initiative from one connected workspace.</p><div className="hero-actions"><button className="primary-button" onClick={onCreate}><Plus size={16}/> Create project</button><button className="hero-link" onClick={onOpenRegister}>Explore portfolio <ArrowRight size={15}/></button></div></div><div className="hero-art" aria-hidden="true"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-core"><Workflow size={34}/></div><span className="hero-node node-one"><Target size={17}/></span><span className="hero-node node-two"><ShieldCheck size={17}/></span><span className="hero-node node-three"><Sparkles size={17}/></span></div><div className="hero-index">01 <span>/ DELIVERY WORKSPACE</span></div></section>
-    <section className="metric-grid studio-metrics">{[{label:'Total projects',value:loading?'…':projects.length,note:'In your portfolio',icon:BriefcaseBusiness,tone:'blue'},{label:'Active delivery',value:loading?'…':active,note:'Currently in motion',icon:Target,tone:'green'},{label:'On track',value:loading?'…':onTrack,note:'Healthy initiatives',icon:Activity,tone:'violet'},{label:'Needs attention',value:loading?'…':atRisk,note:'At risk or delayed',icon:AlertTriangle,tone:'amber'}].map(m=>{const Icon=m.icon;return <article className={'metric-card studio-metric ' + m.tone} key={m.label}><div className="metric-top"><span>{m.label}</span><div className={'metric-icon ' + m.tone}><Icon size={18}/></div></div><div className="metric-value">{m.value}</div><div className="metric-note">{m.note}</div></article>})}</section>
-    <div className="studio-grid">
-      <section className="studio-panel health-panel"><div className="studio-panel-heading"><div><span className="panel-kicker">PORTFOLIO SIGNAL</span><h2>Delivery health</h2><p>Based on assessed project health records</p></div><span className="panel-index">A / 01</span></div>{assessed ? <div className="health-visual"><div className="health-donut" style={{background:healthGradient}}><div><strong>{healthPercent}%</strong><span>On track</span></div></div><div className="health-legend"><div><i className="legend-dot on-track"/><span>On track</span><strong>{onTrack}</strong></div><div><i className="legend-dot at-risk"/><span>At risk</span><strong>{projects.filter(p=>p.health==='At Risk').length}</strong></div><div><i className="legend-dot delayed"/><span>Delayed</span><strong>{delayed}</strong></div></div></div> : <div className="panel-empty">Health indicators will appear as project health is assessed.</div>}</section>
-      <section className="studio-panel methodology-panel"><div className="studio-panel-heading"><div><span className="panel-kicker">WAYS OF WORKING</span><h2>Delivery mix</h2><p>Methodologies across your portfolio</p></div><span className="panel-index">A / 02</span></div><div className="methodology-list">{methodologyCounts.map(({method,count})=><div className="methodology-row" key={method}><span className={'method-dot ' + method.toLowerCase()}/><span>{method}</span><div className="method-bar"><i style={{width:projects.length ? (count/projects.length*100) + '%' : '0%'}}/></div><strong>{count}</strong></div>)}</div><div className="methodology-foot">{projects.length} projects · {projects.length ? 'Portfolio distribution' : 'No methodology data yet'}</div></section>
-      <section className="studio-panel portfolio-panel"><div className="studio-panel-heading"><div><span className="panel-kicker">LIVE REGISTER</span><h2>Active portfolio</h2><p>Real projects stored in this workspace</p></div><button className="text-button" onClick={onOpenRegister}>View all <ArrowRight size={14}/></button></div>{loading ? <div className="panel-empty">Loading your portfolio…</div> : projects.length ? <div className="studio-project-list">{projects.slice(0,5).map(p=><button className="studio-project-row" key={p.id} onClick={()=>onSelect(p)}><span className={'project-symbol ' + p.methodology.toLowerCase()}>{p.methodology==='Agile'?'A':p.methodology==='Waterfall'?'W':'H'}</span><span className="studio-project-copy"><strong>{p.name}</strong><small>{p.code} · {p.methodology}</small></span><span className={'health-pill ' + (p.health==='On Track'?'green':p.health==='At Risk'?'amber':p.health==='Delayed'?'red':'neutral')}>{p.health}</span><ArrowRight size={15}/></button>)}</div> : <div className="panel-empty">Your first project will appear here. <button className="inline-action" onClick={onCreate}>Create a project <ArrowRight size={13}/></button></div>}</section>
-      <section className="studio-panel milestone-panel"><div className="studio-panel-heading"><div><span className="panel-kicker">UPCOMING COMMITMENTS</span><h2>Target dates</h2><p>Project completion dates already recorded</p></div><span className="panel-index">A / 04</span></div>{datedProjects.length ? <div className="target-list">{datedProjects.map(p=><div className="target-row" key={p.id}><span className="target-marker"/><div><strong>{p.name}</strong><small>{p.code}</small></div><time>{p.targetDate}</time></div>)}</div> : <div className="panel-empty">Add target dates to projects to see upcoming commitments.</div>}<div className="quick-actions"><button onClick={onCreate}><Plus size={17}/><span>New project</span></button><button onClick={onOpenRegister}><BriefcaseBusiness size={17}/><span>Portfolio</span></button></div></section>
-    </div><section className="studio-signoff"><div><Sparkles size={19}/><div><strong>One connected delivery model</strong><span>Delivery intelligence · Hybrid-native execution · Governance automation</span></div></div><span>PROJECTFLOW / STUDIO</span></section>
-  </>
+  const activeProjects = projects.filter(p=>p.status==='Active').slice(0,4)
+  const attentionProjects = projects.filter(p=>p.health==='At Risk'||p.health==='Delayed').slice(0,3)
+  return <div className="pf-command-centre">
+    <section className="pf-command-hero">
+      <div className="pf-command-copy">
+        <div className="pf-overline"><span/> DELIVERY CONTROL / OVERVIEW</div>
+        <h1>Delivery,<br/><em>in motion.</em></h1>
+        <p>Your portfolio, work in progress and delivery signals — together in one live command centre.</p>
+        <div className="pf-hero-actions"><button className="pf-action-primary" onClick={onCreate}><Plus size={17}/> Start a project</button><button className="pf-action-quiet" onClick={onOpenRegister}>Open portfolio <ArrowRight size={16}/></button></div>
+      </div>
+      <div className="pf-hero-pulse">
+        <div className="pf-pulse-top"><span>PORTFOLIO PULSE</span><span className="pf-live-dot">LIVE</span></div>
+        <div className="pf-pulse-number">{loading?'—':String(projects.length).padStart(2,'0')}</div>
+        <div className="pf-pulse-label">projects in your workspace</div>
+        <div className="pf-pulse-rule"><i style={{width:(projects.length?Math.max(8,Math.round(active/projects.length*100)):0)+'%'}}/></div>
+        <div className="pf-pulse-foot"><span>{active} active</span><span>{atRisk} need attention</span></div>
+        <div className="pf-pulse-orbit orbit-a"/><div className="pf-pulse-orbit orbit-b"/>
+      </div>
+      <div className="pf-hero-coordinate">PF / 001 <span>DELIVERY SYSTEM</span></div>
+    </section>
+    <section className="pf-kpi-strip">
+      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-aqua"/> ACTIVE DELIVERY</span><strong>{loading?'—':active.toString().padStart(2,'0')}</strong><small>Initiatives in motion</small></article>
+      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-green"/> ON TRACK</span><strong>{loading?'—':onTrack.toString().padStart(2,'0')}</strong><small>Healthy delivery status</small></article>
+      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-orange"/> NEEDS ATTENTION</span><strong>{loading?'—':atRisk.toString().padStart(2,'0')}</strong><small>At risk or delayed</small></article>
+      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-slate"/> TARGETS SET</span><strong>{loading?'—':datedProjects.length.toString().padStart(2,'0')}</strong><small>Upcoming commitments</small></article>
+    </section>
+    <div className="pf-command-grid">
+      <section className="pf-panel pf-portfolio-panel">
+        <div className="pf-panel-head"><div><span className="pf-panel-code">01 / ACTIVE WORK</span><h2>On the floor</h2><p>Projects currently moving through delivery.</p></div><button onClick={onOpenRegister}>ALL PROJECTS <ArrowRight size={14}/></button></div>
+        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=><button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(p.health==='On Track'?'good':p.health==='At Risk'?'warn':p.health==='Delayed'?'bad':'unset')}>{p.health}</span><ArrowRight size={16}/></button>)}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>Create a project or open the register to get delivery moving.</span><button onClick={onCreate}>Create project <ArrowRight size={14}/></button></div>}
+      </section>
+      <section className="pf-panel pf-health-panel">
+        <div className="pf-panel-head"><div><span className="pf-panel-code">02 / DELIVERY SIGNAL</span><h2>Portfolio health</h2><p>Current status across assessed projects.</p></div></div>
+        <div className="pf-health-content"><div className="pf-health-ring" style={{'--health-value':healthPercent+'%'} as React.CSSProperties}><div><strong>{assessed?healthPercent+'%':'—'}</strong><small>ON TRACK</small></div></div><div className="pf-health-legend"><div><i className="good-dot"/><span>On track</span><b>{onTrack}</b></div><div><i className="warn-dot"/><span>At risk</span><b>{projects.filter(p=>p.health==='At Risk').length}</b></div><div><i className="bad-dot"/><span>Delayed</span><b>{delayed}</b></div></div></div>
+        {attentionProjects.length>0&&<div className="pf-attention-list"><span>ATTENTION QUEUE</span>{attentionProjects.map(p=><button key={p.id} onClick={()=>onSelect(p)}><i className={p.health==='Delayed'?'bad-dot':'warn-dot'}/><strong>{p.name}</strong><small>{p.health}</small></button>)}</div>}
+      </section>
+      <section className="pf-panel pf-deadline-panel">
+        <div className="pf-panel-head"><div><span className="pf-panel-code">03 / UPCOMING</span><h2>Commitment radar</h2><p>Nearest project target dates.</p></div><CalendarDays size={20}/></div>
+        {datedProjects.length?<div className="pf-deadline-list">{datedProjects.map((p,i)=><button key={p.id} onClick={()=>onSelect(p)}><span className="pf-date-index">{String(i+1).padStart(2,'0')}</span><span><strong>{p.name}</strong><small>{p.code}</small></span><time>{p.targetDate}</time></button>)}</div>:<div className="pf-empty compact"><span>No target dates recorded yet.</span></div>}
+      </section>
+      <section className="pf-panel pf-method-panel">
+        <div className="pf-panel-head"><div><span className="pf-panel-code">04 / DELIVERY MODEL</span><h2>Ways of working</h2><p>Methodology mix across your portfolio.</p></div></div>
+        <div className="pf-method-list">{methodologyCounts.map(({method,count})=><div key={method} className={'pf-method-row '+method.toLowerCase()}><span>{method}</span><div><i style={{width:(projects.length?count/projects.length*100:0)+'%'}}/></div><b>{count}</b></div>)}</div>
+        <div className="pf-method-footer">{projects.length} total projects <span>WATERFALL / AGILE / HYBRID</span></div>
+      </section>
+    </div>
+  </div>
 }
 
 function ProjectProfile({ project, onBack, onEdit, onArchive, methodClass, healthClass }: { project: Project; onBack: () => void; onEdit: () => void; onArchive: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string }) {
