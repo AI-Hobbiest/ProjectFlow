@@ -20,6 +20,7 @@ export default function UserRoleManagement() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [updateMode, setUpdateMode] = useState(false)
 
   const refresh = async () => {
     const [userRows, projectRows, membershipRows] = await Promise.all([
@@ -43,6 +44,7 @@ export default function UserRoleManagement() {
 
   const addUser = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!updateMode) return
     setError('')
     setMessage('')
     const normalizedEmail = email.trim().toLowerCase()
@@ -76,6 +78,7 @@ export default function UserRoleManagement() {
   }
 
   const changeWorkspaceRole = async (user: WorkspaceUser, value: string) => {
+    if (!updateMode) return
     await database.users.update(user.id, {
       workspaceRole: (value || null) as WorkspaceRole | null,
       updatedAt: timestamp(),
@@ -84,6 +87,7 @@ export default function UserRoleManagement() {
   }
 
   const toggleUserStatus = async (user: WorkspaceUser) => {
+    if (!updateMode) return
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
     await database.transaction('rw', database.users, database.memberships, async () => {
       await database.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
@@ -103,6 +107,7 @@ export default function UserRoleManagement() {
 
   const saveAssignment = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!updateMode) return
     setError('')
     setMessage('')
     const user = users.find(item => item.id === assignmentUserId)
@@ -150,6 +155,7 @@ export default function UserRoleManagement() {
   }
 
   const deactivateAssignment = async (assignment: ProjectAssignment) => {
+    if (!updateMode) return
     await database.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
     setMessage('Project assignment deactivated.')
     await refresh()
@@ -169,26 +175,27 @@ export default function UserRoleManagement() {
           <h2>Users & workspace roles</h2>
           <p>Add people to the workspace and allocate portfolio-level responsibilities.</p>
         </div>
+        <button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button>
         <div className="role-summary">
           <strong>{users.length}</strong><span>Users</span>
           <strong>{activeUsers.length}</strong><span>Active</span>
         </div>
       </div>
       <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
-        <label className="field"><span>Full name</span><input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
-        <label className="field"><span>Email address</span><input type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
-        <label className="field"><span>Workspace role</span><select value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
-        <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Add user'}</button>
+        <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
+        <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
+        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
       </form>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
           <thead><tr><th>USER</th><th>WORKSPACE ROLE</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
           <tbody>{users.map(user => <tr key={user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
-            <td><select aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
-            <td><button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button></td>
+            <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
           </tr>)}</tbody>
         </table>
         {users.length === 0 && <div className="panel-empty">No users have been added. Start by adding workspace members above.</div>}
@@ -201,10 +208,10 @@ export default function UserRoleManagement() {
         <div className="role-summary"><strong>{assignmentCount}</strong><span>Active assignments</span></div>
       </div>
       <form className="form-grid" onSubmit={saveAssignment} style={{ alignItems: 'end' }}>
-        <label className="field"><span>Workspace user</span><select value={assignmentUserId} onChange={event => setAssignmentUserId(event.target.value)} required><option value="">Select user</option>{activeUsers.map(user => <option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}</select></label>
-        <label className="field"><span>Project</span><select value={assignmentProjectId} onChange={event => setAssignmentProjectId(event.target.value)} required><option value="">Select project</option>{projects.map(project => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
-        <label className="field"><span>Project role</span><select value={assignmentRole} onChange={event => setAssignmentRole(event.target.value as ProjectRole)}>{projectRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
-        <button className="primary-button" type="submit" disabled={busy || activeUsers.length === 0 || projects.length === 0}>{busy ? 'Saving…' : 'Save assignment'}</button>
+        <label className="field"><span>Workspace user</span><select disabled={!updateMode} value={assignmentUserId} onChange={event => setAssignmentUserId(event.target.value)} required><option value="">Select user</option>{activeUsers.map(user => <option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}</select></label>
+        <label className="field"><span>Project</span><select disabled={!updateMode} value={assignmentProjectId} onChange={event => setAssignmentProjectId(event.target.value)} required><option value="">Select project</option>{projects.map(project => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
+        <label className="field"><span>Project role</span><select disabled={!updateMode} value={assignmentRole} onChange={event => setAssignmentRole(event.target.value as ProjectRole)}>{projectRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <button className="primary-button" type="submit" disabled={!updateMode || busy || activeUsers.length === 0 || projects.length === 0}>{busy ? 'Saving…' : 'Save assignment'}</button>
       </form>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
@@ -212,7 +219,7 @@ export default function UserRoleManagement() {
           <tbody>{assignments.map(assignment => <tr key={assignment.id}>
             <td>{userName(assignment.userId)}</td><td>{projectName(assignment.projectId)}</td><td><strong>{assignment.role}</strong></td>
             <td><span className={`status-chip ${assignment.active === false ? 'on-hold' : 'approved'}`}>{assignment.active === false ? 'Inactive' : 'Active'}</span></td>
-            <td>{assignment.active !== false && <button type="button" className="text-button" onClick={() => void deactivateAssignment(assignment)}>Deactivate</button>}</td>
+            <td>{updateMode && assignment.active !== false && <button type="button" className="text-button" onClick={() => void deactivateAssignment(assignment)}>Deactivate</button>}</td>
           </tr>)}</tbody>
         </table>
         {assignments.length === 0 && <div className="panel-empty">No project memberships have been configured yet.</div>}
@@ -220,6 +227,7 @@ export default function UserRoleManagement() {
     </section>
 
     {(error || message) && <p className={error ? 'inline-error' : 'page-subtitle'} role="status">{error || message}</p>}
+    {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE to make local workspace directory changes.</p>}
     <section className="studio-panel role-security-note">
       <span className="panel-kicker">CURRENT SECURITY BOUNDARY</span>
       <h2>Local workspace directory — not sign-in</h2>
