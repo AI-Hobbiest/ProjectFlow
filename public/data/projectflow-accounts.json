@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "kdf": "PBKDF2-SHA-256",
+  "iterations": 600000,
+  "accounts": [
+    {
+      "username": "Jayaprakash.G",
+      "userId": "platform-admin-jayaprakash-g",
+      "displayName": "Jayaprakash G",
+      "email": "platform-admin@projectflow.local",
+      "workspaceRole": "Administrator",
+      "status": "Active",
+      "salt": "434e32b1f181cd8faeae02d75761421c",
+      "passwordHash": "1995e7e03352086f6f7d1f09306a844503a0ee6baa5ddf47515dbfab298b94f1",
+      "createdAt": "2026-12-17T19:09:54.136Z"
+    }
+  ]
+}

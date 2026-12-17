@@ -4,6 +4,7 @@ import { projectRepository } from '../data/dexieProjectRepository'
 import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
+import { hashPassword, loadAccountDirectory, type AuthAccount } from '../auth/auth'
 
 const timestamp = () => new Date().toISOString()
 
@@ -22,6 +23,11 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [updateMode, setUpdateMode] = useState(false)
+  const [username, setUsername] = useState('')
+  const [initialPassword, setInitialPassword] = useState('')
+  const [accountDirectory, setAccountDirectory] = useState<{version:number;kdf:'PBKDF2-SHA-256';iterations:number;accounts:AuthAccount[]}>({version:1,kdf:'PBKDF2-SHA-256',iterations:600000,accounts:[]})
+  const [accountsLoaded, setAccountsLoaded] = useState(false)
+  const assignableProjectRoles = projectRoles.filter(role => !['Business Analyst','Developer','Tester'].includes(role))
 
   const refresh = async () => {
     const [userRows, projectRows, membershipRows] = await Promise.all([
@@ -39,7 +45,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     if (!assignmentProjectId && projectRows[0]) setAssignmentProjectId(projectRows[0].id)
   }
 
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => { void refresh(); void loadAccountDirectory().then(directory => { setAccountDirectory(directory); setAccountsLoaded(true) }).catch(() => setError('Account directory could not be loaded. Account changes cannot be exported until it is available.')) }, [])
 
   const activeUsers = useMemo(() => users.filter(user => user.status === 'Active'), [users])
   const assignmentCount = assignments.filter(assignment => assignment.active !== false).length
@@ -51,10 +57,13 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setMessage('')
     const normalizedEmail = email.trim().toLowerCase()
     if (!displayName.trim() || !normalizedEmail) return
+    if (!username.trim() || initialPassword.length < 12) { setError('Enter a username and an initial password of at least 12 characters.'); return }
+    if (!accountsLoaded) { setError('Wait for the account directory to load before adding users.'); return }
     setBusy(true)
     try {
       const duplicate = users.some(user => user.email.toLowerCase() === normalizedEmail)
       if (duplicate) throw new Error('A user with this email address already exists.')
+      if (accountDirectory.accounts.some(account => account.username.toLowerCase() === username.trim().toLowerCase())) throw new Error('That username is already in use.')
       const employee = await database.employees.where('email').equals(normalizedEmail).first()
       const now = timestamp()
       const user: WorkspaceUser = {
@@ -67,11 +76,16 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         createdAt: now,
         updatedAt: now,
       }
+      const credential = await hashPassword(initialPassword)
+      const nextAccount: AuthAccount = { username: username.trim(), userId: user.id, displayName: user.displayName, email: user.email, workspaceRole: user.workspaceRole, status: 'Active', salt: credential.salt, passwordHash: credential.passwordHash, createdAt: now }
+      setAccountDirectory(current => ({...current, accounts:[...current.accounts,nextAccount]}))
       await database.users.add(user)
+      setUsername('')
+      setInitialPassword('')
       setDisplayName('')
       setEmail('')
       setWorkspaceRole('')
-      setMessage('User added to the local workspace directory.')
+      setMessage('User added locally. Download the updated account JSON and publish it to GitHub for sign-in to become available.')
       await refresh()
       await onDirectoryChanged?.()
       setAssignmentUserId(user.id)
@@ -84,10 +98,9 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
 
   const changeWorkspaceRole = async (user: WorkspaceUser, value: string) => {
     if (!updateMode) return
-    await database.users.update(user.id, {
-      workspaceRole: (value || null) as WorkspaceRole | null,
-      updatedAt: timestamp(),
-    })
+    const nextRole = (value || null) as WorkspaceRole | null
+    await database.users.update(user.id, { workspaceRole: nextRole, updatedAt: timestamp() })
+    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,workspaceRole:nextRole} : account)}))
     await refresh()
     await onDirectoryChanged?.()
   }
@@ -95,6 +108,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const toggleUserStatus = async (user: WorkspaceUser) => {
     if (!updateMode) return
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
+    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,status:nextStatus} : account)}))
     await database.transaction('rw', database.users, database.memberships, async () => {
       await database.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
       if (nextStatus === 'Inactive') {
@@ -171,6 +185,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   }
 
   const userName = (id: string) => users.find(user => user.id === id)?.displayName || 'Unknown user'
+  const downloadAccountDirectory = () => { const blob = new Blob([JSON.stringify(accountDirectory,null,2)],{type:'application/json'}); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href=url; link.download='projectflow-accounts.json'; link.click(); URL.revokeObjectURL(url); setMessage('Account JSON downloaded. Publish it to public/data/projectflow-accounts.json through the approved GitHub workflow.') }
   const projectName = (id: string) => {
     const project = projects.find(item => item.id === id)
     return project ? `${project.code} · ${project.name}` : 'Project no longer available'
@@ -184,7 +199,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
           <h2>Application users & access</h2>
           <p>Manage application access separately from the employee master. A matching employee email links the records automatically; project roles are assigned to specific projects below.</p>
         </div>
-        <button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className="secondary-button" onClick={downloadAccountDirectory} disabled={!accountsLoaded}>Download account JSON</button><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
         <div className="role-summary">
           <strong>{users.length}</strong><span>Users</span>
           <strong>{activeUsers.length}</strong><span>Active</span>
@@ -193,7 +208,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
         <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
         <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
-        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <label className="field"><span>Username</span><input disabled={!updateMode} value={username} onChange={event=>setUsername(event.target.value)} placeholder="Login username" required /></label><label className="field"><span>Initial password (12+ characters)</span><input disabled={!updateMode} type="password" autoComplete="new-password" value={initialPassword} onChange={event=>setInitialPassword(event.target.value)} placeholder="Set a temporary password" required minLength={12}/></label><label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
         <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
       </form>
       <p className="page-subtitle" style={{marginTop:10}}>Project Manager is a project-level role, not a portfolio-wide permission. Assign the person to each project in the Project Membership section below; use Delivery Partner, Client Partner or PMO only for workspace-wide responsibilities.</p>
@@ -221,7 +236,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <form className="form-grid" onSubmit={saveAssignment} style={{ alignItems: 'end' }}>
         <label className="field"><span>Workspace user</span><select disabled={!updateMode} value={assignmentUserId} onChange={event => setAssignmentUserId(event.target.value)} required><option value="">Select user</option>{activeUsers.map(user => <option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}</select></label>
         <label className="field"><span>Project</span><select disabled={!updateMode} value={assignmentProjectId} onChange={event => setAssignmentProjectId(event.target.value)} required><option value="">Select project</option>{projects.map(project => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
-        <label className="field"><span>Project role</span><select disabled={!updateMode} value={assignmentRole} onChange={event => setAssignmentRole(event.target.value as ProjectRole)}>{projectRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <label className="field"><span>Project role</span><select disabled={!updateMode} value={assignmentRole} onChange={event => setAssignmentRole(event.target.value as ProjectRole)}>{assignableProjectRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
         <button className="primary-button" type="submit" disabled={!updateMode || busy || activeUsers.length === 0 || projects.length === 0}>{busy ? 'Saving…' : 'Save assignment'}</button>
       </form>
       <div className="table-wrap" style={{ marginTop: 16 }}>
@@ -241,8 +256,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE to make local workspace directory changes.</p>}
     <section className="studio-panel role-security-note">
       <span className="panel-kicker">CURRENT SECURITY BOUNDARY</span>
-      <h2>Local workspace directory — not sign-in</h2>
-      <p>These user records and assignments are stored in this browser's IndexedDB. They do not create passwords, authenticate people or protect data from another person using the same browser. Secure multi-user access requires individual authentication and server-side permission checks.</p>
+      <h2>Static account directory · MVP security boundary</h2>
+      <p>Login credentials use PBKDF2-SHA-256 with per-account salts. Download the updated account JSON after creating users or changing roles/status, then publish it as public/data/projectflow-accounts.json. The repository is public: hashes and salts are visible and can be attacked offline. Client-side authorization is not a secure boundary; use this only for a controlled MVP, not confidential production data.</p>
       <p>Deactivating a user also deactivates their project assignments. Reactivating a user does not silently restore those assignments.</p>
     </section>
   </div>

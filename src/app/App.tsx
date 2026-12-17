@@ -7,10 +7,12 @@ import {
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { database, projectRepository } from '../data/dexieProjectRepository'
-import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
+import { canAccessProject, canCreateProjects, canPerform, type AccessContext } from '../domain/accessControl'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { createSampleProject } from '../data/sampleProject'
+import Login from './Login'
+import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -31,12 +33,11 @@ const emptyInput: ProjectInput = {
   methodology: 'Hybrid', startDate: '', targetDate: '', priority: 'Medium',
   status: 'Proposed', health: 'Not Assessed',
 }
-const PREVIEW_PREFIX = '__preview__:'
 const statuses: ProjectStatus[] = ['Proposed', 'Active', 'On Hold', 'Completed']
 const methods: Methodology[] = ['Waterfall', 'Agile', 'Hybrid']
 const priorities: ProjectPriority[] = ['Critical', 'High', 'Medium', 'Low']
 
-function App() {
+function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: () => void }) {
   const [active, setActive] = useState('Executive Dashboard')
   const [collapsed, setCollapsed] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('projectflow-theme') as 'light' | 'dark') || 'light')
@@ -44,7 +45,7 @@ function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [directoryUsers, setDirectoryUsers] = useState<WorkspaceUser[]>([])
   const [memberships, setMemberships] = useState<ProjectAssignment[]>([])
-  const [selectedUserId, setSelectedUserId] = useState(`${PREVIEW_PREFIX}Platform Admin`)
+  const [selectedUserId] = useState(account.userId)
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
@@ -68,41 +69,13 @@ function App() {
   }
   useEffect(() => { void refresh() }, [active])
 
-  const previewRole = selectedUserId.startsWith(PREVIEW_PREFIX) ? selectedUserId.slice(PREVIEW_PREFIX.length) : ''
-  const selectedUser: WorkspaceUser | undefined = previewRole
-    ? {
-        id: selectedUserId,
-        displayName: `${previewRole} preview`,
-        email: 'role-preview@projectflow.local',
-        workspaceRole: previewRole === 'Platform Admin' ? 'Administrator' : (workspaceRoles as readonly string[]).includes(previewRole) ? previewRole as WorkspaceRole : null,
-        status: 'Active',
-        createdAt: '',
-        updatedAt: '',
-      }
-    : directoryUsers.find(user => user.id === selectedUserId && user.status === 'Active')
-  const previewMemberships: ProjectAssignment[] = previewRole && (projectRoles as readonly string[]).includes(previewRole)
-    ? projects.map(project => ({
-        id: `${selectedUserId}:${project.id}`,
-        projectId: project.id,
-        userId: selectedUser!.id,
-        role: previewRole as ProjectRole,
-        active: true,
-        createdAt: '',
-        updatedAt: '',
-      }))
-    : memberships
-  const previewRoleLabel = (user: WorkspaceUser) => {
-    const roles = [
-      ...(user.workspaceRole ? [user.workspaceRole] : []),
-      ...memberships.filter(item => item.userId === user.id && item.active !== false).map(item => item.role),
-    ]
-    return [...new Set(roles)].join(' / ') || 'Role not assigned'
-  }
-  const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: previewRole ? previewMemberships : memberships } : undefined
+  const selectedUser: WorkspaceUser | undefined = directoryUsers.find(user => user.id === selectedUserId && user.status === 'Active')
+  const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: memberships } : undefined
   const visibleProjects = useMemo(() => selectedUserId ? (accessContext ? projects.filter(project => canAccessProject(accessContext, project.id)) : []) : projects, [projects, selectedUserId, memberships, directoryUsers])
   const canCreate = Boolean(selectedUser && canCreateProjects(selectedUser.workspaceRole ?? undefined))
-  const canAdminister = !selectedUser || selectedUser.workspaceRole === 'Administrator'
+  const canAdminister = selectedUser?.workspaceRole === 'Administrator'
   useEffect(() => { if (selectedUser && active === 'Administration' && !canAdminister) setActive('Executive Dashboard') }, [selectedUserId, active, directoryUsers])
+  useEffect(() => { const now = new Date().toISOString(); void database.users.get(account.userId).then(existing => database.users.put({ id: account.userId, displayName: account.displayName, email: account.email, workspaceRole: account.workspaceRole, status: 'Active', createdAt: existing?.createdAt || now, updatedAt: now })).then(() => refresh()) }, [account.userId])
   const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
   const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
   const projectRoleName = (projectId: string, role: ProjectAssignment['role']) => {
@@ -192,7 +165,7 @@ function App() {
       </aside>
 
       <main className="main-area">
-        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="field" style={{minWidth:250,margin:0}}><span>Role preview · not sign-in</span><select aria-label="Preview role or workspace user" value={selectedUserId} onChange={e=>{setSelectedUserId(e.target.value);setSelected(null)}}><option value="${PREVIEW_PREFIX}Platform Admin">Platform Admin · Full access</option><optgroup label="Workspace roles">{workspaceRoles.filter(role=>role!=='Administrator').map(role=><option key={role} value={`${PREVIEW_PREFIX}${role}`}>{role} preview</option>)}</optgroup><optgroup label="Project roles">{projectRoles.map(role=><option key={role} value={`${PREVIEW_PREFIX}${role}`}>{role} preview</option>)}</optgroup><optgroup label="Actual directory users">{directoryUsers.filter(user=>user.status==='Active').map(user=><option key={user.id} value={user.id}>{user.displayName} · {previewRoleLabel(user)}</option>)}</optgroup></select></label><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
+        <header className="workspace-header topbar"><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{selectedUser?.workspaceRole || account.workspaceRole}</small></div><button className="secondary-button" type="button" onClick={onLogout}>Sign out</button><label className="search-trigger"><Search size={16}/><input aria-label="Search projects" placeholder="Search workspace" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="icon-button theme-toggle" aria-label={`Switch theme`} title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="top-avatar">PF</div></div></header>
 
         <div className="page-content">
           {selected ? (
@@ -281,6 +254,15 @@ function Dashboard({ projects, loading, onCreate, canCreate, onOpenRegister, onS
 
 function ProjectProfile({ project, projectManager, backupProjectManager, onBack, onEdit, onArchive, methodClass, healthClass, statusClass }: { project: Project; projectManager: string; backupProjectManager: string; onBack: () => void; onEdit?: () => void; onArchive?: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string; statusClass: (s: ProjectStatus) => string }) {
   return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div>{(onArchive||onEdit)&&<div className="profile-actions">{onArchive&&<button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button>}{onEdit&&<button className="primary-button" onClick={onEdit}>Edit project</button>}</div>}</div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong><i className={`status-pill ${statusClass(project.status)}`}>{project.status}</i></strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Project Manager</dt><dd>{projectManager}</dd><dt>Backup PM</dt><dd>{backupProjectManager}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
+}
+
+function App() {
+  const [account, setAccount] = useState<AuthAccount | null>(null)
+  const [checkingSession, setCheckingSession] = useState(true)
+  useEffect(() => { void restoreSession().then(setAccount).finally(() => setCheckingSession(false)) }, [])
+  const logout = () => { endSession(); setAccount(null) }
+  if (checkingSession) return <main className="app-shell theme-light" style={{minHeight:'100vh',display:'grid',placeItems:'center'}}>Loading workspace…</main>
+  return account ? <WorkspaceApp account={account} onLogout={logout}/> : <Login onLogin={setAccount}/>
 }
 
 export default App
