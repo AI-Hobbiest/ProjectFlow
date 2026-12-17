@@ -67,7 +67,7 @@ function App() {
 
   const selectedUser = directoryUsers.find(user => user.id === selectedUserId && user.status === 'Active')
   const accessContext: AccessContext | undefined = selectedUser ? { userId: selectedUser.id, workspaceRole: selectedUser.workspaceRole ?? undefined, projectMemberships: memberships } : undefined
-  const visibleProjects = useMemo(() => accessContext ? projects.filter(project => canAccessProject(accessContext, project.id)) : projects, [projects, selectedUserId, memberships, directoryUsers])
+  const visibleProjects = useMemo(() => selectedUserId ? (accessContext ? projects.filter(project => canAccessProject(accessContext, project.id)) : []) : projects, [projects, selectedUserId, memberships, directoryUsers])
   const canCreate = Boolean(selectedUser && canCreateProjects(selectedUser.workspaceRole ?? undefined))
   const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
   const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
