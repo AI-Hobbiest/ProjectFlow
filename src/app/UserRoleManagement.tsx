@@ -7,7 +7,7 @@ import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 
 const timestamp = () => new Date().toISOString()
 
-export default function UserRoleManagement() {
+export default function UserRoleManagement({ onDirectoryChanged }: { onDirectoryChanged?: () => void | Promise<void> }) {
   const [users, setUsers] = useState<WorkspaceUser[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [assignments, setAssignments] = useState<ProjectAssignment[]>([])
@@ -69,6 +69,7 @@ export default function UserRoleManagement() {
       setWorkspaceRole('')
       setMessage('User added to the local workspace directory.')
       await refresh()
+      await onDirectoryChanged?.()
       setAssignmentUserId(user.id)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to add this user.')
@@ -84,6 +85,7 @@ export default function UserRoleManagement() {
       updatedAt: timestamp(),
     })
     await refresh()
+    await onDirectoryChanged?.()
   }
 
   const toggleUserStatus = async (user: WorkspaceUser) => {
@@ -103,6 +105,7 @@ export default function UserRoleManagement() {
       ? 'User deactivated. All project assignments have also been deactivated.'
       : 'User reactivated. Previous project assignments remain inactive until explicitly reassigned.')
     await refresh()
+    await onDirectoryChanged?.()
   }
 
   const saveAssignment = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -147,6 +150,7 @@ export default function UserRoleManagement() {
         setMessage('Project assignment created.')
       }
       await refresh()
+      await onDirectoryChanged?.()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save this project assignment.')
     } finally {
@@ -159,6 +163,7 @@ export default function UserRoleManagement() {
     await database.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
     setMessage('Project assignment deactivated.')
     await refresh()
+    await onDirectoryChanged?.()
   }
 
   const userName = (id: string) => users.find(user => user.id === id)?.displayName || 'Unknown user'
