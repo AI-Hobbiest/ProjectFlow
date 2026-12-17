@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useState } from 'react'
+import { database } from '../data/dexieProjectRepository'
+import { projectRepository } from '../data/dexieProjectRepository'
+import type { Project } from '../domain/project'
+import { getOverlappingAllocationPercent, type Employee, type ResourceAllocation } from '../domain/resource'
+
+const stamp = () => new Date().toISOString()
+const emptyEmployee = { employeeCode: '', fullName: '', email: '', department: '', designation: '', location: '', skills: '', weeklyCapacityHours: 40 }
+const emptyAllocation = { employeeId: '', projectId: '', role: '', allocationPercent: 100, startDate: '', endDate: '', status: 'Planned' as const }
+
+export default function EmployeeResourceManagement({ selectedUserId }: { selectedUserId: string }) {
+  const [employees, setEmployees] = useState<Employee[]>([])
+  const [allocations, setAllocations] = useState<ResourceAllocation[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [employeeForm, setEmployeeForm] = useState(emptyEmployee)
+  const [allocationForm, setAllocationForm] = useState<{ employeeId: string; projectId: string; role: string; allocationPercent: number; startDate: string; endDate: string; status: ResourceAllocation['status'] }>(emptyAllocation)
+  const [editingEmployee, setEditingEmployee] = useState<string | null>(null)
+  const [editingAllocation, setEditingAllocation] = useState<string | null>(null)
+  const [updateMode, setUpdateMode] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [canManagePool, setCanManagePool] = useState(false)
+  const [canViewResources, setCanViewResources] = useState(true)
+  const [allowedProjectIds, setAllowedProjectIds] = useState<string[]>([])
+
+  const refresh = async () => {
+    const [employeeRows, allocationRows, projectRows, users, memberships] = await Promise.all([
+      database.employees.orderBy('fullName').toArray(),
+      database.resourceAllocations.toArray(),
+      projectRepository.list(),
+      database.users.toArray(),
+      database.memberships.toArray(),
+    ])
+    setEmployees(employeeRows)
+    setAllocations(allocationRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+    setProjects(projectRows)
+    const user = users.find(item => item.id === selectedUserId && item.status === 'Active')
+    const portfolioRole = user?.workspaceRole
+    const portfolioAdmin = !selectedUserId || ['Administrator', 'Delivery Partner', 'Client Partner'].includes(portfolioRole || '')
+    setCanManagePool(portfolioAdmin)
+    const scoped = memberships.filter(item => item.userId === selectedUserId && item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => item.projectId)
+    setAllowedProjectIds(portfolioAdmin ? projectRows.map(item => item.id) : scoped)
+    setCanViewResources(portfolioAdmin || scoped.length > 0)
+  }
+
+  useEffect(() => { setCanViewResources(!selectedUserId); void refresh() }, [selectedUserId])
+  const visibleProjects = useMemo(() => projects.filter(item => allowedProjectIds.includes(item.id)), [projects, allowedProjectIds])
+  const activeEmployees = employees.filter(item => item.status === 'Active')
+  const today = new Date().toISOString().slice(0, 10)
+  const activeAllocations = allocations.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && activeEmployees.some(employee => employee.id === item.employeeId) && visibleProjects.some(project => project.id === item.projectId))
+  const totalCapacity = activeEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
+  const allocatedCapacity = activeAllocations.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
+  const utilization = totalCapacity ? Math.round(allocatedCapacity / totalCapacity * 100) : 0
+
+  const saveEmployee = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!updateMode || !canManagePool) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const email = employeeForm.email.trim().toLowerCase()
+      if (!employeeForm.fullName.trim() || !employeeForm.employeeCode.trim() || !email) throw new Error('Employee ID, full name and email are required.')
+      const duplicate = employees.find(item => (item.employeeCode.toLowerCase() === employeeForm.employeeCode.trim().toLowerCase() || item.email.toLowerCase() === email) && item.id !== editingEmployee)
+      if (duplicate) throw new Error('Employee ID or email already exists.')
+      const existing = employees.find(item => item.id === editingEmployee)
+      const next: Employee = { ...employeeForm, id: editingEmployee || crypto.randomUUID(), employeeCode: employeeForm.employeeCode.trim().toUpperCase(), fullName: employeeForm.fullName.trim(), email, department: employeeForm.department.trim(), designation: employeeForm.designation.trim(), location: employeeForm.location.trim(), skills: employeeForm.skills.trim(), status: existing?.status || 'Active', createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
+      await database.employees.put(next)
+      const linkedUser = await database.users.where('email').equals(email).first()
+      if (linkedUser) await database.users.update(linkedUser.id, { employeeId: next.id, updatedAt: stamp() })
+      setEmployeeForm(emptyEmployee); setEditingEmployee(null); setMessage(editingEmployee ? 'Employee profile updated.' : 'Employee added to the resource pool.')
+      await refresh()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save employee.') }
+    finally { setBusy(false) }
+  }
+
+  const editEmployee = (employee: Employee) => {
+    setEditingEmployee(employee.id)
+    setEmployeeForm({ employeeCode: employee.employeeCode, fullName: employee.fullName, email: employee.email, department: employee.department, designation: employee.designation, location: employee.location, skills: employee.skills, weeklyCapacityHours: employee.weeklyCapacityHours })
+    setUpdateMode(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const toggleEmployee = async (employee: Employee) => {
+    if (!updateMode || !canManagePool) return
+    const status = employee.status === 'Active' ? 'Inactive' : 'Active'
+    await database.employees.update(employee.id, { status, updatedAt: stamp() })
+    setMessage(status === 'Inactive' ? 'Employee deactivated. Existing allocation history is retained.' : 'Employee reactivated.')
+    await refresh()
+  }
+
+  const saveAllocation = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!updateMode || !visibleProjects.some(item => item.id === allocationForm.projectId)) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const employee = employees.find(item => item.id === allocationForm.employeeId && item.status === 'Active')
+      if (!employee) throw new Error('Select an active employee.')
+      if (!allocationForm.startDate || !allocationForm.endDate || allocationForm.endDate < allocationForm.startDate) throw new Error('Enter a valid allocation date range.')
+      if (allocationForm.allocationPercent < 1 || allocationForm.allocationPercent > 100) throw new Error('Allocation must be between 1% and 100%.')
+      const occupied = getOverlappingAllocationPercent(employee.id, allocationForm.startDate, allocationForm.endDate, allocations, editingAllocation || undefined)
+      if (occupied + allocationForm.allocationPercent > 100) throw new Error(`This allocation would take ${employee.fullName} to ${occupied + allocationForm.allocationPercent}% during the selected period. Available capacity is ${Math.max(0, 100 - occupied)}%.`)
+      const existing = allocations.find(item => item.id === editingAllocation)
+      const next: ResourceAllocation = { ...allocationForm, id: editingAllocation || crypto.randomUUID(), allocationPercent: Number(allocationForm.allocationPercent), weeklyCapacityHours: Math.round(employee.weeklyCapacityHours * Number(allocationForm.allocationPercent) / 100), createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
+      await database.resourceAllocations.put(next)
+      setAllocationForm(emptyAllocation); setEditingAllocation(null); setMessage(editingAllocation ? 'Resource allocation updated.' : 'Resource allocated to project.')
+      await refresh()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save allocation.') }
+    finally { setBusy(false) }
+  }
+
+  const editAllocation = (item: ResourceAllocation) => {
+    setEditingAllocation(item.id)
+    setAllocationForm({ employeeId: item.employeeId, projectId: item.projectId, role: item.role, allocationPercent: item.allocationPercent, startDate: item.startDate, endDate: item.endDate, status: item.status })
+    setUpdateMode(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const employeeName = (id: string) => employees.find(item => item.id === id)?.fullName || 'Employee unavailable'
+  const projectName = (id: string) => { const item = projects.find(project => project.id === id); return item ? item.code + ' · ' + item.name : 'Project unavailable' }
+
+  if (!canViewResources) return <section className="studio-panel"><span className="panel-kicker">ACCESS RESTRICTED</span><h2>Resource Management is not assigned to this user</h2><p>Workspace resource administration is available to Administrators, Delivery Partners and Client Partners. Project Managers and Backup PMs can manage allocations only for their assigned projects.</p></section>
+
+  return <div className="employee-resource-management">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
+    <div className="metric-grid">
+      <section className="metric-card"><div className="metric-top">Employees in pool</div><div className="metric-value">{employees.length}</div><div className="metric-change">{activeEmployees.length} active</div></section>
+      <section className="metric-card"><div className="metric-top">Active allocations</div><div className="metric-value">{activeAllocations.length}</div><div className="metric-change">Effective today</div></section>
+      <section className="metric-card"><div className="metric-top">Available capacity</div><div className="metric-value">{Math.max(0, 100 - utilization)}%</div><div className="metric-change">Based on recorded weekly capacity</div></section>
+      <section className="metric-card"><div className="metric-top">Allocated capacity</div><div className="metric-value">{utilization}%</div><div className="metric-change">{allocatedCapacity} of {totalCapacity} hours / week</div></section>
+    </div>
+    {!canManagePool && selectedUserId && <div className="notice"><div><strong>Project-scoped resource access</strong><span>You can view and manage allocations for projects where you are Project Manager or Backup PM. Employee master data remains restricted to workspace resource administrators.</span></div></div>}
+    <section className="studio-panel" style={{ marginBottom: 16 }}>
+      <div className="studio-panel-heading"><div><span className="panel-kicker">EMPLOYEE MASTER</span><h2>Employee directory</h2><p>One organisation-wide record per employee. Deactivation preserves historical allocations.</p></div><div className="role-summary"><strong>{activeEmployees.length}</strong><span>Active employees</span></div></div>
+      {canManagePool && updateMode && <form className="form-grid" onSubmit={saveEmployee} style={{ alignItems: 'end' }}>
+        <label className="field"><span>Employee ID *</span><input value={employeeForm.employeeCode} onChange={e=>setEmployeeForm({...employeeForm,employeeCode:e.target.value})} required placeholder="EMP-001"/></label>
+        <label className="field"><span>Full name *</span><input value={employeeForm.fullName} onChange={e=>setEmployeeForm({...employeeForm,fullName:e.target.value})} required placeholder="Employee name"/></label>
+        <label className="field"><span>Work email *</span><input type="email" value={employeeForm.email} onChange={e=>setEmployeeForm({...employeeForm,email:e.target.value})} required placeholder="name@company.com"/></label>
+        <label className="field"><span>Department</span><input value={employeeForm.department} onChange={e=>setEmployeeForm({...employeeForm,department:e.target.value})} placeholder="Engineering"/></label>
+        <label className="field"><span>Designation</span><input value={employeeForm.designation} onChange={e=>setEmployeeForm({...employeeForm,designation:e.target.value})} placeholder="Senior Engineer"/></label>
+        <label className="field"><span>Location</span><input value={employeeForm.location} onChange={e=>setEmployeeForm({...employeeForm,location:e.target.value})} placeholder="Chennai"/></label>
+        <label className="field"><span>Weekly capacity (hours)</span><input type="number" min="1" max="168" value={employeeForm.weeklyCapacityHours} onChange={e=>setEmployeeForm({...employeeForm,weeklyCapacityHours:Number(e.target.value)})}/></label>
+        <label className="field"><span>Skills / competencies</span><input value={employeeForm.skills} onChange={e=>setEmployeeForm({...employeeForm,skills:e.target.value})} placeholder="Java, SQL, Payments"/></label>
+        <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : editingEmployee ? 'Save employee' : 'Add employee'}</button>
+        {editingEmployee && <button type="button" className="secondary-button" onClick={()=>{setEditingEmployee(null);setEmployeeForm(emptyEmployee)}}>Cancel</button>}
+      </form>}
+      <div className="table-wrap" style={{marginTop:16}}><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>DESIGNATION</th><th>LOCATION</th><th>SKILLS</th><th>CAPACITY</th><th>STATUS</th>{canManagePool&&<th>ACTION</th>}</tr></thead><tbody>{employees.map(employee=><tr key={employee.id}><td><strong>{employee.fullName}</strong><div className="project-code">{employee.employeeCode} · {employee.email}</div></td><td>{employee.department||'—'}</td><td>{employee.designation||'—'}</td><td>{employee.location||'—'}</td><td>{employee.skills||'—'}</td><td>{employee.weeklyCapacityHours} hrs/wk</td><td><span className={`status-chip ${employee.status==='Active'?'approved':'on-hold'}`}>{employee.status}</span></td>{canManagePool&&<td>{updateMode&&<><button className="text-button" type="button" onClick={()=>editEmployee(employee)}>Edit</button><button className="text-button" type="button" onClick={()=>void toggleEmployee(employee)}>{employee.status==='Active'?'Deactivate':'Reactivate'}</button></>}</td>}</tr>)}</tbody></table>{employees.length===0&&<div className="panel-empty">No employees yet. Unlock UPDATE and add the first employee to establish your resource pool.</div>}</div>
+    </section>
+    <section className="studio-panel">
+      <div className="studio-panel-heading"><div><span className="panel-kicker">PROJECT STAFFING</span><h2>Project resource allocations</h2><p>Allocate active employees to projects with a role, percentage and effective date range. Overlapping allocations cannot exceed 100%.</p></div><div className="role-summary"><strong>{visibleProjects.length}</strong><span>Projects in scope</span></div></div>
+      {updateMode && <form className="form-grid" onSubmit={saveAllocation} style={{alignItems:'end'}}>
+        <label className="field"><span>Employee *</span><select value={allocationForm.employeeId} onChange={e=>setAllocationForm({...allocationForm,employeeId:e.target.value})} required><option value="">Select employee</option>{activeEmployees.map(item=><option key={item.id} value={item.id}>{item.employeeCode} · {item.fullName}</option>)}</select></label>
+        <label className="field"><span>Project *</span><select value={allocationForm.projectId} onChange={e=>setAllocationForm({...allocationForm,projectId:e.target.value})} required><option value="">Select project</option>{visibleProjects.map(item=><option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+        <label className="field"><span>Project assignment / designation</span><input value={allocationForm.role} onChange={e=>setAllocationForm({...allocationForm,role:e.target.value})} placeholder="Business Analyst"/></label>
+        <label className="field"><span>Allocation (%)</span><input type="number" min="1" max="100" value={allocationForm.allocationPercent} onChange={e=>setAllocationForm({...allocationForm,allocationPercent:Number(e.target.value)})}/></label>
+        <label className="field"><span>Start date *</span><input type="date" value={allocationForm.startDate} onChange={e=>setAllocationForm({...allocationForm,startDate:e.target.value})} required/></label>
+        <label className="field"><span>End date *</span><input type="date" value={allocationForm.endDate} onChange={e=>setAllocationForm({...allocationForm,endDate:e.target.value})} required/></label>
+        <label className="field"><span>Allocation status</span><select value={allocationForm.status} onChange={e=>setAllocationForm({...allocationForm,status:e.target.value as ResourceAllocation['status']})}><option>Planned</option><option>Active</option><option>Completed</option></select></label>
+        <button className="primary-button" type="submit" disabled={busy||activeEmployees.length===0||visibleProjects.length===0}>{busy?'Saving…':editingAllocation?'Save allocation':'Allocate resource'}</button>
+        {editingAllocation&&<button type="button" className="secondary-button" onClick={()=>{setEditingAllocation(null);setAllocationForm(emptyAllocation)}}>Cancel</button>}
+      </form>}
+      <div className="table-wrap" style={{marginTop:16}}><table><thead><tr><th>EMPLOYEE</th><th>PROJECT</th><th>PROJECT ROLE</th><th>ALLOCATION</th><th>CAPACITY</th><th>PERIOD</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{allocations.filter(item=>visibleProjects.some(project=>project.id===item.projectId)).map(item=><tr key={item.id}><td><strong>{employeeName(item.employeeId)}</strong></td><td>{projectName(item.projectId)}</td><td>{item.role||'—'}</td><td>{item.allocationPercent}%</td><td>{item.weeklyCapacityHours} hrs/wk</td><td>{item.startDate} – {item.endDate}</td><td><span className={`status-chip ${item.status==='Completed'?'approved':item.status==='Active'?'in-progress':'pending'}`}>{item.status}</span></td><td>{updateMode&&<button className="text-button" type="button" onClick={()=>editAllocation(item)}>Edit</button>}</td></tr>)}</tbody></table>{allocations.filter(item=>visibleProjects.some(project=>project.id===item.projectId)).length===0&&<div className="panel-empty">No project allocations have been recorded.</div>}</div>
+    </section>
+    {(error||message)&&<p className={error?'inline-error':'page-subtitle'} role="status">{error||message}</p>}
+    {!updateMode&&<p className="page-subtitle" style={{marginTop:12}}>Read-only view. Select UPDATE to make changes. Employee and allocation data is stored locally in this browser.</p>}
+    <section className="studio-panel role-security-note" style={{marginTop:16}}><span className="panel-kicker">DATA & ACCESS BOUNDARY</span><h2>Local resource register</h2><p>Employee profiles and allocations are stored in this browser's IndexedDB. This is a workflow foundation, not a connected HR system or trusted multi-user resource platform. Authentication, central data storage and server-side authorization are still required for organisation-wide deployment.</p></section>
+  </div>
+}

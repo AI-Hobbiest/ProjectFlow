@@ -11,6 +11,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [users, setUsers] = useState<WorkspaceUser[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [assignments, setAssignments] = useState<ProjectAssignment[]>([])
+  const [employees, setEmployees] = useState<{id:string;fullName:string;employeeCode:string}[]>([])
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [workspaceRole, setWorkspaceRole] = useState<WorkspaceRole | ''>('')
@@ -31,6 +32,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setUsers(userRows)
     setProjects(projectRows)
     setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+    setEmployees(await database.employees.toArray())
     if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
       setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
     }
@@ -53,11 +55,13 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     try {
       const duplicate = users.some(user => user.email.toLowerCase() === normalizedEmail)
       if (duplicate) throw new Error('A user with this email address already exists.')
+      const employee = await database.employees.where('email').equals(normalizedEmail).first()
       const now = timestamp()
       const user: WorkspaceUser = {
         id: crypto.randomUUID(),
         displayName: displayName.trim(),
         email: normalizedEmail,
+        employeeId: employee?.id,
         workspaceRole: workspaceRole || null,
         status: 'Active',
         createdAt: now,
@@ -177,8 +181,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <div className="studio-panel-heading">
         <div>
           <span className="panel-kicker">WORKSPACE DIRECTORY</span>
-          <h2>Users & workspace roles</h2>
-          <p>Add people to the workspace and allocate portfolio-level responsibilities.</p>
+          <h2>Application users & access</h2>
+          <p>Manage application access separately from the employee master. A matching employee email links the records automatically; project roles are assigned to specific projects below.</p>
         </div>
         <button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button>
         <div className="role-summary">
@@ -189,15 +193,17 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
         <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
         <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
-        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">Project Manager</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
         <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
       </form>
+      <p className="page-subtitle" style={{marginTop:10}}>Project Manager is a project-level role, not a portfolio-wide permission. Assign the person to each project in the Project Membership section below; use Delivery Partner, Client Partner or PMO only for workspace-wide responsibilities.</p>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
-          <thead><tr><th>USER</th><th>WORKSPACE ROLE</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
+          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLE</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
           <tbody>{users.map(user => <tr key={user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
-            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project-scoped only</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
+            <td><select disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">Project Manager</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>

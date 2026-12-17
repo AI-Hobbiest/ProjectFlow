@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import type { Project, ProjectInput } from '../domain/project'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
+import type { Employee, ResourceAllocation } from '../domain/resource'
 import type { ProjectRepository } from './projectRepository'
 
 export interface FlowRecord { id:string; projectId:string; title:string; type:string; status:string; owner:string; dueDate:string; priority:string; description:string; createdAt:string; updatedAt:string; [key:string]:unknown }
@@ -15,6 +16,8 @@ class ProjectFlowDatabase extends Dexie {
   audit!: Table<FlowRecord, string>
   users!: Table<WorkspaceUser, string>
   memberships!: Table<ProjectAssignment, string>
+  employees!: Table<Employee, string>
+  resourceAllocations!: Table<ResourceAllocation, string>
   constructor() {
     super('projectflow-local')
     this.version(1).stores({
@@ -47,6 +50,19 @@ class ProjectFlowDatabase extends Dexie {
       audit: 'id, projectId, type, createdAt',
       users: 'id, &email, displayName, status, workspaceRole',
       memberships: 'id, projectId, userId, role, active, [projectId+userId]',
+    })
+    this.version(5).stores({
+      projects: 'id, code, name, methodology, status, priority, targetDate, updatedAt, archivedAt',
+      lifecycle: 'id, projectId, type, status, dueDate, updatedAt',
+      milestones: 'id, projectId, type, status, dueDate, updatedAt',
+      workItems: 'id, projectId, type, status, priority, dueDate, updatedAt',
+      risks: 'id, projectId, status, priority, dueDate, updatedAt',
+      governance: 'id, projectId, type, status, dueDate, updatedAt',
+      audit: 'id, projectId, type, createdAt',
+      users: 'id, &email, displayName, status, workspaceRole',
+      memberships: 'id, projectId, userId, role, active, [projectId+userId]',
+      employees: 'id, &employeeCode, &email, fullName, department, status',
+      resourceAllocations: 'id, employeeId, projectId, status, startDate, endDate, [employeeId+projectId]',
     })
   }
 }
