@@ -4,6 +4,7 @@ import {
   canCreateProjects,
   canPerform,
   getProjectPermissions,
+  validateProjectRoleAssignment,
   type AccessContext,
 } from './accessControl'
 
@@ -51,5 +52,30 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(member('Team Member'), 'project-a', 'workItem.editAssigned')).toBe(true)
     expect(canPerform(member('Team Member'), 'project-a', 'workItem.delete')).toBe(false)
     expect(canPerform(member('Viewer'), 'project-a', 'project.edit')).toBe(false)
+  })
+})
+
+describe('Project role assignment validation', () => {
+  const current = [
+    { projectId: 'project-a', userId: 'pm-1', role: 'Project Manager' as const, active: true },
+    { projectId: 'project-a', userId: 'member-1', role: 'Team Member' as const, active: true },
+  ]
+
+  it('allows one active Project Manager and one active Backup PM', () => {
+    expect(validateProjectRoleAssignment('project-a', 'backup-1', 'Backup PM', current)).toBeNull()
+  })
+
+  it('prevents a second active Project Manager on the same project', () => {
+    expect(validateProjectRoleAssignment('project-a', 'pm-2', 'Project Manager', current))
+      .toBe('This project already has an active Project Manager assigned.')
+  })
+
+  it('allows multiple Team Members', () => {
+    expect(validateProjectRoleAssignment('project-a', 'member-2', 'Team Member', current)).toBeNull()
+  })
+
+  it('ignores inactive former role holders', () => {
+    const inactive = [{ projectId: 'project-a', userId: 'former-pm', role: 'Backup PM' as const, active: false }]
+    expect(validateProjectRoleAssignment('project-a', 'new-backup', 'Backup PM', inactive)).toBeNull()
   })
 })
