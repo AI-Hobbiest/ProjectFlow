@@ -36,7 +36,7 @@ const emptyInput: ProjectInput = {
 const statuses: ProjectStatus[] = ['Proposed', 'Active', 'On Hold', 'Completed']
 const methods: Methodology[] = ['Waterfall', 'Agile', 'Hybrid']
 const priorities: ProjectPriority[] = ['Critical', 'High', 'Medium', 'Low']
-const initials = (name:string) => name.trim().split(/\\s+/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()||'').join('') || 'U'
+const initials = (name:string) => name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()||'').join('') || 'U'
 
 function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: () => void }) {
   const [active, setActive] = useState('Executive Dashboard')
