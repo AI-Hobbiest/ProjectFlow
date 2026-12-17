@@ -8,6 +8,7 @@ import {
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { projectRepository } from '../data/dexieProjectRepository'
 import PhaseOneModules from './PhaseOneModules'
+import { createSampleProject } from '../data/sampleProject'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -46,6 +47,7 @@ function App() {
   const [filter, setFilter] = useState('All')
   const [form, setForm] = useState<ProjectInput>(emptyInput)
   const [error, setError] = useState('')
+  const [loadingSample, setLoadingSample] = useState(false)
 
   const refresh = async () => {
     setLoading(true)
@@ -78,8 +80,14 @@ function App() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save this project.') }
   }
   const archiveProject = async (project: Project) => {
-    if (!window.confirm(`Archive "${project.name}"? It will be removed from active views but retained locally.`)) return
+    if (!window.confirm(`Retire "${project.name}"? It will be removed from active views but retained locally.`)) return
     await projectRepository.archive(project.id); setSelected(null); await refresh()
+  }
+  const loadSampleProject = async () => {
+    setLoadingSample(true); setError('')
+    try { await createSampleProject(); await refresh(); setActive('Lifecycle Management'); setSelected(null) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Unable to create the sample project.') }
+    finally { setLoadingSample(false) }
   }
 
   const methodClass = (method: Methodology) => method.toLowerCase()
@@ -120,7 +128,7 @@ function App() {
             <ProjectProfile project={selected} onBack={() => setSelected(null)} onEdit={() => openEdit(selected)} onArchive={() => void archiveProject(selected)} methodClass={methodClass} healthClass={healthClass}/>
           ) : active === 'Projects & Portfolio' ? (
             <>
-              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button></div>
+              <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><div className="profile-actions"><button className="secondary-button" onClick={()=>void loadSampleProject()} disabled={loadingSample}><Sparkles size={16}/>{loadingSample?'Preparing sample…':'Load sample project'}</button><button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button></div></div>
               <div className="portfolio-toolbar"><div className="filter-tabs">{['All', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} onClick={() => setFilter(s)}>{s}</button>)}</div><span className="record-count">{filteredProjects.length} projects</span></div>
               {error && <div className="inline-error">{error}</div>}
               <section className="portfolio-card">
@@ -165,7 +173,7 @@ function Dashboard({ projects, loading, onCreate, onOpenRegister, onSelect }: { 
 }
 
 function ProjectProfile({ project, onBack, onEdit, onArchive, methodClass, healthClass }: { project: Project; onBack: () => void; onEdit: () => void; onArchive: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string }) {
-  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div><div className="profile-actions"><button className="secondary-button" onClick={onArchive}><Archive size={15}/> Archive</button><button className="primary-button" onClick={onEdit}>Edit project</button></div></div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong>{project.status}</strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
+  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div><div className="profile-actions"><button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button><button className="primary-button" onClick={onEdit}>Edit project</button></div></div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong>{project.status}</strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
 }
 
 export default App
