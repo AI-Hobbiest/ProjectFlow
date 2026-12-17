@@ -30,3 +30,20 @@ export interface ResourceAllocation {
   createdAt: string
   updatedAt: string
 }
+
+/** Returns the percentage already committed during any overlap with the proposed date range. */
+export function getOverlappingAllocationPercent(
+  employeeId: string,
+  startDate: string,
+  endDate: string,
+  allocations: readonly ResourceAllocation[],
+  excludeAllocationId?: string,
+): number {
+  return allocations
+    .filter(item => item.employeeId === employeeId
+      && item.id !== excludeAllocationId
+      && item.status !== 'Completed'
+      && item.startDate <= endDate
+      && item.endDate >= startDate)
+    .reduce((sum, item) => sum + item.allocationPercent, 0)
+}
