@@ -57,6 +57,8 @@ export interface ProjectMembership {
 export interface AccessContext {
   userId: string
   workspaceRole?: WorkspaceRole
+  activeProjectRole?: ProjectRole
+  previewAllProjects?: boolean
   projectMemberships: readonly ProjectMembership[]
 }
 
@@ -125,6 +127,16 @@ export function getProjectRole(
   context: AccessContext,
   projectId: string,
 ): ProjectRole | undefined {
+  if (context.activeProjectRole) {
+    if (context.previewAllProjects) return context.activeProjectRole
+    return context.projectMemberships.some(membership =>
+      membership.projectId === projectId
+        && membership.userId === context.userId
+        && membership.active !== false
+        && membership.role === context.activeProjectRole,
+    ) ? context.activeProjectRole : undefined
+  }
+  if (context.workspaceRole) return undefined
   return context.projectMemberships.find(
     membership => membership.projectId === projectId
       && membership.userId === context.userId
@@ -133,7 +145,8 @@ export function getProjectRole(
 }
 
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
-  if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
+  if (context.workspaceRole) return hasWorkspaceWideProjectAccess(context.workspaceRole)
+  if (context.activeProjectRole && context.previewAllProjects) return true
   return getProjectRole(context, projectId) !== undefined
 }
 
@@ -142,16 +155,14 @@ export function getProjectPermissions(
   projectId: string,
 ): ReadonlySet<Permission> {
   const result = new Set<Permission>()
-
   if (context.workspaceRole) {
     for (const permission of grants[context.workspaceRole]) result.add(permission)
+    return result
   }
-
   const projectRole = getProjectRole(context, projectId)
   if (projectRole) {
     for (const permission of grants[projectRole]) result.add(permission)
   }
-
   return result
 }
 
