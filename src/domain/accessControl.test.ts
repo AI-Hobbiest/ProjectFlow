@@ -53,6 +53,44 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(member('Team Member'), 'project-a', 'workItem.delete')).toBe(false)
     expect(canPerform(member('Viewer'), 'project-a', 'project.edit')).toBe(false)
   })
+
+  it('scopes a selected project role to projects where that exact role is assigned', () => {
+    const context: AccessContext = {
+      userId: 'multi-role-user',
+      activeProjectRole: 'Project Manager',
+      projectMemberships: [
+        { userId: 'multi-role-user', projectId: 'project-a', role: 'Project Manager' },
+        { userId: 'multi-role-user', projectId: 'project-b', role: 'Team Member' },
+      ],
+    }
+    expect(canAccessProject(context, 'project-a')).toBe(true)
+    expect(canAccessProject(context, 'project-b')).toBe(false)
+    expect(canPerform(context, 'project-a', 'project.edit')).toBe(true)
+    expect(canPerform(context, 'project-b', 'project.edit')).toBe(false)
+  })
+
+  it('lets Administrator preview a project role without inheriting Administrator permissions', () => {
+    const context: AccessContext = {
+      userId: 'admin',
+      activeProjectRole: 'Project Manager',
+      previewAllProjects: true,
+      projectMemberships: [],
+    }
+    expect(canAccessProject(context, 'any-project')).toBe(true)
+    expect(canPerform(context, 'any-project', 'project.edit')).toBe(true)
+    expect(canPerform(context, 'any-project', 'workspace.admin')).toBe(false)
+  })
+
+  it('does not combine a selected workspace role with other project memberships', () => {
+    const context: AccessContext = {
+      userId: 'multi-role-user',
+      workspaceRole: 'PMO',
+      projectMemberships: [{ userId: 'multi-role-user', projectId: 'project-a', role: 'Project Manager' }],
+    }
+    expect(canAccessProject(context, 'project-a')).toBe(true)
+    expect(canPerform(context, 'project-a', 'finance.manage')).toBe(true)
+    expect(canPerform(context, 'project-a', 'resource.assign')).toBe(false)
+  })
 })
 
 describe('Project role assignment validation', () => {

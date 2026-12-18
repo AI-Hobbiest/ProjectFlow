@@ -6,6 +6,7 @@ export interface AuthAccount {
   displayName: string
   email: string
   workspaceRole: WorkspaceRole | null
+  workspaceRoles?: WorkspaceRole[]
   status: 'Active' | 'Inactive'
   salt: string
   passwordHash: string
@@ -38,7 +39,7 @@ export async function authenticate(username: string, password: string): Promise<
   const account = directory.accounts.find(item => item.username.toLowerCase() === username.trim().toLowerCase())
   if (!account || account.status !== 'Active' || !await verifyPassword(password, account, directory.iterations)) throw new Error('Username or password is incorrect.')
   sessionStorage.setItem(SESSION_KEY, JSON.stringify({ username: account.username, userId: account.userId }))
-  return account
+  return { ...account, workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []) }
 }
 export async function restoreSession(): Promise<AuthAccount | null> {
   const raw = sessionStorage.getItem(SESSION_KEY)
@@ -47,7 +48,7 @@ export async function restoreSession(): Promise<AuthAccount | null> {
     const session = JSON.parse(raw) as { username: string; userId: string }
     const directory = await loadAccountDirectory()
     const account = directory.accounts.find(item => item.username === session.username && item.userId === session.userId && item.status === 'Active')
-    return account || null
+    return account ? { ...account, workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []) } : null
   } catch { return null }
 }
 export function endSession() { sessionStorage.removeItem(SESSION_KEY) }

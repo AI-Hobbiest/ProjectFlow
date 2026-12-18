@@ -8,6 +8,7 @@ export interface WorkspaceUser {
   email: string
   employeeId?: string
   workspaceRole: WorkspaceRole | null
+  workspaceRoles?: WorkspaceRole[]
   status: WorkspaceUserStatus
   createdAt: string
   updatedAt: string

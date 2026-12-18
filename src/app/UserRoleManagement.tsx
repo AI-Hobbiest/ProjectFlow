@@ -15,7 +15,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [employees, setEmployees] = useState<{id:string;fullName:string;employeeCode:string}[]>([])
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
-  const [workspaceRole, setWorkspaceRole] = useState<WorkspaceRole | ''>('')
+  const [workspaceRolesForNewUser, setWorkspaceRolesForNewUser] = useState<WorkspaceRole[]>([])
   const [assignmentUserId, setAssignmentUserId] = useState('')
   const [assignmentProjectId, setAssignmentProjectId] = useState('')
   const [assignmentRole, setAssignmentRole] = useState<ProjectRole>('Team Member')
@@ -71,20 +71,21 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         displayName: displayName.trim(),
         email: normalizedEmail,
         employeeId: employee?.id,
-        workspaceRole: workspaceRole || null,
+        workspaceRole: workspaceRolesForNewUser[0] ?? null,
+        workspaceRoles: workspaceRolesForNewUser,
         status: 'Active',
         createdAt: now,
         updatedAt: now,
       }
       const credential = await hashPassword(initialPassword)
-      const nextAccount: AuthAccount = { username: username.trim(), userId: user.id, displayName: user.displayName, email: user.email, workspaceRole: user.workspaceRole, status: 'Active', salt: credential.salt, passwordHash: credential.passwordHash, createdAt: now }
+      const nextAccount: AuthAccount = { username: username.trim(), userId: user.id, displayName: user.displayName, email: user.email, workspaceRole: user.workspaceRole, workspaceRoles: workspaceRolesForNewUser, status: 'Active', salt: credential.salt, passwordHash: credential.passwordHash, createdAt: now }
       setAccountDirectory(current => ({...current, accounts:[...current.accounts,nextAccount]}))
       await database.users.add(user)
       setUsername('')
       setInitialPassword('')
       setDisplayName('')
       setEmail('')
-      setWorkspaceRole('')
+      setWorkspaceRolesForNewUser([])
       setMessage('User added locally. Download the updated account JSON and publish it to GitHub for sign-in to become available.')
       await refresh()
       await onDirectoryChanged?.()
@@ -96,11 +97,12 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     }
   }
 
-  const changeWorkspaceRole = async (user: WorkspaceUser, value: string) => {
+  const changeWorkspaceRole = async (user: WorkspaceUser, values: string[]) => {
     if (!updateMode) return
-    const nextRole = (value || null) as WorkspaceRole | null
-    await database.users.update(user.id, { workspaceRole: nextRole, updatedAt: timestamp() })
-    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,workspaceRole:nextRole} : account)}))
+    const nextRoles = values.filter((value): value is WorkspaceRole => (workspaceRoles as readonly string[]).includes(value))
+    const primaryRole = nextRoles[0] ?? null
+    await database.users.update(user.id, { workspaceRole: primaryRole, workspaceRoles: nextRoles, updatedAt: timestamp() })
+    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,workspaceRole:primaryRole,workspaceRoles:nextRoles} : account)}))
     await refresh()
     await onDirectoryChanged?.()
   }
@@ -220,17 +222,17 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <form className="form-grid" onSubmit={addUser} style={{ alignItems: 'end' }}>
         <label className="field"><span>Full name</span><input disabled={!updateMode} value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Enter user's name" required /></label>
         <label className="field"><span>Email address</span><input disabled={!updateMode} type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@company.com" required /></label>
-        <label className="field"><span>Username</span><input disabled={!updateMode} value={username} onChange={event=>setUsername(event.target.value)} placeholder="Login username" required /></label><label className="field"><span>Initial password (12+ characters)</span><input disabled={!updateMode} type="password" autoComplete="new-password" value={initialPassword} onChange={event=>setInitialPassword(event.target.value)} placeholder="Set a temporary password" required minLength={12}/></label><label className="field"><span>Workspace role</span><select disabled={!updateMode} value={workspaceRole} onChange={event => setWorkspaceRole(event.target.value as WorkspaceRole | '')}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label>
+        <label className="field"><span>Username</span><input disabled={!updateMode} value={username} onChange={event=>setUsername(event.target.value)} placeholder="Login username" required /></label><label className="field"><span>Initial password (12+ characters)</span><input disabled={!updateMode} type="password" autoComplete="new-password" value={initialPassword} onChange={event=>setInitialPassword(event.target.value)} placeholder="Set a temporary password" required minLength={12}/></label><div className="field"><span>Workspace roles · select all that apply</span><div className="workspace-role-checkboxes">{workspaceRoles.map(role=><label key={role}><input type="checkbox" disabled={!updateMode} checked={workspaceRolesForNewUser.includes(role)} onChange={()=>setWorkspaceRolesForNewUser(current=>current.includes(role)?current.filter(item=>item!==role):[...current,role])}/><span>{role}</span></label>)}</div><small>Leave all unchecked for project-only access.</small></div>
         <button className="primary-button" type="submit" disabled={!updateMode || busy}>{busy ? 'Saving…' : 'Add user'}</button>
       </form>
-      <p className="page-subtitle" style={{marginTop:10}}>Project Manager is a project-level role, not a portfolio-wide permission. Assign the person to each project in the Project Membership section below; use Delivery Partner, Client Partner or PMO only for workspace-wide responsibilities.</p>
+      <p className="page-subtitle" style={{marginTop:10}}>Select every workspace role the person is authorised to use. Project Manager and Backup PM remain project-level roles and are assigned per project in the Project Membership section below.</p>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
-          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLE</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
+          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
           <tbody>{users.map(user => <tr key={user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
-            <td><select className="role-select" title={updateMode?'Change workspace role':'Select UPDATE ACCESS to change role'} disabled={!updateMode} aria-label={`Workspace role for ${user.displayName}`} value={user.workspaceRole || ''} onChange={event => void changeWorkspaceRole(user, event.target.value)}><option value="">No workspace-wide role — assign a project role below</option>{workspaceRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+            <td><div className="workspace-role-checkboxes workspace-role-checkboxes-compact">{workspaceRoles.map(role=><label key={role} title={role}><input type="checkbox" disabled={!updateMode} aria-label={`${role} for ${user.displayName}`} checked={(user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes(role)} onChange={event=>{const current=user.workspaceRoles ?? (user.workspaceRole?[user.workspaceRole]:[]);void changeWorkspaceRole(user,event.target.checked?[...current,role]:current.filter(item=>item!==role))}}/><span>{role}</span></label>)}</div></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
