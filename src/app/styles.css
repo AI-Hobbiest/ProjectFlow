@@ -1607,3 +1607,11 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
 .risk-legend-low{background:#61b98a}.risk-legend-medium{background:#e5b44d}.risk-legend-high{background:#df716b}
 .risk-how-to-note{font-size:9px;line-height:1.5;color:var(--muted);margin:11px 0 0}
 @media(max-width:760px){.role-switcher{min-width:120px}.role-switcher select{max-width:145px}.session-identity{display:none}.risk-how-to-grid{grid-template-columns:1fr}.risk-how-to-heading{align-items:flex-start;flex-direction:column}}
+
+.workspace-role-checkboxes{display:flex;flex-wrap:wrap;gap:7px;margin-top:5px}
+.workspace-role-checkboxes label{display:inline-flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--frame-divider);border-radius:8px;background:var(--surface-soft);color:var(--ink);font-size:9px;line-height:1.2;cursor:pointer}
+.workspace-role-checkboxes input{width:13px;height:13px;margin:0;accent-color:#6676e8}
+.workspace-role-checkboxes label:has(input:checked){border-color:#8a80d9;background:color-mix(in srgb,#8a80d9 13%,var(--surface))}
+.workspace-role-checkboxes label:has(input:disabled){cursor:default;opacity:.9}
+.workspace-role-checkboxes-compact{min-width:190px;max-width:285px;gap:4px}
+.workspace-role-checkboxes-compact label{padding:4px 5px;font-size:8px}
