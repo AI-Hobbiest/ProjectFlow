@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_pages:
+        description: 'Explicitly approve deployment of the current main build to GitHub Pages'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,16 +36,18 @@ jobs:
         run: npm install
       - name: Run unit tests
         run: npm test
+      - name: Run type check
+        run: npm run typecheck
       - name: Build application
         run: npm run build
       - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_pages
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
