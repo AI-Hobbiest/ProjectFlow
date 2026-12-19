@@ -1615,3 +1615,10 @@ td{padding:17px 19px;border-top:1px solid #edf0eb;font-size:13px;color:#667486}
 .workspace-role-checkboxes label:has(input:disabled){cursor:default;opacity:.9}
 .workspace-role-checkboxes-compact{min-width:190px;max-width:285px;gap:4px}
 .workspace-role-checkboxes-compact label{padding:4px 5px;font-size:8px}
+
+
+/* Readability baseline: bring dense application text closer to a comfortable 16px reading size. */
+body{font-size:16px;line-height:1.5}
+body :where(button,input,select,textarea,p,small,label,th,td,li,dd,dt,a,span){font-size:max(14px,1em)!important}
+body :where(button,input,select,textarea){line-height:1.4}
+body :where(p,li,dd,dt){line-height:1.55}
