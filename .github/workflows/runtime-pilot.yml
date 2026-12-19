@@ -56,7 +56,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $out 'node_modules/sql.js') | Out-Null
           Copy-Item 'runtime-pilot/node_modules/sql.js/dist' (Join-Path $out 'node_modules/sql.js/dist') -Recurse
           Copy-Item 'runtime-pilot/node_modules/sql.js/package.json' (Join-Path $out 'node_modules/sql.js/package.json')
-          New-Item -ItemType Directory -Force -Path (Join-Path $out 'user-data') | Out-Null
+          Copy-Item 'runtime-pilot/node_modules/sql.js/LICENSE' $out
+          $hashes = Get-ChildItem $out -File -Recurse | ForEach-Object {
+            $relative = $_.FullName.Substring($out.Length + 1).Replace('\\', '/')
+            "$(Get-FileHash $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $relative"
+          }
+          Set-Content -Path (Join-Path $out 'checksums.sha256') -Value $hashes -Encoding utf8
           $manifest = @{
             product = 'ProjectFlow Runtime Pilot'
             version = '0.1.0'
@@ -68,6 +73,30 @@ jobs:
             note = 'Not the full ProjectFlow application; work-laptop compatibility is unverified.'
           } | ConvertTo-Json -Depth 4
           Set-Content -Path (Join-Path $out 'release-manifest.json') -Value $manifest -Encoding utf8
+          $env:PROJECTFLOW_DATA_DIR = Join-Path $env:RUNNER_TEMP 'pilot-smoke-data'
+          $env:PROJECTFLOW_PORT = '4187'
+          $proc = Start-Process -FilePath (Join-Path $out 'node.exe') -ArgumentList 'server.mjs' -WorkingDirectory $out -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              try { Invoke-RestMethod 'http://127.0.0.1:4187/api/health' | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 250 }
+            }
+            if (!$ready) { throw 'Packaged runtime did not start' }
+            Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:4187/api/items' -ContentType 'application/json' -Body '{"title":"Packaged persistence smoke test"}' | Out-Null
+            Stop-Process -Id $proc.Id -Force
+            Start-Sleep -Milliseconds 500
+            $proc = Start-Process -FilePath (Join-Path $out 'node.exe') -ArgumentList 'server.mjs' -WorkingDirectory $out -PassThru -WindowStyle Hidden
+            $persisted = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              try {
+                $items = Invoke-RestMethod 'http://127.0.0.1:4187/api/items'
+                if ($items.items.Count -eq 1 -and $items.items[0].title -eq 'Packaged persistence smoke test') { $persisted = $true; break }
+              } catch { Start-Sleep -Milliseconds 250 }
+            }
+            if (!$persisted) { throw 'Packaged SQLite data did not survive restart' }
+          } finally {
+            if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
           Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $env:GITHUB_WORKSPACE 'ProjectFlow-runtime-pilot-win-x64.zip') -Force
       - name: Upload pilot ZIP
         uses: actions/upload-artifact@v4
