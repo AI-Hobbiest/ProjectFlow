@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProjectFlow Runtime Pilot</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#202a35;background:#f4f2eb}body{margin:0;padding:32px}main{max-width:760px;margin:auto;background:white;border:1px solid #ddd8ca;border-radius:14px;padding:28px}h1{margin-top:0;color:#334b43}p{line-height:1.5}.row{display:flex;gap:10px;margin:20px 0}input{flex:1;min-width:0;padding:12px;border:1px solid #aaa;border-radius:8px;font-size:16px}button{padding:11px 16px;border:0;border-radius:8px;background:#334b43;color:white;font-weight:600;cursor:pointer}.item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #eee}.muted{color:#68747c;font-size:13px}#status{font-weight:600}
+</style>
+</head>
+<body><main>
+<h1>ProjectFlow — Portable Runtime Pilot</h1>
+<p>This isolated proof-of-concept checks a loopback-only local API and file-backed SQLite persistence. It does not replace the main ProjectFlow application's current data layer.</p>
+<p id="status">Checking local API…</p>
+<div class="row"><input id="title" maxlength="160" placeholder="Enter a test record"><button id="add">Save record</button></div>
+<div id="items"></div>
+<p class="muted">Close and relaunch the pilot to verify that saved records remain. Test data is stored in the separate user-data folder.</p>
+</main>
+<script>
+const statusEl=document.querySelector('#status'), itemsEl=document.querySelector('#items'), input=document.querySelector('#title');
+async function request(url,options){const r=await fetch(url,options);const data=await r.json();if(!r.ok)throw new Error(data.error||'Request failed');return data}
+function render(items){itemsEl.replaceChildren();if(!items.length){itemsEl.textContent='No test records yet.';return}for(const item of items){const row=document.createElement('div');row.className='item';const label=document.createElement('span');label.textContent=item.title;const del=document.createElement('button');del.textContent='Delete';del.addEventListener('click',async()=>{try{const data=await request('/api/items/'+item.id,{method:'DELETE'});render(data.items)}catch(e){statusEl.textContent=e.message}});row.append(label,del);itemsEl.append(row)}}
+async function refresh(){const data=await request('/api/items');render(data.items)}
+document.querySelector('#add').addEventListener('click',async()=>{try{const data=await request('/api/items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:input.value})});input.value='';render(data.items);statusEl.textContent='Saved to local SQLite database.'}catch(e){statusEl.textContent=e.message}});
+request('/api/health').then(()=>{statusEl.textContent='Local API connected.';return refresh()}).catch(e=>statusEl.textContent=e.message);
+</script>
+</body></html>
