@@ -10,7 +10,7 @@ test('pilot server starts and persists records in a file-backed database', async
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'projectflow-pilot-'));
   const port = 43000 + Math.floor(Math.random() * 1000);
   const env = { ...process.env, PROJECTFLOW_DATA_DIR: dir, PROJECTFLOW_PORT: String(port) };
-  const start = () => spawn(process.execPath, ['server.mjs'], { cwd: path.resolve('runtime-pilot'), env, stdio: 'ignore' });
+  const start = () => spawn(process.execPath, ['server.mjs'], { cwd: process.cwd(), env, stdio: 'ignore' });
   let child = start();
   const base = `http://127.0.0.1:${port}`;
   async function waitReady() {
