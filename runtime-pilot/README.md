@@ -28,11 +28,13 @@ Open http://127.0.0.1:4179.
 1. Extract the ZIP to a user-writable folder (a path containing spaces is recommended).
 2. Double-click `Start-ProjectFlow.bat`.
 3. Add two or three test records.
-4. Close the console window using Ctrl+C.
+4. Close the launcher window to stop the pilot.
 5. Start it again and verify the records remain.
 6. Delete a record and restart again.
 7. Disconnect external internet access and repeat the core checks.
-8. Confirm `user-data/pilot.sqlite` exists and is outside the versioned application folder if using the packaged data-path option.
+8. Confirm the database exists at `%LOCALAPPDATA%\\ProjectFlow\\RuntimePilot\\data\\pilot.sqlite`.
+
+The database is deliberately outside the extracted application folder so replacing the application folder does not overwrite pilot data. This test package contains no populated user database.
 
 The package is a runtime compatibility pilot, not approval to migrate real ProjectFlow data. Do not use real project or personal data. No claim is made that corporate endpoint controls will permit execution; that must be tested by the user and, where required, approved by IT.
 
