@@ -18,6 +18,14 @@ describe('resource allocation capacity', () => {
     expect(getOverlappingAllocationPercent('emp-1', '2026-02-01', '2026-02-28', rows)).toBe(0)
   })
 
+  it('uses peak simultaneous capacity instead of summing non-overlapping allocations', () => {
+    const rows = [
+      allocation('a', '2026-01-01', '2026-01-10', 50),
+      allocation('b', '2026-01-11', '2026-01-20', 50),
+    ]
+    expect(getOverlappingAllocationPercent('emp-1', '2026-01-01', '2026-01-20', rows)).toBe(50)
+  })
+
   it('ignores completed allocations and the record being edited', () => {
     const rows = [allocation('a', '2026-01-01', '2026-03-31', 80), allocation('b', '2026-01-01', '2026-03-31', 20, 'Completed')]
     expect(getOverlappingAllocationPercent('emp-1', '2026-02-01', '2026-02-28', rows, 'a')).toBe(0)
