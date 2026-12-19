@@ -31,7 +31,7 @@ export interface ResourceAllocation {
   updatedAt: string
 }
 
-/** Returns the percentage already committed during any overlap with the proposed date range. */
+/** Returns the peak simultaneous allocation during the proposed date range. */
 export function getOverlappingAllocationPercent(
   employeeId: string,
   startDate: string,
@@ -39,11 +39,23 @@ export function getOverlappingAllocationPercent(
   allocations: readonly ResourceAllocation[],
   excludeAllocationId?: string,
 ): number {
-  return allocations
-    .filter(item => item.employeeId === employeeId
-      && item.id !== excludeAllocationId
-      && item.status !== 'Completed'
-      && item.startDate <= endDate
-      && item.endDate >= startDate)
-    .reduce((sum, item) => sum + item.allocationPercent, 0)
+  const overlapping = allocations.filter(item => item.employeeId === employeeId
+    && item.id !== excludeAllocationId
+    && item.status !== 'Completed'
+    && item.startDate <= endDate
+    && item.endDate >= startDate)
+
+  // Peak capacity can only increase when an allocation starts. Include the
+  // proposed start to account for allocations that began before this period.
+  const candidateDates = new Set([
+    startDate,
+    ...overlapping.map(item => item.startDate < startDate ? startDate : item.startDate),
+  ])
+
+  return [...candidateDates].reduce((peak, date) => {
+    const simultaneous = overlapping
+      .filter(item => item.startDate <= date && item.endDate >= date)
+      .reduce((sum, item) => sum + item.allocationPercent, 0)
+    return Math.max(peak, simultaneous)
+  }, 0)
 }
