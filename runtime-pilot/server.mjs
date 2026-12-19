@@ -6,7 +6,10 @@ import initSqlJs from 'sql.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, 'public');
-const dataDir = process.env.PROJECTFLOW_DATA_DIR || path.join(root, 'user-data');
+const defaultDataDir = process.platform === 'win32'
+  ? path.join(process.env.LOCALAPPDATA || root, 'ProjectFlow', 'RuntimePilot', 'data')
+  : path.join(root, 'user-data');
+const dataDir = process.env.PROJECTFLOW_DATA_DIR || defaultDataDir;
 const dbPath = path.join(dataDir, 'pilot.sqlite');
 const host = '127.0.0.1';
 const port = Number(process.env.PROJECTFLOW_PORT || 4179);
@@ -29,7 +32,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
 }
 function safeRequest(req) {
   const hostHeader = req.headers.host || '';
-  if (!/^127\.0\.0\.1(?::\d+)?$/.test(hostHeader)) return false;
+  if (!new RegExp('^127\\.0\\.0\\.1(?::' + port + ')?$').test(hostHeader)) return false;
   const origin = req.headers.origin;
   return !origin || origin === `http://127.0.0.1:${port}`;
 }
