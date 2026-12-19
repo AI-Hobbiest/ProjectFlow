@@ -58,7 +58,7 @@ jobs:
           Copy-Item 'runtime-pilot/node_modules/sql.js/package.json' (Join-Path $out 'node_modules/sql.js/package.json')
           Copy-Item 'runtime-pilot/node_modules/sql.js/LICENSE' $out
           $hashes = Get-ChildItem $out -File -Recurse | ForEach-Object {
-            $relative = $_.FullName.Substring($out.Length + 1).Replace('\\', '/')
+            $relative = $_.FullName.Substring($out.Length + 1).Replace('\', '/')
             "$(Get-FileHash $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $relative"
           }
           Set-Content -Path (Join-Path $out 'checksums.sha256') -Value $hashes -Encoding utf8
