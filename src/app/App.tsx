@@ -8,7 +8,7 @@ import {
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { database, projectRepository } from '../data/dexieProjectRepository'
 import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
-import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
+import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
@@ -143,12 +143,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       const now = new Date().toISOString()
       await database.transaction('rw', database.memberships, async () => {
         const current = await database.memberships.where('projectId').equals(saved.id).toArray()
-        await Promise.all(current.filter(item => item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => database.memberships.update(item.id, { active: false, updatedAt: now })))
-        for (const [userId, role] of [[projectManagerId, 'Project Manager'], [backupProjectManagerId, 'Backup PM']] as const) {
-          if (!userId) continue
-          const prior = current.find(item => item.userId === userId && item.role === role)
-          await database.memberships.put({ id: prior?.id || crypto.randomUUID(), projectId: saved.id, userId, role, active: true, createdAt: prior?.createdAt || now, updatedAt: now })
-        }
+        await database.memberships.bulkPut(upsertProjectLeadershipAssignments(
+          current, saved.id, projectManagerId, backupProjectManagerId, now,
+        ))
       })
       setModal(false); setEditing(null); setSelected(saved); await refresh()
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save this project.') }
@@ -207,7 +204,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
               <div className="portfolio-toolbar"><div className="filter-tabs">{['All', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} onClick={() => setFilter(s)}>{s}</button>)}</div><span className="record-count">{filteredProjects.length} projects</span></div>
               {error && <div className="inline-error">{error}</div>}
               <section className="portfolio-card">
-                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : visibleProjects.length === 0 && selectedUser ? 'No projects are assigned to this user' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : visibleProjects.length === 0 && selectedUser ? 'This project-scoped user has no active project assignments.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && canCreate && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>PROJECT MANAGER</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
+                {loading ? <div className="empty-state">Loading your project register…</div> : filteredProjects.length === 0 ? <div className="empty-state"><div className="empty-icon"><BriefcaseBusiness size={24}/></div><h2>{projects.length === 0 ? 'Your delivery workspace starts with a project' : visibleProjects.length === 0 && selectedUser ? 'No projects are assigned to this user' : 'No matching projects'}</h2><p>{projects.length === 0 ? 'Create your first project. Its methodology, ownership and dates will become the foundation for lifecycle, planning, risk and governance workflows.' : visibleProjects.length === 0 && selectedUser ? 'This project-scoped user has no active project assignments.' : 'Try a different search or status filter.'}</p>{projects.length === 0 && canCreate && <button className="primary-button" onClick={openCreate}><Plus size={16}/> Create first project</button>}</div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>METHODOLOGY</th><th>STATUS</th><th>PRIORITY</th><th>TARGET DATE</th><th>PROJECT MANAGER</th><th>OWNER</th></tr></thead><tbody>{filteredProjects.map(p => <tr key={p.id} className="clickable-row" onClick={() => setSelected(p)}><td><div className="project-name">{p.name}</div><div className="project-code">{p.code}</div></td><td><span className={`method-pill ${methodClass(p.methodology)}`}>{p.methodology}</span></td><td><span className={`status-pill ${statusClass(p.status)}`}>{p.status}</span></td><td>{p.priority}</td><td className="date-cell">{p.targetDate || 'Not set'}</td><td>{projectRoleName(p.id, 'Project Manager')}</td><td>{p.deliveryOwner || 'Unassigned'}</td></tr>)}</tbody></table></div>}
                 {projects.length > 0 && <div className="table-footer"><span>Stored on this device · IndexedDB</span><span>Cloud sync is not connected</span></div>}
               </section>
             </>
