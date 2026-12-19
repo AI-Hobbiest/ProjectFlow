@@ -1,0 +1,78 @@
+name: ProjectFlow Runtime Pilot
+on:
+  pull_request:
+    paths: ['runtime-pilot/**', '.github/workflows/runtime-pilot.yml']
+  push:
+    branches: ['feature/runtime-pilot-proof-of-concept']
+    paths: ['runtime-pilot/**', '.github/workflows/runtime-pilot.yml']
+  workflow_dispatch:
+    inputs:
+      build_pilot_zip:
+        description: Build the Windows x64 pilot ZIP artifact
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pilot dependencies
+        run: npm install --prefix runtime-pilot
+      - name: Test persistence and API
+        run: npm test --prefix runtime-pilot
+      - name: Verify package inputs
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'runtime-pilot/server.mjs')) { throw 'Missing server entry point' }
+          if (!(Test-Path 'runtime-pilot/public/index.html')) { throw 'Missing local UI' }
+          if (!(Test-Path 'runtime-pilot/node_modules/sql.js/dist/sql-wasm.wasm')) { throw 'Missing SQLite WASM binary' }
+  package:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_pilot_zip == true
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pilot dependencies
+        run: npm install --prefix runtime-pilot
+      - name: Assemble portable package
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'ProjectFlow-runtime-pilot'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item (Get-Command node).Source (Join-Path $out 'node.exe')
+          Copy-Item 'runtime-pilot/server.mjs' $out
+          Copy-Item 'runtime-pilot/Start-ProjectFlow.bat' $out
+          Copy-Item 'runtime-pilot/README.md' $out
+          Copy-Item 'runtime-pilot/public' (Join-Path $out 'public') -Recurse
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'node_modules/sql.js') | Out-Null
+          Copy-Item 'runtime-pilot/node_modules/sql.js/dist' (Join-Path $out 'node_modules/sql.js/dist') -Recurse
+          Copy-Item 'runtime-pilot/node_modules/sql.js/package.json' (Join-Path $out 'node_modules/sql.js/package.json')
+          New-Item -ItemType Directory -Force -Path (Join-Path $out 'user-data') | Out-Null
+          $manifest = @{
+            product = 'ProjectFlow Runtime Pilot'
+            version = '0.1.0'
+            source_commit = '${{ github.sha }}'
+            runtime = 'Node.js 24.x bundled for Windows x64'
+            database = 'sql.js 1.13.0 (SQLite WebAssembly)'
+            schema_version = 1
+            channel = 'technical-pilot'
+            note = 'Not the full ProjectFlow application; work-laptop compatibility is unverified.'
+          } | ConvertTo-Json -Depth 4
+          Set-Content -Path (Join-Path $out 'release-manifest.json') -Value $manifest -Encoding utf8
+          Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $env:GITHUB_WORKSPACE 'ProjectFlow-runtime-pilot-win-x64.zip') -Force
+      - name: Upload pilot ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-runtime-pilot-win-x64
+          path: ProjectFlow-runtime-pilot-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14
