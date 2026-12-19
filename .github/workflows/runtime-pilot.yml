@@ -33,7 +33,7 @@ jobs:
           if (!(Test-Path 'runtime-pilot/public/index.html')) { throw 'Missing local UI' }
           if (!(Test-Path 'runtime-pilot/node_modules/sql.js/dist/sql-wasm.wasm')) { throw 'Missing SQLite WASM binary' }
   package:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_pilot_zip == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_pilot_zip == true)
     needs: test
     runs-on: windows-latest
     steps:
