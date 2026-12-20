@@ -97,11 +97,65 @@ jobs:
           } finally {
             if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
           }
-          Compress-Archive -Path (Join-Path $out '*') -DestinationPath (Join-Path $env:GITHUB_WORKSPACE 'ProjectFlow-runtime-pilot-win-x64.zip') -Force
-      - name: Upload pilot ZIP
+          $zipPath = Join-Path $env:GITHUB_WORKSPACE 'ProjectFlow-runtime-pilot-win-x64.zip'
+          Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zipPath -Force
+
+          # Split into mail-friendly chunks below 10 MB (9 MiB each).
+          $chunkSize = 9MB
+          $inputStream = [System.IO.File]::OpenRead($zipPath)
+          $buffer = New-Object byte[] $chunkSize
+          $part = 1
+          try {
+            while (($read = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+              $partPath = Join-Path $env:GITHUB_WORKSPACE ('ProjectFlow-runtime-pilot-win-x64.zip.{0:D3}' -f $part)
+              $partStream = [System.IO.File]::Create($partPath)
+              try { $partStream.Write($buffer, 0, $read) } finally { $partStream.Dispose() }
+              $part++
+            }
+          } finally { $inputStream.Dispose() }
+
+          $parts = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'ProjectFlow-runtime-pilot-win-x64.zip.*') | Sort-Object Name
+          if ($parts.Count -lt 2) { throw 'Expected the package to be split into multiple parts.' }
+          if ($parts | Where-Object { $_.Length -gt 10MB }) { throw 'A transfer part exceeds the 10 MB limit.' }
+
+          # Reassemble and verify the split files are byte-for-byte identical to the original ZIP.
+          $reassembled = Join-Path $env:RUNNER_TEMP 'ProjectFlow-runtime-pilot-reassembled.zip'
+          $outputStream = [System.IO.File]::Create($reassembled)
+          try {
+            foreach ($item in $parts) {
+              $partBytes = [System.IO.File]::ReadAllBytes($item.FullName)
+              $outputStream.Write($partBytes, 0, $partBytes.Length)
+            }
+          } finally { $outputStream.Dispose() }
+          $originalHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
+          $reassembledHash = (Get-FileHash $reassembled -Algorithm SHA256).Hash
+          if ($originalHash -ne $reassembledHash) { throw 'Split ZIP reassembly checksum mismatch.' }
+          $checkDir = Join-Path $env:RUNNER_TEMP 'ProjectFlow-runtime-pilot-zip-check'
+          Expand-Archive -Path $reassembled -DestinationPath $checkDir -Force
+          if (!(Test-Path (Join-Path $checkDir 'Start-ProjectFlow.bat'))) { throw 'Reassembled ZIP validation failed.' }
+
+          $partNames = ($parts | ForEach-Object { $_.Name }) -join "`r`n"
+          $instructions = @"
+          ProjectFlow Runtime Pilot - transfer instructions
+
+          Each numbered .zip.NNN file is a piece of the same ZIP archive. Keep all parts in one folder.
+          In Windows Command Prompt, run:
+          copy /b ProjectFlow-runtime-pilot-win-x64.zip.001+ProjectFlow-runtime-pilot-win-x64.zip.002+ProjectFlow-runtime-pilot-win-x64.zip.003+ProjectFlow-runtime-pilot-win-x64.zip.004+ProjectFlow-runtime-pilot-win-x64.zip.005 ProjectFlow-runtime-pilot-win-x64.zip
+
+          If the number of parts differs, include every numbered part in order.
+          Then extract ProjectFlow-runtime-pilot-win-x64.zip and follow README.md.
+          Expected reconstructed ZIP SHA-256: $originalHash
+
+          Parts:
+          $partNames
+          "@
+          Set-Content -Path (Join-Path $env:GITHUB_WORKSPACE 'TRANSFER-INSTRUCTIONS.txt') -Value $instructions -Encoding utf8
+      - name: Upload split pilot ZIP parts
         uses: actions/upload-artifact@v4
         with:
-          name: ProjectFlow-runtime-pilot-win-x64
-          path: ProjectFlow-runtime-pilot-win-x64.zip
+          name: ProjectFlow-runtime-pilot-win-x64-parts
+          path: |
+            ProjectFlow-runtime-pilot-win-x64.zip.*
+            TRANSFER-INSTRUCTIONS.txt
           if-no-files-found: error
           retention-days: 14
