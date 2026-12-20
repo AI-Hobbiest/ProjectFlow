@@ -135,12 +135,13 @@ jobs:
           if (!(Test-Path (Join-Path $checkDir 'Start-ProjectFlow.bat'))) { throw 'Reassembled ZIP validation failed.' }
 
           $partNames = ($parts | ForEach-Object { $_.Name }) -join "`r`n"
+          $copyCommand = 'copy /b ' + (($parts | ForEach-Object { $_.Name }) -join '+') + ' ProjectFlow-runtime-pilot-win-x64.zip'
           $instructions = @"
           ProjectFlow Runtime Pilot - transfer instructions
 
           Each numbered .zip.NNN file is a piece of the same ZIP archive. Keep all parts in one folder.
           In Windows Command Prompt, run:
-          copy /b ProjectFlow-runtime-pilot-win-x64.zip.001+ProjectFlow-runtime-pilot-win-x64.zip.002+ProjectFlow-runtime-pilot-win-x64.zip.003+ProjectFlow-runtime-pilot-win-x64.zip.004+ProjectFlow-runtime-pilot-win-x64.zip.005 ProjectFlow-runtime-pilot-win-x64.zip
+          $copyCommand
 
           If the number of parts differs, include every numbered part in order.
           Then extract ProjectFlow-runtime-pilot-win-x64.zip and follow README.md.
