@@ -2186,3 +2186,18 @@ body :where(p,li,dd,dt){line-height:1.55}
     grid-template-columns:repeat(5,minmax(220px,1fr))!important;
   }
 }
+
+
+/* Keep fixed item-inspector drawers out of the clipped content stacking context. */
+.app-shell>.main-area{
+  overflow:visible!important;
+  isolation:auto!important;
+}
+.app-shell .page-content{
+  overflow-x:clip;
+}
+.app-shell [class*="selected-item"],
+.app-shell [class*="item-inspector"],
+.app-shell [class*="detail-drawer"]{
+  max-width:min(440px,calc(100vw - 24px));
+}
