@@ -2225,3 +2225,24 @@ body :where(p,li,dd,dt){line-height:1.55}
   outline:3px solid #9b8cff !important;
   outline-offset:2px;
 }
+
+
+/* QA follow-up: override legacy teal hover rules in the light command sidebar. */
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item:not(.active):hover{
+  background:linear-gradient(100deg,#f0edff 0%,#e8e3ff 100%) !important;
+  color:#403575 !important;
+  box-shadow:inset 0 0 0 1px #dcd5ff !important;
+  transform:translateX(2px);
+}
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item:not(.active):hover .command-nav-label{
+  color:#403575 !important;
+}
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item:not(.active):hover .command-nav-icon,
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item:not(.active):hover svg{
+  background:#ded7ff !important;
+  color:#5146a5 !important;
+}
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active:hover,
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active:hover .command-nav-label{
+  color:#3f347e !important;
+}
