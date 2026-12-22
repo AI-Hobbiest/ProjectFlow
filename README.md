@@ -28,7 +28,7 @@ The React/TypeScript client communicates through an application API and shared d
 
 The exact portable runtime and SQLite driver are subject to a Windows compatibility and offline persistence pilot. Native C/C++ add-ons, administrator-level installation, Windows registry/system changes and external services are not part of the intended local deployment.
 
-See [Portable Local Runtime Architecture](docs/portable-local-runtime-architecture.md) and [Data Migration & Release Gates](docs/data-migration-and-release-gates.md).
+See [Portable Local Runtime Architecture](docs/portable-local-runtime-architecture.md), [Data Migration & Release Gates](docs/data-migration-and-release-gates.md), [V3 Shared File Store Pilot](docs/shared-file-store-v3-design.md), [V3 Pilot Update Instructions](docs/v3-pilot-update-instructions.md) and [V4 Update Wizard Requirements](docs/v4-update-wizard-requirements.md).
 
 ## Initial application stack
 
