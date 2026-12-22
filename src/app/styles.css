@@ -1883,3 +1883,10 @@ body :where(p,li,dd,dt){line-height:1.55}
 @media(prefers-reduced-motion:reduce){
   .app-shell *{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
+
+/* Tablet rail: match the existing 78px shell grid track. */
+@media (min-width:701px) and (max-width:1100px){
+  .app-shell>.app-sidebar.command-sidebar{
+    width:78px!important;min-width:78px!important;
+  }
+}
