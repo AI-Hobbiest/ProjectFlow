@@ -2201,3 +2201,27 @@ body :where(p,li,dd,dt){line-height:1.55}
 .app-shell [class*="detail-drawer"]{
   max-width:min(440px,calc(100vw - 24px));
 }
+
+
+/* QA fix: enforce readable selected navigation state in the light command rail. */
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active,
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active:hover{
+  background:linear-gradient(100deg,#eeeaff 0%,#e6e1ff 100%) !important;
+  color:#3f347e !important;
+  border:1px solid #d5cdfb !important;
+  box-shadow:inset 3px 0 0 #6857e8,0 3px 10px rgba(74,57,143,.08) !important;
+}
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active .command-nav-label{
+  color:#3f347e !important;
+  opacity:1 !important;
+}
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active .command-nav-icon,
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active svg{
+  color:#fff !important;
+  background:#6857e8 !important;
+  opacity:1 !important;
+}
+.app-shell.theme-light .command-sidebar .command-nav .command-nav-item:focus-visible{
+  outline:3px solid #9b8cff !important;
+  outline-offset:2px;
+}
