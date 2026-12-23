@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
-import { database } from '../data/dexieProjectRepository'
 import { projectRepository } from '../data/dexieProjectRepository'
+import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import type { Project } from '../domain/project'
 import { getOverlappingAllocationPercent, type Employee, type ResourceAllocation } from '../domain/resource'
 
@@ -28,11 +28,11 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
 
   const refresh = async () => {
     const [employeeRows, allocationRows, projectRows, users, memberships] = await Promise.all([
-      database.employees.orderBy('fullName').toArray(),
-      database.resourceAllocations.toArray(),
+      dexieProjectFlowStore.employees.list({ orderBy: 'fullName' }),
+      dexieProjectFlowStore.resourceAllocations.list(),
       projectRepository.list(),
-      database.users.toArray(),
-      database.memberships.toArray(),
+      dexieProjectFlowStore.users.list(),
+      dexieProjectFlowStore.memberships.list(),
     ])
     setEmployees(employeeRows)
     setAllocations(allocationRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
@@ -96,11 +96,13 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
         })
       })
       if (!rows.length) throw new Error(issues[0] || 'No valid associates found. Check the template columns.')
-      await database.employees.bulkAdd(rows)
-      for (const employee of rows) {
-        const linkedUser = await database.users.where('email').equals(employee.email).first()
-        if (linkedUser) await database.users.update(linkedUser.id, { employeeId: employee.id, updatedAt: stamp() })
-      }
+      await dexieProjectFlowStore.transaction(['employees', 'users'], async () => {
+        await dexieProjectFlowStore.employees.insertMany(rows)
+        for (const employee of rows) {
+          const linkedUser = await dexieProjectFlowStore.users.findOne({ email: employee.email })
+          if (linkedUser) await dexieProjectFlowStore.users.update(linkedUser.id, { employeeId: employee.id, updatedAt: stamp() })
+        }
+      })
       await refresh()
       setImportSummary(rows.length+' associates imported.'+(issues.length?' '+issues.length+' row(s) skipped.':''))
       setMessage('Bulk associate import completed.')
@@ -127,9 +129,11 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
       if (duplicate) throw new Error('Employee ID or email already exists.')
       const existing = employees.find(item => item.id === editingEmployee)
       const next: Employee = { ...employeeForm, id: editingEmployee || crypto.randomUUID(), employeeCode: employeeForm.employeeCode.trim().toUpperCase(), fullName: employeeForm.fullName.trim(), email, department: employeeForm.department.trim(), designation: employeeForm.designation.trim(), location: employeeForm.location.trim(), skills: employeeForm.skills.trim(), status: existing?.status || 'Active', createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
-      await database.employees.put(next)
-      const linkedUser = await database.users.where('email').equals(email).first()
-      if (linkedUser) await database.users.update(linkedUser.id, { employeeId: next.id, updatedAt: stamp() })
+      await dexieProjectFlowStore.transaction(['employees', 'users'], async () => {
+        await dexieProjectFlowStore.employees.upsert(next)
+        const linkedUser = await dexieProjectFlowStore.users.findOne({ email })
+        if (linkedUser) await dexieProjectFlowStore.users.update(linkedUser.id, { employeeId: next.id, updatedAt: stamp() })
+      })
       setEmployeeForm(emptyEmployee); setEditingEmployee(null); setMessage(editingEmployee ? 'Employee profile updated.' : 'Employee added to the resource pool.')
       await refresh()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save employee.') }
@@ -146,7 +150,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const toggleEmployee = async (employee: Employee) => {
     if (!updateMode || !canManagePool) return
     const status = employee.status === 'Active' ? 'Inactive' : 'Active'
-    await database.employees.update(employee.id, { status, updatedAt: stamp() })
+    await dexieProjectFlowStore.employees.update(employee.id, { status, updatedAt: stamp() })
     setMessage(status === 'Inactive' ? 'Employee deactivated. Existing allocation history is retained.' : 'Employee reactivated.')
     await refresh()
   }
@@ -164,7 +168,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
       if (occupied + allocationForm.allocationPercent > 100) throw new Error(`This allocation would take ${employee.fullName} to ${occupied + allocationForm.allocationPercent}% during the selected period. Available capacity is ${Math.max(0, 100 - occupied)}%.`)
       const existing = allocations.find(item => item.id === editingAllocation)
       const next: ResourceAllocation = { ...allocationForm, id: editingAllocation || crypto.randomUUID(), allocationPercent: Number(allocationForm.allocationPercent), weeklyCapacityHours: Math.round(employee.weeklyCapacityHours * Number(allocationForm.allocationPercent) / 100), createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
-      await database.resourceAllocations.put(next)
+      await dexieProjectFlowStore.resourceAllocations.upsert(next)
       setAllocationForm(emptyAllocation); setEditingAllocation(null); setMessage(editingAllocation ? 'Resource allocation updated.' : 'Resource allocated to project.')
       await refresh()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save allocation.') }
