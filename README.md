@@ -8,26 +8,45 @@
 
 ## Product principles
 
-- Local-first for the first release; cloud-ready by architecture.
-- One common domain model across methodologies.
-- Drag-and-drop as a first-class interaction in suitable views.
-- Configurable lifecycle phases and workflow statuses; no hardcoded process assumptions.
-- No personal project data, credentials or secrets committed to this repository.
-- No deployment until the release has been tested and explicitly approved.
+- One GitHub repository is the master source of truth.
+- Local use is offline-capable and independent of GitHub, hosting and internet access.
+- Local project data is stored in a durable database, never solely in browser storage.
+- Local and hosted modes share the same domain model, validation and business rules.
+- The product remains multi-user and multi-role capable; local mode is not a fork or a replacement architecture.
+- Personal project data, credentials and secrets are never committed to this repository.
+- Application upgrades and user data are kept separate.
+- Every data migration is backed up, validated on a copy and rollback-capable.
+- No release or deployment without explicit approval.
 
-## Initial technology direction
+## Product architecture
 
-React, TypeScript, Vite, Tailwind CSS, dnd-kit, Zustand, Zod, Dexie/IndexedDB, Recharts, Vitest and Playwright.
+The React/TypeScript client communicates through an application API and shared domain services.
+
+- **Portable local mode:** loopback-only local API with a durable SQLite database stored outside the application package.
+- **Future hosted mode:** hosted API and shared database with server-enforced authentication and role-based authorization.
+- **Shared core:** common domain contracts, validation, business rules and migration definitions.
+
+The exact portable runtime and SQLite driver are subject to a Windows compatibility and offline persistence pilot. Native C/C++ add-ons, administrator-level installation, Windows registry/system changes and external services are not part of the intended local deployment.
+
+See [Portable Local Runtime Architecture](docs/portable-local-runtime-architecture.md) and [Data Migration & Release Gates](docs/data-migration-and-release-gates.md).
+
+## Initial application stack
+
+React, TypeScript, Vite, Tailwind CSS, dnd-kit, Zustand, Zod, Recharts, Vitest and the existing application dependencies. The current Dexie/IndexedDB implementation is a legacy browser-persistence adapter to be migrated in controlled stages; it is not the target persistent store for local mode.
 
 ## Development
 
-The application scaffold is being established. Setup and run instructions will be added with the application foundation.
+- Install dependencies with the repository's package manager and lockfile.
+- Run `npm test`, `npm run typecheck` and `npm run build` before proposing a merge.
+- Keep changes in short-lived feature branches and merge through pull requests.
 
-## Repository workflow
+## Repository and release workflow
 
-- `main` contains the stable baseline.
-- Use short-lived feature branches for material changes.
-- Validate changes before merging.
-- Deployment is a separate, approval-controlled step.
-
-See `docs/` for the product blueprint, architecture and data design.
+- `main` is the stable master baseline.
+- Exactly one GitHub repository is maintained for this product.
+- Feature branches are temporary and do not represent separate product repositories.
+- CI validates pull requests and pushes to `main`.
+- GitHub Pages deployment is manual and requires an explicit workflow-dispatch confirmation.
+- Local ZIP packages are created only from an approved, tested commit and are never auto-published.
+- Every local package must include a release manifest, installation/upgrade instructions, compatibility details and regression evidence.
+- A release is blocked by any critical functional, RBAC, regression, data-integrity, offline or packaging failure.
