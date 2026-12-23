@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
 import { mkdtemp, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,11 +37,16 @@ describe('loopback local API', () => {
       updatedAt: now,
     }
     await dataStore.users.insert(ownerUser)
+    const ownerKeys = generateKeyPairSync('ed25519')
+    const ownerPublicKeyPem = ownerKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const ownerChallenge = randomBytes(48)
     await credentialStore.provisionOwnerCredential({
       userId: ownerUser.id,
       username: OWNER_USERNAME,
       passwordDigest: await hashLocalPassword(OWNER_PASSWORD),
-      publicKeySha256: 'd'.repeat(64),
+      ownerPublicKeyPem,
+      challengeBase64Url: ownerChallenge.toString('base64url'),
+      signatureBase64Url: sign(null, ownerChallenge, ownerKeys.privateKey).toString('base64url'),
       createdAt: now,
     })
     api = await startLocalApiServer({ dataStore, credentialStore, lockPath: join(directory, 'runtime.lock') })
