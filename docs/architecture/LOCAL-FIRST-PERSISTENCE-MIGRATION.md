@@ -2,72 +2,74 @@
 
 ## Purpose
 
-Prepare the existing ProjectFlow application for a local Windows runtime backed by SQLite without changing the live GitHub Pages application's persistence behavior.
+Prepare the existing ProjectFlow application for a local Windows runtime backed by SQLite without changing the GitHub Pages application's persistence engine.
 
 ## Current baseline
 
-- The browser application uses Dexie/IndexedDB with schema version 5.
-- The current schema has 11 collections: projects, lifecycle, milestones, workItems, risks, governance, audit, users, memberships, employees and resourceAllocations.
-- Application reads and writes now use the storage-neutral contract in \`src/data/storageContracts.ts\`; the live browser build selects the Dexie v5 adapter.
-- The local SQLite engine is implemented behind the same contract, but it is not connected to the React application or a local HTTP API yet.
+- The hosted browser application uses Dexie/IndexedDB schema version 5.
+- The current schema contains 11 collections: projects, lifecycle, milestones, workItems, risks, governance, audit, users, memberships, employees and resourceAllocations.
+- All application reads/writes are routed through the storage-neutral \`ProjectFlowDataStore\` contract. The deployed browser build selects the Dexie v5 adapter.
+- A SQLite persistence engine now implements the same contract through pure WebAssembly \`sql.js\`; it is not yet selected by the React application.
 
-## Completed increment: storage contract and Dexie adapter
+## Completed increments
 
-The \`src/data/storageContracts.ts\` module defines the storage-neutral contract and canonical collection inventory. \`FlowRecord\` is defined in the domain layer and re-exported from the existing Dexie module for backward compatibility.
+### Storage contract and Dexie adapter
 
-The \`src/data/dexieProjectFlowStore.ts\` module implements the contract over the existing Dexie v5 tables. The main workspace, Employee/Resource Management, User/Role Management, Phase One delivery modules, backup/restore and sample-project seeding now use this adapter instead of directly accessing Dexie.
+- Added the common 11-collection data contract and migrated application modules away from direct Dexie access.
+- Kept the live Dexie database name, schema versions, UI and account-directory workflow unchanged.
 
-The following remain unchanged in the hosted browser application:
-- The active Dexie database name and schema versions.
-- Project CRUD and its existing repository implementation.
-- Authentication, account-directory behavior and UI.
-- GitHub Pages build and deployment behavior.
+### SQLite persistence engine
 
-## Current increment: SQLite persistence engine
+- Added a versioned ProjectFlow SQLite file with ownership and schema-version checks.
+- Implemented contract-compatible CRUD, filtering, ordering, transactions, rollback, nested savepoints, collection scope checks, integrity checks, export and collection record counts.
+- Persist each committed write as a flushed temporary database snapshot followed by a file replacement.
+- CI tests cover close/reopen persistence, record operations, multi-collection commit/rollback, nested rollback and bulk atomicity.
+- The \`sql.js\` engine holds the SQLite database in WebAssembly memory and exports the complete database after each committed write. Representative-data memory/performance testing is still required.
 
-The \`server/storage/sqliteProjectFlowStore.ts\` module implements the same 11-collection \`ProjectFlowDataStore\` contract using SQLite through the pure WebAssembly \`sql.js\` engine.
+### Versioned backup and staged Dexie migration
 
-- Records are stored as JSON payloads in a namespaced SQLite table keyed by collection and record ID. This preserves existing IDs, ISO date strings and additional domain properties without prematurely flattening every entity into a new relational schema.
-- Schema ownership is identified by a ProjectFlow SQLite application ID and a monotonically versioned SQLite \`user_version\`.
-- All writes use SQLite transactions. Multi-collection transactions commit or roll back as one unit, and transaction scope is enforced.
-- Committed database snapshots are written to a temporary file, flushed, and renamed over the local database file. If persistence fails after a commit, the adapter reloads the last saved database before returning the error.
-- The adapter exposes integrity checks, a database export and per-collection record counts for the later migration and release tooling.
-- Automated tests cover persistence after close/reopen, collection filtering and ordering, ID-preserving updates, multi-collection commit/rollback, atomic bulk insert and transaction scope.
+- Added ProjectFlow backup format v1 with source application version, Dexie schema version, export timestamp, all 11 collection arrays, per-collection counts and a SHA-256 integrity digest.
+- The digest detects accidental or unintentional payload changes; it is not a digital signature and does not establish who created the backup.
+- Existing complete v3 JSON backup exports remain accepted. They are treated as the current Dexie v5 collection shape and are explicitly reported as legacy because they contain no source application metadata or digest.
+- Validation requires all 11 collection arrays. Missing collections are not silently treated as empty.
+- Validation checks record IDs and required shape, duplicate IDs, unique project codes/user emails/employee codes/employee emails, supported role and methodology values, employee/allocation numeric values, and project/user/employee references.
+- Unknown record properties are preserved. Unknown collection names, unsupported root fields, missing fields, duplicate keys, broken references or unsupported Dexie schema versions block import.
+- \`importDexieBackupToStaging\` validates before creating a database, reserves a new staging path exclusively and imports all collections in one SQLite transaction. It verifies per-collection counts and SQLite integrity, then closes the staged database.
+- Staging never activates the new database, never overwrites an existing file and never modifies the original Dexie database. Failed imports remove only the newly created staging file.
 
-The \`sql.js\` engine runs SQLite in WebAssembly memory and exports the complete database when persisting. It avoids a native add-on, but the entire database must fit in process memory and a complete snapshot is written after each committed write transaction. Performance and memory usage must be measured with representative ProjectFlow data before this engine is approved for larger workspaces. The adapter is an implementation increment, not a completed Windows compatibility pilot.
+The Administration backup/restore UI now exports backup v1 and validates either v1 or legacy v3 before applying its existing transactional upsert restore behaviour.
 
 ## Deliberately not enabled yet
 
-- The React application still selects the Dexie adapter; no local-mode storage switch is active.
-- No local HTTP API, loopback security boundary, server-side local authentication or API-enforced RBAC has been added yet.
-- The public static account-directory JSON download/publish flow has not been reused as local credential storage.
-- The current JSON backup export is not yet a versioned, strictly validated migration package.
-- No SQLite import from a Dexie export, schema migration runner, local runtime launcher or ZIP release is included in this increment.
+- The React application remains on Dexie; no local-mode storage switch has been enabled.
+- No loopback HTTP API, local session handling, server-side local authentication or API-enforced RBAC has been added yet.
+- The public static account-directory JSON workflow is not reused for local credentials and remains a known hosted-MVP security limitation.
+- No production relational schema, foreign-key migration, launcher, update package or runtime ZIP is included.
+- The staged SQLite database is a migration artifact only; an explicit validation/activation gate remains outstanding.
 
 ## Remaining implementation sequence
 
-1. Complete and keep the SQLite adapter contract tests green, including transaction behavior and database reopen/persistence.
-2. Add a loopback-only local API and a browser HTTP adapter. API access must use a per-launch local secret, strict Host/Origin validation and no permissive CORS.
-3. Separate local account credentials from the static public account directory. Authentication and workspace/project authorization must be enforced by the local API before local mode is enabled.
-4. Add a versioned backup format containing application version, Dexie schema version, export timestamp, per-collection counts and a format version.
-5. Validate IDs, record shapes, duplicate keys and project/user/employee references before import. Preserve unknown fields; unsupported records block activation.
-6. Import a Dexie export into a staging SQLite database, compare per-collection counts and representative reports, run SQLite integrity checks and retain a verified rollback copy.
-7. Add adapter parity, migration, restore, failure/rollback and data-preservation tests before enabling local runtime selection.
-8. Package the local runtime separately. Keep the SQLite file in the local ProjectFlow data directory, outside OneDrive. Only shared immutable event files may be placed in the approved OneDrive sync folder.
+1. Add the loopback-only local API and a browser HTTP adapter; serve UI and API from the same origin, bind only to \`127.0.0.1\`, validate Host/Origin and use a per-launch local secret with CSRF protection.
+2. Separate local account credentials from the static public account JSON. Enforce authentication, workspace/project RBAC and audit rules on the API side before local mode can be enabled.
+3. Complete staged migration reporting: per-collection count evidence, relationship checks, SQLite integrity/foreign-key checks, and representative report/metric comparisons against Dexie.
+4. Add rollback/activation orchestration that preserves the source database and verified backup, and only switches the active database after explicit user approval.
+5. Complete adapter parity, migration, restore, failure/rollback and data-preservation regression tests.
+6. Run portable-runtime compatibility, offline and persistence tests on the actual managed Windows work laptop. Stop and request an IT-approved execution path if corporate controls block the runtime.
+7. Package only approved, tested incremental local runtime updates. Keep the live SQLite database, backups, credentials and logs outside OneDrive. Only approved immutable shared event files may use the OneDrive-synchronised folder.
 
 ## Required adapter semantics
 
-- Equality filters supplied in a \`where\` object are ANDed and use strict equality semantics.
+- Equality filters in \`where\` objects are ANDed and use strict equality semantics.
 - \`insert\` rejects an existing ID; \`upsert\` inserts or replaces by ID.
-- \`update\` returns \`false\` when the ID does not exist and must not change the ID.
+- \`update\` returns \`false\` when the ID is missing and never changes the ID.
 - \`insertMany\` and \`upsertMany\` are atomic.
-- \`transaction\` commits all writes to the named collections together or rolls all of them back if the operation fails.
-- Adapters preserve ISO date strings and existing entity IDs; they must not silently normalize or discard unknown record properties.
+- A multi-collection transaction commits all named collections together or rolls all of them back.
+- Adapters preserve existing IDs, date strings and additional record properties.
 
 ## Release guardrails
 
-- Keep the hosted browser/Dexie path intact until the local API, identity, migration and compatibility gates pass.
-- Do not merge to \`main\` or deploy without explicit approval.
-- Do not publish operational data, local account directories, SQLite files, backups or event files to GitHub.
-- Preserve the existing browser/Dexie path until the local adapter passes parity and migration checks.
-- Store the local SQLite file outside OneDrive. Application updates must not overwrite the database, backups or user configuration.
+- Keep hosted browser/Dexie persistence unchanged until API, identity, migration and compatibility gates pass.
+- Do not merge to \`main\`, deploy GitHub Pages or create a local ZIP without explicit approval.
+- Do not publish operational data, SQLite files, backups, event files, local credentials or local account directories to GitHub.
+- Keep the SQLite database local and outside OneDrive. Application updates must not overwrite the database, backups, logs or user configuration.
+- Do not bypass corporate endpoint or execution controls.

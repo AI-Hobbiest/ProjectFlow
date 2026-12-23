@@ -114,7 +114,7 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     this.resourceAllocations = new SqliteEntityStore(this, 'resourceAllocations')
   }
 
-  static async open(options: { databasePath: string }): Promise<SqliteProjectFlowStore> {
+  static async open(options: { databasePath: string; createNew?: boolean }): Promise<SqliteProjectFlowStore> {
     if (!options.databasePath.trim()) {
       throw new Error('A local SQLite database path is required.')
     }
@@ -123,16 +123,22 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     await mkdir(dirname(databasePath), { recursive: true, mode: 0o700 })
 
     let existingBytes: Uint8Array | undefined
-    try {
-      existingBytes = new Uint8Array(await readFile(databasePath))
-    } catch (error) {
-      if (!isErrnoException(error) || error.code !== 'ENOENT') throw error
+    let reservedNewFile = false
+    if (options.createNew) {
+      // Reserve the path exclusively so a staging import can never replace an existing file.
+      const reservation = await open(databasePath, 'wx', 0o600)
+      await reservation.close()
+      reservedNewFile = true
+    } else {
+      try {
+        existingBytes = new Uint8Array(await readFile(databasePath))
+      } catch (error) {
+        if (!isErrnoException(error) || error.code !== 'ENOENT') throw error
+      }
     }
 
     const SQL = await loadSqlJs()
-    const database = existingBytes
-      ? new SQL.Database(existingBytes)
-      : new SQL.Database()
+    const database = existingBytes ? new SQL.Database(existingBytes) : new SQL.Database()
     const store = new SqliteProjectFlowStore(SQL, database, databasePath)
 
     try {
@@ -146,6 +152,9 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     } catch (error) {
       database.close()
       store.closed = true
+      if (reservedNewFile) {
+        try { await unlink(databasePath) } catch { /* Best-effort reservation cleanup. */ }
+      }
       throw error
     }
   }
