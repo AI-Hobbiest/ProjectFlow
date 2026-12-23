@@ -103,7 +103,7 @@ export default function ProjectHealthManagement({
   }
 
   return <div className="page-content-inner">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> DELIVERY CONTROL</div><h1>Project Health Management</h1><p className="page-subtitle">Understand the evidence, correct the source and manage recovery to improve delivery health.</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh actions</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> DELIVERY CONTROL</div><h1>Project Health Management</h1><p className="page-subtitle">Understand the evidence, correct the source and manage recovery to improve delivery health.</p></div><div className="profile-actions"><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh actions</button><button className="primary-button" onClick={onReassess}><RefreshCw size={15}/> Reassess health</button></div></div>
     <div className="portfolio-toolbar"><label className="field"><span>Project</span><select value={selectedProject} onChange={event => setSelectedProject(event.target.value)}><option value="All">All accessible projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><span className="record-count">{attention.length} active health signals</span></div>
     <section className="profile-card">
       <h2>Health definition — Version 1.0.0</h2>
