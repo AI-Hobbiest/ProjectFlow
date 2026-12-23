@@ -6,7 +6,8 @@ import {
   Sparkles, Users, Workflow, X, Sun, Moon,
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
-import { database, projectRepository } from '../data/dexieProjectRepository'
+import { projectRepository } from '../data/dexieProjectRepository'
+import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
@@ -80,7 +81,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const refresh = async () => {
     setLoading(true)
     try {
-      const [projectRows, userRows, membershipRows] = await Promise.all([projectRepository.list(), database.users.toArray(), database.memberships.toArray()])
+      const [projectRows, userRows, membershipRows] = await Promise.all([projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list()])
       setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows)
     }
     catch { setError('Could not read the local project store. Please refresh the page.') }
@@ -107,7 +108,24 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const canLoadSample = canAdminister
   const visibleNavigation = useMemo(() => navigation.filter(item => roleNavigation[activeRole]?.includes(item.label)), [activeRole])
   useEffect(() => { if (selectedUser && !visibleNavigation.some(item => item.label === active)) setActive(visibleNavigation[0]?.label || 'Projects & Portfolio') }, [selectedUserId, active, activeRole, visibleNavigation])
-  useEffect(() => { const now = new Date().toISOString(); void database.users.get(account.userId).then(existing => database.users.put({ id: account.userId, displayName: account.displayName, email: account.email, workspaceRole: account.workspaceRole ?? account.workspaceRoles?.[0] ?? null, workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []), status: 'Active', createdAt: existing?.createdAt || now, updatedAt: now })).then(() => refresh()) }, [account.userId])
+  useEffect(() => {
+    const syncCurrentUser = async () => {
+      const now = new Date().toISOString()
+      const existing = await dexieProjectFlowStore.users.getById(account.userId)
+      await dexieProjectFlowStore.users.upsert({
+        id: account.userId,
+        displayName: account.displayName,
+        email: account.email,
+        workspaceRole: account.workspaceRole ?? account.workspaceRoles?.[0] ?? null,
+        workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []),
+        status: 'Active',
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+      })
+      await refresh()
+    }
+    void syncCurrentUser()
+  }, [account.userId])
   const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
   const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
   const projectRoleName = (projectId: string, role: ProjectAssignment['role']) => {
@@ -142,9 +160,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       const normalized = { ...form, name: form.name.trim(), code: form.code.trim().toUpperCase() }
       const saved = editing ? await projectRepository.update(editing.id, normalized) : await projectRepository.create(normalized)
       const now = new Date().toISOString()
-      await database.transaction('rw', database.memberships, async () => {
-        const current = await database.memberships.where('projectId').equals(saved.id).toArray()
-        await database.memberships.bulkPut(upsertProjectLeadershipAssignments(
+      await dexieProjectFlowStore.transaction(['memberships'], async () => {
+        const current = await dexieProjectFlowStore.memberships.findMany({ projectId: saved.id })
+        await dexieProjectFlowStore.memberships.upsertMany(upsertProjectLeadershipAssignments(
           current, saved.id, projectManagerId, backupProjectManagerId, now,
         ))
       })
