@@ -125,7 +125,8 @@ export function assessProjectHealth(
   const scheduleCritical = signals.some(signal => signal.category === 'Schedule' && signal.severity === 'critical')
   const executionCritical = signals.some(signal => signal.category === 'Execution' && signal.severity === 'critical')
   const hasWarning = signals.length > 0
-  const assessed = hasExecutionEvidence && hasScheduleBaseline
+  const hasRiskEvidence = risks.length > 0 && scoredRisks.every(item => item.score !== undefined)
+  const assessed = hasExecutionEvidence && hasScheduleBaseline && hasRiskEvidence
   let health: ProjectHealth
   if (scheduleCritical || executionCritical) health = 'Delayed'
   else if (hasWarning) health = 'At Risk'
@@ -149,7 +150,7 @@ export function assessProjectHealth(
     },
     {
       dimension: 'Risk',
-      status: highResidualRisks.length ? 'Red' : activeRisks.length && scoredRisks.every(item => item.score !== undefined) ? 'Green' : 'Not Assessed',
+      status: highResidualRisks.length ? 'Red' : hasRiskEvidence ? 'Green' : 'Not Assessed',
       evidenceCount: activeRisks.length,
       explanation: activeRisks.length
         ? `${activeRisks.length} open risks reviewed; ${scoredRisks.filter(item => item.score === undefined).length} missing valid residual scores`
