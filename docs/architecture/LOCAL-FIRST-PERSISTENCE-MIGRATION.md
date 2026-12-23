@@ -20,16 +20,19 @@ The `src/data/dexieProjectFlowStore.ts` module implements the contract over the 
 The following are deliberately unchanged:
 - The active Dexie database name and schema versions.
 - Project CRUD, which continues to use the existing `ProjectRepository`.
-- Direct Dexie access in `PhaseOneModules`, `EmployeeResourceManagement` and `UserRoleManagement`; these are later migration slices.
+- Direct Dexie access in `PhaseOneModules`; this is the remaining large call-site migration.
 - Authentication, account-directory behavior and UI.
 - GitHub Pages build and deployment behavior.
+
+Employee/Resource Management now uses the adapter for employee, allocation, user and membership reads/writes. Employee import and employee-to-user linking, and employee profile updates with user linking, run as adapter transactions across the employee and user collections. User/Role Management now uses the adapter for user, membership and employee operations; deactivating a user and deactivating their memberships remains one multi-collection transaction. The account-directory JSON download/publish UI is intentionally not changed in this persistence-only increment and must be separated for the future local runtime before local account data is used.
 
 The Dexie adapter's list filtering and sorting are currently performed after loading the collection. This is suitable for the small current workspace collections; indexed query optimization should be added before large-scale datasets.
 
 ## Adapter migration sequence
 
-1. Complete adapter parity tests and migrate the remaining React modules one group at a time; keep Dexie as the browser default.
-2. Add a local SQLite adapter behind the same contract. Do not select it in the live browser build.
+1. Complete adapter parity tests and migrate the remaining `PhaseOneModules` call sites; keep Dexie as the browser default.
+2. Separate local account/credential storage from the public static account-directory workflow before enabling a local runtime.
+3. Add a local SQLite adapter behind the same contract. Do not select it in the live browser build.
 4. Add versioned backup validation and transactional import from the existing Dexie JSON export into SQLite.
 5. Add adapter parity, migration, restore, failure/rollback and data-preservation tests before enabling local runtime selection.
 6. Package the local runtime separately. Keep the SQLite file in the local ProjectFlow data directory, outside OneDrive. Only shared event files may be placed in the approved OneDrive sync folder.
