@@ -1,10 +1,10 @@
 import Dexie, { type Table } from 'dexie'
 import type { Project, ProjectInput } from '../domain/project'
+import type { FlowRecord } from '../domain/flowRecord'
+export type { FlowRecord } from '../domain/flowRecord'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import type { Employee, ResourceAllocation } from '../domain/resource'
 import type { ProjectRepository } from './projectRepository'
-
-export interface FlowRecord { id:string; projectId:string; title:string; type:string; status:string; owner:string; dueDate:string; priority:string; description:string; createdAt:string; updatedAt:string; [key:string]:unknown }
 
 class ProjectFlowDatabase extends Dexie {
   projects!: Table<Project, string>
