@@ -20,17 +20,21 @@ The `src/data/dexieProjectFlowStore.ts` module implements the contract over the 
 The following are deliberately unchanged:
 - The active Dexie database name and schema versions.
 - Project CRUD, which continues to use the existing `ProjectRepository`.
-- Direct Dexie access in `PhaseOneModules`; this is the remaining large call-site migration.
+- No production application module needs to access Dexie directly; the sample-project seeder and Phase One delivery modules have been migrated to the adapter.
 - Authentication, account-directory behavior and UI.
 - GitHub Pages build and deployment behavior.
 
-Employee/Resource Management now uses the adapter for employee, allocation, user and membership reads/writes. Employee import and employee-to-user linking, and employee profile updates with user linking, run as adapter transactions across the employee and user collections. User/Role Management now uses the adapter for user, membership and employee operations; deactivating a user and deactivating their memberships remains one multi-collection transaction. The account-directory JSON download/publish UI is intentionally not changed in this persistence-only increment and must be separated for the future local runtime before local account data is used.
+Employee/Resource Management now uses the adapter for employee, allocation, user and membership reads/writes. Employee import and employee-to-user linking, and employee profile updates with user linking, run as adapter transactions across the employee and user collections. User/Role Management now uses the adapter for user, membership and employee operations; deactivating a user and deactivating their memberships remains one multi-collection transaction.
+
+Phase One delivery modules now use the adapter for lifecycle, work item, milestone, risk, governance and audit records. Record/audit operations, and work-item import, retain a consistent transaction boundary where needed. Lifecycle seeding, project-scoped filtering, deletion, and existing editing flows use the same contract. JSON backup export uses all 11 stores; restore now upserts every recognised collection within one transaction, avoiding a half-restored dataset on a failed write. The sample-project seeder also uses the adapter and seeds its related employee/resource/delivery/audit records in one transaction.
+
+The account-directory JSON download/publish UI is intentionally not changed in this persistence-only increment and must be separated for the future local runtime before local account data is used.
 
 The Dexie adapter's list filtering and sorting are currently performed after loading the collection. This is suitable for the small current workspace collections; indexed query optimization should be added before large-scale datasets.
 
 ## Adapter migration sequence
 
-1. Complete adapter parity tests and migrate the remaining `PhaseOneModules` call sites; keep Dexie as the browser default.
+1. Expand repository parity tests to cover transactional commit/rollback and backup migration against representative real records.
 2. Separate local account/credential storage from the public static account-directory workflow before enabling a local runtime.
 3. Add a local SQLite adapter behind the same contract. Do not select it in the live browser build.
 4. Add versioned backup validation and transactional import from the existing Dexie JSON export into SQLite.
