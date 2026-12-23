@@ -82,6 +82,7 @@ export function assessProjectHealth(
   const blocked = commitments.filter(record => open(record) && normalized(record.status) === 'blocked')
   const activeRisks = risks.filter(open)
   const scoredRisks = activeRisks.map(record => ({ record, score: residualScore(record) }))
+  const amberResidualRisks = scoredRisks.filter(item => item.score !== undefined && item.score > 8 && item.score < projectHealthDefaults.risk.redMinResidualScore)
   const highResidualRisks = scoredRisks.filter(item => item.score !== undefined && item.score >= projectHealthDefaults.risk.redMinResidualScore)
 
   overdue.forEach(({ record, daysLate }) => {
@@ -111,6 +112,15 @@ export function assessProjectHealth(
     })
   })
 
+  amberResidualRisks.forEach(({ record, score }) => {
+    signals.push({
+      id: `risk-${record.id}`, category: 'Risk', metric: 'Moderate residual risk exposure',
+      actual: `Residual score ${score}/25`, rule: 'Open risk with residual score 9–14',
+      source: 'Risk register', owner: record.owner || 'Unassigned',
+      recordId: record.id, severity: 'warning',
+    })
+  })
+
   highResidualRisks.forEach(({ record, score }) => {
     signals.push({
       id: `risk-${record.id}`, category: 'Risk', metric: 'High residual risk exposure',
@@ -121,8 +131,9 @@ export function assessProjectHealth(
   })
 
   const hasExecutionEvidence = commitments.length > 0
+  const undatedOpenCommitments = commitments.filter(record => open(record) && !validDate(dateOf(record)))
   const hasScheduleBaseline = Boolean(validDate(project.startDate) && validDate(project.targetDate)
-    && project.targetDate >= project.startDate && datedOpenCommitments.length > 0)
+    && project.targetDate >= project.startDate && datedOpenCommitments.length > 0 && undatedOpenCommitments.length === 0)
   const scheduleCritical = signals.some(signal => signal.category === 'Schedule' && signal.severity === 'critical')
   const executionCritical = signals.some(signal => signal.category === 'Execution' && signal.severity === 'critical')
   const hasWarning = signals.length > 0
@@ -151,7 +162,7 @@ export function assessProjectHealth(
     },
     {
       dimension: 'Risk',
-      status: highResidualRisks.length ? 'Red' : hasRiskEvidence ? 'Green' : 'Not Assessed',
+      status: highResidualRisks.length ? 'Red' : amberResidualRisks.length ? 'Amber' : hasRiskEvidence ? 'Green' : 'Not Assessed',
       evidenceCount: activeRisks.length,
       explanation: activeRisks.length
         ? `${activeRisks.length} open risks reviewed; ${scoredRisks.filter(item => item.score === undefined).length} missing valid residual scores`
@@ -161,7 +172,7 @@ export function assessProjectHealth(
 
   const coverage = [
     hasExecutionEvidence ? `${workItems.length} work items and ${milestones.length} milestones reviewed` : 'No work items or milestones recorded',
-    hasScheduleBaseline ? 'Project start/target dates and dated commitments available' : 'Schedule baseline incomplete (valid project dates and dated commitments required)',
+    hasScheduleBaseline ? 'Project start/target dates and all open commitments have valid dates' : `Schedule baseline incomplete (valid project dates and dated dates for all open commitments required; ${undatedOpenCommitments.length} undated open commitment(s))`,
     activeRisks.length ? `${activeRisks.length} open risk records reviewed` : 'No open risk records available',
     `${scoredRisks.filter(item => item.score === undefined).length} open risk(s) missing valid residual exposure`,
     'Scope, cost, resources, quality and governance dimensions are not yet included',
