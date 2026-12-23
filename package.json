@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "local:owner:keygen": "node scripts/projectflow-owner.mjs keygen",
+    "local:owner:provision": "node scripts/projectflow-owner.mjs provision"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
