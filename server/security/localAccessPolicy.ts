@@ -13,24 +13,64 @@ import type { ProjectFlowCollectionName } from '../../src/data/storageContracts'
 import type { WorkspaceUser, ProjectAssignment } from '../../src/domain/workspaceUser'
 
 export class RoleNotAssignedError extends Error {
-  constructor() {
-    super('The selected role is not assigned to this account.')
+  constructor(message = 'The selected role is not assigned to this account.') {
+    super(message)
     this.name = 'RoleNotAssignedError'
+  }
+}
+
+export function getStoredWorkspaceRoles(user: WorkspaceUser): WorkspaceRole[] {
+  const roles = new Set<WorkspaceRole>(user.workspaceRoles ?? [])
+  if (user.workspaceRole) roles.add(user.workspaceRole)
+  return [...roles]
+}
+
+/**
+ * Local Administrator is a singleton capability reserved for the immutable
+ * Owner principal. Nobody can assign, remove, deactivate or transfer it via
+ * normal local account-management operations.
+ */
+export function validateLocalWorkspaceRoles(
+  targetUserId: string,
+  requestedRoles: readonly WorkspaceRole[],
+  ownerUserId: string,
+): void {
+  const hasAdministrator = requestedRoles.includes('Administrator')
+  if (targetUserId === ownerUserId) {
+    if (requestedRoles.length !== 1 || !hasAdministrator) {
+      throw new RoleNotAssignedError('The ProjectFlow Owner must retain the sole Administrator role.')
+    }
+    return
+  }
+  if (hasAdministrator) {
+    throw new RoleNotAssignedError('Administrator is reserved for the single ProjectFlow Owner.')
+  }
+}
+
+export function assertLocalOwnerCanBeManaged(
+  targetUserId: string,
+  ownerUserId: string,
+): void {
+  if (targetUserId === ownerUserId) {
+    throw new RoleNotAssignedError('The ProjectFlow Owner cannot be deactivated, deleted or transferred through user management.')
   }
 }
 
 export function resolveServerAccessContext(
   user: WorkspaceUser,
   assignments: readonly ProjectAssignment[],
+  ownerUserId: string,
   requestedRole?: string,
 ): AccessContext {
-  const assignedWorkspaceRoles = user.workspaceRoles
-    ?? (user.workspaceRole ? [user.workspaceRole] : [])
+  const assignedWorkspaceRoles = getStoredWorkspaceRoles(user)
+  validateLocalWorkspaceRoles(user.id, assignedWorkspaceRoles, ownerUserId)
+  if (user.status !== 'Active') throw new RoleNotAssignedError('This local account is inactive.')
+
   const assignedProjectRoles = assignments
     .filter(item => item.userId === user.id && item.active !== false)
     .map(item => item.role)
   const availableRoles = [...new Set<UserRole>([...assignedWorkspaceRoles, ...assignedProjectRoles])]
-  const selected = requestedRole || availableRoles[0]
+  const selected = requestedRole || (user.id === ownerUserId ? 'Administrator' : availableRoles[0])
   if (!selected || !availableRoles.includes(selected as UserRole)) throw new RoleNotAssignedError()
 
   const isWorkspaceRole = (workspaceRoles as readonly string[]).includes(selected)
@@ -79,12 +119,13 @@ export function filterAuthorizedCollectionRows<K extends ProjectFlowCollectionNa
   rows: readonly unknown[],
   user: WorkspaceUser,
   assignments: readonly ProjectAssignment[],
+  ownerUserId: string,
   requestedRole?: string,
 ): unknown[] {
-  const context = resolveServerAccessContext(user, assignments, requestedRole)
+  const context = resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
 
   if (collection === 'users') {
-    if (context.workspaceRole === 'Administrator') return [...rows]
+    if (user.id === ownerUserId) return [...rows]
     return rows.filter(row => rowObject(row).id === user.id)
   }
 
@@ -109,8 +150,8 @@ export function filterAuthorizedCollectionRows<K extends ProjectFlowCollectionNa
       : (typeof item.projectId === 'string' ? item.projectId : '')
 
     if (!projectId) {
-      // Unscoped audit records are visible only to the workspace administrator.
-      return collection === 'audit' && context.workspaceRole === 'Administrator'
+      // Unscoped audit records are visible only to the immutable Owner.
+      return collection === 'audit' && user.id === ownerUserId
     }
     return canPerform(context, projectId, permission)
   })

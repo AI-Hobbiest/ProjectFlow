@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { mkdir, open as openFile, readFile, rename, unlink } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js'
@@ -15,6 +15,11 @@ export interface LocalCredential {
   createdAt: string
 }
 
+export interface LocalOwnerIdentity {
+  userId: string
+  publicKeySha256: string
+}
+
 let sqlJsPromise: Promise<SqlJsStatic> | undefined
 async function loadSqlJs(): Promise<SqlJsStatic> {
   if (!sqlJsPromise) sqlJsPromise = initSqlJs()
@@ -28,6 +33,9 @@ function isNotFound(error: unknown): boolean {
 /**
  * Private credential database. It is intentionally separate from ProjectFlow's
  * business-data SQLite file and is never included in ProjectFlow data exports.
+ *
+ * A single immutable owner identity is provisioned offline by the explicit
+ * owner utility. No HTTP endpoint can create or promote an Administrator.
  */
 export class SqliteLocalCredentialStore {
   readonly databasePath: string
@@ -135,27 +143,24 @@ export class SqliteLocalCredentialStore {
     return Number(value ?? 0)
   }
 
+  private metadataValueSync(key: string): string | undefined {
+    const rows = this.database.exec(
+      'SELECT metadata_value FROM projectflow_local_security_metadata WHERE metadata_key = ?',
+      [key],
+    )[0]?.values ?? []
+    return rows[0]?.[0] === undefined ? undefined : String(rows[0][0])
+  }
+
   async credentialCount(): Promise<number> {
     return this.withLock(() => this.countSync())
   }
 
-  /** Rotate a one-time bootstrap token on each first-run launch until an admin exists. */
-  async prepareBootstrapToken(): Promise<string | undefined> {
-    return this.withLock(async () => {
-      if (this.countSync() > 0) {
-        this.database.run("DELETE FROM projectflow_local_security_metadata WHERE metadata_key = 'bootstrap_token_sha256'")
-        await this.persistAtomically()
-        return undefined
-      }
-      const token = randomBytes(32).toString('base64url')
-      const digest = createHash('sha256').update(token).digest('hex')
-      this.database.run(
-        'INSERT INTO projectflow_local_security_metadata (metadata_key, metadata_value) VALUES (?, ?) '
-        + 'ON CONFLICT(metadata_key) DO UPDATE SET metadata_value = excluded.metadata_value',
-        ['bootstrap_token_sha256', digest],
-      )
-      await this.persistAtomically()
-      return token
+  async getOwnerIdentity(): Promise<LocalOwnerIdentity | undefined> {
+    return this.withLock(() => {
+      const userId = this.metadataValueSync('owner_user_id')
+      const publicKeySha256 = this.metadataValueSync('owner_public_key_sha256')
+      if (!userId || !publicKeySha256) return undefined
+      return { userId, publicKeySha256 }
     })
   }
 
@@ -202,23 +207,23 @@ export class SqliteLocalCredentialStore {
     })
   }
 
-  async createFirstCredential(input: {
+  /**
+   * Offline-only owner provisioning. A matching Ed25519 keypair must be
+   * presented by the trusted local provisioning utility. This can run once.
+   */
+  async provisionOwnerCredential(input: {
     userId: string
     username: string
     passwordDigest: PasswordDigest
-    setupToken: string
+    publicKeySha256: string
     createdAt: string
   }): Promise<void> {
     await this.withLock(async () => {
-      if (this.countSync() !== 0) throw new Error('Initial administrator setup has already been completed.')
-      const rows = this.database.exec(
-        "SELECT metadata_value FROM projectflow_local_security_metadata WHERE metadata_key = 'bootstrap_token_sha256'",
-      )[0]?.values ?? []
-      const storedHash = rows[0]?.[0]
-      const suppliedHash = createHash('sha256').update(input.setupToken).digest()
-      const expectedHash = Buffer.from(String(storedHash ?? ''), 'hex')
-      if (expectedHash.length !== suppliedHash.length || !timingSafeEqual(expectedHash, suppliedHash)) {
-        throw new Error('The one-time setup token is invalid or has expired. Restart the local runtime to issue a new token.')
+      if (this.countSync() !== 0 || this.metadataValueSync('owner_user_id')) {
+        throw new Error('The ProjectFlow Owner has already been provisioned. Administrator transfer is not supported.')
+      }
+      if (!/^[a-f0-9]{64}$/i.test(input.publicKeySha256)) {
+        throw new Error('A valid owner public-key fingerprint is required.')
       }
 
       this.database.run('BEGIN IMMEDIATE')
@@ -238,7 +243,14 @@ export class SqliteLocalCredentialStore {
             input.createdAt,
           ],
         )
-        this.database.run("DELETE FROM projectflow_local_security_metadata WHERE metadata_key = 'bootstrap_token_sha256'")
+        this.database.run(
+          'INSERT INTO projectflow_local_security_metadata (metadata_key, metadata_value) VALUES (?, ?)',
+          ['owner_user_id', input.userId],
+        )
+        this.database.run(
+          'INSERT INTO projectflow_local_security_metadata (metadata_key, metadata_value) VALUES (?, ?)',
+          ['owner_public_key_sha256', input.publicKeySha256.toLowerCase()],
+        )
         this.database.run('COMMIT')
         committed = true
         await this.persistAtomically()
@@ -261,6 +273,9 @@ export class SqliteLocalCredentialStore {
 
   async removeCredential(userId: string): Promise<void> {
     await this.withLock(async () => {
+      if (this.metadataValueSync('owner_user_id') === userId) {
+        throw new Error('The ProjectFlow Owner credential cannot be removed or transferred.')
+      }
       this.database.run('DELETE FROM projectflow_local_credentials WHERE user_id = ?', [userId])
       await this.persistAtomically()
     })

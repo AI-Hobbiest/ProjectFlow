@@ -1,12 +1,17 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { randomUUID } from 'node:crypto'
 import type { ProjectFlowDataStore, ProjectFlowCollectionName } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { PROJECTFLOW_COLLECTIONS } from '../../src/data/storageContracts'
-import { hashLocalPassword, normalizeUsername, verifyLocalPassword } from '../auth/localPassword'
+import { normalizeUsername, verifyLocalPassword } from '../auth/localPassword'
 import type { SqliteLocalCredentialStore } from '../auth/sqliteLocalCredentialStore'
 import { LocalSessionManager, hasValidCsrfToken, readSessionCookie } from '../security/localSessionManager'
-import { filterAuthorizedCollectionRows, RoleNotAssignedError, resolveServerAccessContext } from '../security/localAccessPolicy'
+import {
+  filterAuthorizedCollectionRows,
+  getStoredWorkspaceRoles,
+  RoleNotAssignedError,
+  resolveServerAccessContext,
+  validateLocalWorkspaceRoles,
+} from '../security/localAccessPolicy'
 import { validateLocalRequest, LOCAL_API_HOST } from '../security/requestGuards'
 import { acquireLocalRuntimeLock } from '../runtime/instanceLock'
 
@@ -57,7 +62,21 @@ function publicAccount(user: WorkspaceUser, username: string) {
     displayName: user.displayName,
     email: user.email,
     workspaceRole: user.workspaceRole,
-    workspaceRoles: user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : []),
+    workspaceRoles: getStoredWorkspaceRoles(user),
+    isOwner: false,
+    status: user.status,
+  }
+}
+
+function publicOwnerAccount(user: WorkspaceUser, username: string) {
+  return {
+    username,
+    userId: user.id,
+    displayName: user.displayName,
+    email: user.email,
+    workspaceRole: 'Administrator',
+    workspaceRoles: ['Administrator'],
+    isOwner: true,
     status: user.status,
   }
 }
@@ -77,7 +96,6 @@ export interface StartLocalApiOptions {
   dataStore: ProjectFlowDataStore
   credentialStore: SqliteLocalCredentialStore
   port?: number
-  onSetupToken?: (token: string) => void
   lockPath: string
 }
 
@@ -86,25 +104,49 @@ export interface RunningLocalApi {
   host: string
   port: number
   origin: string
-  setupToken?: string
   close(): Promise<void>
 }
 
+function assertSingleOwnerState(
+  owner: WorkspaceUser | undefined,
+  allUsers: readonly WorkspaceUser[],
+  ownerUserId: string,
+): asserts owner is WorkspaceUser {
+  if (!owner || owner.id !== ownerUserId || owner.status !== 'Active') {
+    throw new Error('The configured ProjectFlow Owner account is missing or inactive. Local startup has been blocked.')
+  }
+
+  validateLocalWorkspaceRoles(owner.id, getStoredWorkspaceRoles(owner), ownerUserId)
+  for (const user of allUsers) {
+    if (user.id === ownerUserId) continue
+    const roles = getStoredWorkspaceRoles(user)
+    if (roles.includes('Administrator')) {
+      throw new Error('A non-owner account contains the reserved Administrator role. Local startup has been blocked.')
+    }
+  }
+}
+
 /**
- * Starts the API on IPv4 loopback only. UI serving is intentionally a later
- * integration step; this API never binds to a LAN or wildcard interface.
+ * Starts the API on IPv4 loopback only. The only Administrator identity is the
+ * offline-provisioned Owner recorded in the private credential database.
  */
 export async function startLocalApiServer(options: StartLocalApiOptions): Promise<RunningLocalApi> {
   const runtimeLock = await acquireLocalRuntimeLock(options.lockPath)
-  let setupToken: string | undefined
+  let ownerUserId = ''
   try {
-    setupToken = await options.credentialStore.prepareBootstrapToken()
-  } catch (error) {
-    await runtimeLock.release()
-    throw error
-  }
-  try {
-    if (setupToken) options.onSetupToken?.(setupToken)
+    const ownerIdentity = await options.credentialStore.getOwnerIdentity()
+    if (!ownerIdentity) {
+      throw new Error(
+        'The ProjectFlow Owner has not been provisioned. Run the explicit local Owner provisioning utility; '
+        + 'there is no first-run Administrator setup screen or HTTP setup endpoint.',
+      )
+    }
+    ownerUserId = ownerIdentity.userId
+    const owner = await options.dataStore.users.getById(ownerUserId)
+    const allUsers = await options.dataStore.users.list()
+    assertSingleOwnerState(owner, allUsers, ownerUserId)
+    const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
+    if (!ownerCredential) throw new Error('The ProjectFlow Owner credential is missing. Local startup has been blocked.')
   } catch (error) {
     await runtimeLock.release()
     throw error
@@ -112,7 +154,6 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
 
   const sessions = new LocalSessionManager()
   const loginAttempts = new Map<string, { count: number; windowStartedAt: number }>()
-  let setupInProgress = false
 
   const server = createServer(async (request, response) => {
     const address = server.address()
@@ -135,66 +176,14 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
       }
 
       if (method === 'GET' && url.pathname === '/api/v1/auth/status') {
-        sendJson(response, 200, {
-          setupRequired: (await options.credentialStore.credentialCount()) === 0,
-        })
+        sendJson(response, 200, { ownerProvisioned: true, administratorCreationEnabled: false })
         return
       }
 
-      if (method === 'POST' && url.pathname === '/api/v1/auth/setup') {
-        if (setupInProgress) throw new HttpError(409, 'Initial administrator setup is already in progress.')
-        setupInProgress = true
-        try {
-          const body = await readJson(request)
-          const setupValue = body.setupToken
-          const username = typeof body.username === 'string' ? body.username.trim() : ''
-          const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : ''
-          const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-          const password = typeof body.password === 'string' ? body.password : ''
-          if (typeof setupValue !== 'string' || setupValue.length < 32) throw new HttpError(400, 'The one-time setup token is required.')
-          if (username.length < 3 || username.length > 64 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
-            throw new HttpError(400, 'Username must be 3–64 characters and use letters, numbers, dot, underscore or hyphen.')
-          }
-          if (!displayName || displayName.length > 120) throw new HttpError(400, 'A display name of up to 120 characters is required.')
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new HttpError(400, 'A valid email address is required.')
-          if ((await options.credentialStore.credentialCount()) !== 0) throw new HttpError(409, 'Initial administrator setup has already been completed.')
-
-          if (await options.dataStore.users.findOne({ email })) throw new HttpError(409, 'A user with this email address already exists.')
-          const passwordDigest = await hashLocalPassword(password)
-          const now = new Date().toISOString()
-          const user: WorkspaceUser = {
-            id: randomUUID(),
-            displayName,
-            email,
-            workspaceRole: 'Administrator',
-            workspaceRoles: ['Administrator'],
-            status: 'Active',
-            createdAt: now,
-            updatedAt: now,
-          }
-
-          await options.dataStore.users.insert(user)
-          try {
-            await options.credentialStore.createFirstCredential({
-              userId: user.id,
-              username,
-              passwordDigest,
-              setupToken: setupValue,
-              createdAt: now,
-            })
-          } catch (error) {
-            await options.dataStore.users.remove(user.id)
-            throw error
-          }
-
-          const session = sessions.create(user.id)
-          sendJson(response, 201, { account: publicAccount(user, username), csrfToken: session.csrfToken }, {
-            'Set-Cookie': session.setCookie,
-          })
-        } finally {
-          setupInProgress = false
-        }
-        return
+      // There is deliberately no HTTP first-run setup route. Owner identity
+      // creation is an offline operation requiring the Owner's private key.
+      if (url.pathname === '/api/v1/auth/setup') {
+        throw new HttpError(404, 'HTTP Administrator setup is disabled. Provision the single Owner locally.')
       }
 
       if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
@@ -226,10 +215,19 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const valid = await verifyLocalPassword(password, credential)
         const user = valid ? await options.dataStore.users.getById(credential.userId) : undefined
         if (!user || user.status !== 'Active') throw new HttpError(401, 'Username or password is incorrect.')
+        try {
+          validateLocalWorkspaceRoles(user.id, getStoredWorkspaceRoles(user), ownerUserId)
+        } catch (error) {
+          if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
+          throw error
+        }
 
         loginAttempts.delete(normalized)
         const session = sessions.create(user.id)
-        sendJson(response, 200, { account: publicAccount(user, credential.username), csrfToken: session.csrfToken }, {
+        const account = user.id === ownerUserId
+          ? publicOwnerAccount(user, credential.username)
+          : publicAccount(user, credential.username)
+        sendJson(response, 200, { account, csrfToken: session.csrfToken }, {
           'Set-Cookie': session.setCookie,
         })
         return
@@ -243,10 +241,18 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           sessions.destroy(readSessionCookie(request.headers.cookie))
           throw new HttpError(401, 'The account is inactive or no longer exists.')
         }
-        sendJson(response, 200, {
-          account: publicAccount(user, (await options.credentialStore.getByUserId(user.id))?.username ?? ''),
-          csrfToken: session.csrfToken,
-        })
+        try {
+          validateLocalWorkspaceRoles(user.id, getStoredWorkspaceRoles(user), ownerUserId)
+        } catch (error) {
+          if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
+          throw error
+        }
+        const credential = await options.credentialStore.getByUserId(user.id)
+        if (!credential) throw new HttpError(401, 'The local credential no longer exists.')
+        const account = user.id === ownerUserId
+          ? publicOwnerAccount(user, credential.username)
+          : publicAccount(user, credential.username)
+        sendJson(response, 200, { account, csrfToken: session.csrfToken })
         return
       }
 
@@ -272,13 +278,13 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const requestedRole = request.headers['x-projectflow-active-role']
         if (Array.isArray(requestedRole)) throw new HttpError(400, 'Only one active role may be selected.')
         try {
-          resolveServerAccessContext(user, assignments, requestedRole)
+          resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
         } catch (error) {
           if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
           throw error
         }
         const rows = await options.dataStore[collection].list()
-        const allowedRows = filterAuthorizedCollectionRows(collection, rows, user, assignments, requestedRole)
+        const allowedRows = filterAuthorizedCollectionRows(collection, rows, user, assignments, ownerUserId, requestedRole)
         if (collectionMatch[2]) {
           const selected = allowedRows.find(row => (row as { id?: string }).id === decodeURIComponent(collectionMatch[2]!))
           if (!selected) throw new HttpError(404, 'The requested record does not exist or is not accessible.')
@@ -336,7 +342,6 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
     host: LOCAL_API_HOST,
     port: address.port,
     origin: 'http://' + LOCAL_API_HOST + ':' + address.port,
-    setupToken,
     close: async () => {
       try {
         await new Promise<void>((resolve, reject) => {

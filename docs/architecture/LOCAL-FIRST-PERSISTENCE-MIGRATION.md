@@ -39,36 +39,38 @@ Prepare the existing ProjectFlow application for a local Windows runtime backed 
 
 Administration backup/restore exports backup v1 and validates either v1 or legacy v3 before applying the existing transactional upsert restore behavior.
 
-### Loopback API and local authentication foundation (draft branch)
+### Loopback API and single-Owner identity foundation (draft branch)
 
 - Added a Node API starter that binds only to IPv4 `127.0.0.1`; it does not bind to a LAN or wildcard interface.
 - Each request checks the loopback peer, exact Host, Origin and Fetch Metadata. POST requests require a same-origin Origin, and no CORS access is granted.
 - Added a local runtime lock file that prevents a second process from opening the same runtime data. Stale locks are not removed automatically; the operator must verify the recorded process before manual recovery.
-- Added one-time first Administrator setup with a random bootstrap token, rotated on each launch until setup succeeds.
+- Removed self-service first-run Administrator setup. There is no setup token and no HTTP endpoint to create an Administrator.
+- Added an explicit offline Owner utility: the Owner personally generates an Ed25519 keypair, verifies key possession during provisioning, and creates their single Owner account. The public-key fingerprint and immutable owner user ID are stored in the private credential database.
+- The Owner ID is the only identity allowed to hold the Administrator capability. Normal account-management operations cannot assign Administrator to other users or deactivate, delete, demote or transfer the Owner.
+- At startup, the API verifies the Owner record is present/active and refuses to start if another user record contains Administrator.
 - Local passwords use PBKDF2-SHA-256 with 600,000 iterations and a fresh 16-byte salt. Digest comparison is constant-time; unknown usernames follow a dummy KDF path; sign-in attempts are rate-limited.
-- Local credentials/bootstrap metadata are stored in a separate SQLite file and excluded from ProjectFlow business-data backups/exports.
+- Local credentials are stored in a separate SQLite file and excluded from ProjectFlow business-data backups/exports.
 - Sessions are in-memory, expire after eight hours and use an HttpOnly/SameSite=Strict cookie plus a per-session CSRF token. Runtime restart invalidates sessions.
 - Authenticated collection GET routes apply server-side read-permission and project-membership filtering. Client-supplied roles must be assigned to the authenticated user; UI preview state is not accepted as authority.
-- Tests cover credential persistence, token lifecycle, password hashing, runtime lock, Host/Origin rejection, unauthenticated reads, CSRF, role escalation and project scope.
+- Tests cover owner provisioning persistence, non-transferable ownership, sole-Administrator enforcement, password hashing, runtime lock, Host/Origin rejection, disabled HTTP setup, authentication, CSRF, role escalation and project scope.
 
 ## Deliberately not enabled yet
 
 - The deployed Pages app and React UI remain on Dexie and the existing hosted account-directory workflow. No local-mode storage or authentication switch is enabled.
 - The new API does not yet serve the React build and is not connected to the login screen.
-- Collection endpoints are read-only in this increment. Create/update/delete, multi-collection mutation transactions, local admin user management and mutation audit controls remain outstanding.
+- Collection endpoints are read-only in this increment. Create/update/delete, multi-collection mutation transactions, Owner-only local user management and mutation audit controls remain outstanding.
 - The hosted public static account-directory JSON remains a known MVP security limitation; it is not reused for local credentials.
 - No launcher, update package, runtime ZIP or business-database activation is included. The staged SQLite database remains a migration artifact until the validation/activation gate passes.
 
 ## Remaining implementation sequence
 
-1. Complete authenticated mutation endpoints, collection-specific authorization, input validation, audit writes and multi-collection transaction support.
+1. Complete authenticated mutation endpoints, collection-specific authorization, Owner-only user/role/membership management, input validation, audit writes and multi-collection transaction support.
 2. Add a storage-neutral browser HTTP adapter and local authentication adapter. Keep the hosted build on Dexie and serve UI/API from one origin only in local mode.
-3. Replace local-mode account administration with server-enforced user, workspace-role, project-membership and status management.
-4. Complete staged migration reporting: per-collection counts, relationships, SQLite integrity checks and representative report/metric comparisons against Dexie.
-5. Add explicit activation/rollback orchestration that preserves the source database and verified backup.
-6. Complete adapter parity, migration, restore, failure/rollback and data-preservation tests.
-7. Run offline and compatibility tests on the actual managed Windows work laptop. If corporate controls block runtime execution, stop and use an IT-approved path.
-8. Package only approved, tested incremental local-runtime updates. Keep the SQLite business database, credential database, backups and logs local and outside OneDrive. Only approved immutable shared event files may use the OneDrive-synchronised folder.
+3. Complete staged migration reporting: per-collection counts, relationships, SQLite integrity checks and representative report/metric comparisons against Dexie.
+4. Add explicit activation/rollback orchestration that preserves the source database and verified backup.
+5. Complete adapter parity, migration, restore, failure/rollback and data-preservation tests.
+6. Run offline and compatibility tests on the actual managed Windows work laptop. If corporate controls block runtime execution, stop and use an IT-approved path.
+7. Package only approved, tested incremental local-runtime updates. Keep the SQLite business database, credential database, backups, private owner key and logs local and outside OneDrive. Only approved immutable shared event files may use the OneDrive-synchronised folder.
 
 ## Required adapter semantics
 
@@ -83,6 +85,6 @@ Administration backup/restore exports backup v1 and validates either v1 or legac
 
 - Keep hosted browser/Dexie persistence unchanged until API, identity, migration and compatibility gates pass.
 - Do not merge to `main`, deploy GitHub Pages or create a local ZIP without explicit approval.
-- Do not publish operational data, SQLite files, backups, event files, credentials or local account directories to GitHub.
+- Do not publish operational data, SQLite files, backups, event files, credentials, owner private keys or local account directories to GitHub.
 - Keep local databases and backups outside OneDrive. Application updates must not overwrite databases, backups, logs or user configuration.
 - Do not bypass corporate endpoint or execution controls.

@@ -1,12 +1,19 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RunningLocalApi } from './localApi'
 import { startLocalApiServer } from './localApi'
+import { hashLocalPassword } from '../auth/localPassword'
 import { SqliteLocalCredentialStore } from '../auth/sqliteLocalCredentialStore'
 import { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
+import type { WorkspaceUser } from '../../src/domain/workspaceUser'
+
+const OWNER_USERNAME = 'jai.owner'
+const OWNER_PASSWORD = 'a sufficiently long password'
+let ownerUser: WorkspaceUser
 
 describe('loopback local API', () => {
   let directory: string
@@ -18,6 +25,25 @@ describe('loopback local API', () => {
     directory = await mkdtemp(join(tmpdir(), 'projectflow-api-'))
     dataStore = await SqliteProjectFlowStore.open({ databasePath: join(directory, 'business.sqlite') })
     credentialStore = await SqliteLocalCredentialStore.open({ databasePath: join(directory, 'security.sqlite') })
+    const now = new Date().toISOString()
+    ownerUser = {
+      id: randomUUID(),
+      displayName: 'ProjectFlow Owner',
+      email: 'owner@example.com',
+      workspaceRole: 'Administrator',
+      workspaceRoles: ['Administrator'],
+      status: 'Active',
+      createdAt: now,
+      updatedAt: now,
+    }
+    await dataStore.users.insert(ownerUser)
+    await credentialStore.provisionOwnerCredential({
+      userId: ownerUser.id,
+      username: OWNER_USERNAME,
+      passwordDigest: await hashLocalPassword(OWNER_PASSWORD),
+      publicKeySha256: 'd'.repeat(64),
+      createdAt: now,
+    })
     api = await startLocalApiServer({ dataStore, credentialStore, lockPath: join(directory, 'runtime.lock') })
   })
 
@@ -57,17 +83,12 @@ describe('loopback local API', () => {
     })
   }
 
-  async function setupAdmin() {
-    const response = await request('/api/v1/auth/setup', {
+  async function loginOwner() {
+    return request('/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: api.origin },
-      body: JSON.stringify({
-        setupToken: api.setupToken, username: 'admin.user',
-        displayName: 'Local Administrator', email: 'admin@example.com',
-        password: 'a sufficiently long password',
-      }),
+      body: JSON.stringify({ username: OWNER_USERNAME, password: OWNER_PASSWORD }),
     })
-    return response
   }
 
   it('binds to IPv4 loopback and exposes a local-only health response', async () => {
@@ -80,31 +101,86 @@ describe('loopback local API', () => {
   it('rejects a foreign Host and a foreign Origin', async () => {
     const wrongHostStatus = await rawStatusWithHost('localhost:' + api.port)
     expect(wrongHostStatus).toBe(403)
-    const wrongOrigin = await request('/api/v1/auth/setup', {
+    const wrongOrigin = await request('/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'http://example.com' },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ username: OWNER_USERNAME, password: OWNER_PASSWORD }),
     })
     expect(wrongOrigin.status).toBe(403)
   })
 
-  it('creates the first administrator once and does not expose password hashes', async () => {
-    const response = await setupAdmin()
-    expect(response.status).toBe(201)
-    const body = await response.json() as { account: Record<string, unknown>; csrfToken: string }
+  it('refuses to start before an offline Owner is provisioned', async () => {
+    const emptyCredentialStore = await SqliteLocalCredentialStore.open({ databasePath: join(directory, 'unprovisioned-security.sqlite') })
+    try {
+      await expect(startLocalApiServer({
+        dataStore,
+        credentialStore: emptyCredentialStore,
+        lockPath: join(directory, 'unprovisioned-runtime.lock'),
+      })).rejects.toThrow(/Owner has not been provisioned/)
+      await expect(access(join(directory, 'unprovisioned-runtime.lock'))).rejects.toThrow()
+    } finally {
+      await emptyCredentialStore.close()
+    }
+  })
+
+  it('blocks startup if any non-owner user record contains Administrator', async () => {
+    const now = new Date().toISOString()
+    await dataStore.users.insert({
+      id: 'not-the-owner',
+      displayName: 'Unauthorized Admin',
+      email: 'unauthorized@example.com',
+      workspaceRole: 'Administrator',
+      workspaceRoles: ['Administrator'],
+      status: 'Active',
+      createdAt: now,
+      updatedAt: now,
+    })
+    await expect(startLocalApiServer({
+      dataStore,
+      credentialStore,
+      lockPath: join(directory, 'forged-admin-runtime.lock'),
+    })).rejects.toThrow(/non-owner account contains Administrator/)
+    await dataStore.users.remove('not-the-owner')
+  })
+
+  it('disables all HTTP first-run Administrator setup', async () => {
+    expect('setupToken' in api).toBe(false)
+    expect(await (await request('/api/v1/auth/status')).json()).toEqual({
+      ownerProvisioned: true,
+      administratorCreationEnabled: false,
+    })
+    const response = await request('/api/v1/auth/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: api.origin },
+      body: JSON.stringify({
+        username: 'another.admin', displayName: 'Another Administrator',
+        email: 'other@example.com', password: OWNER_PASSWORD,
+      }),
+    })
+    expect(response.status).toBe(404)
+  })
+
+  it('signs in the provisioned Owner as the sole Administrator without exposing credential material', async () => {
+    const login = await loginOwner()
+    expect(login.status).toBe(200)
+    const body = await login.json() as { account: Record<string, unknown>; csrfToken: string }
+    expect(body.account.userId).toBe(ownerUser.id)
+    expect(body.account.isOwner).toBe(true)
     expect(body.account.workspaceRoles).toEqual(['Administrator'])
     expect(body.account).not.toHaveProperty('saltHex')
     expect(body.account).not.toHaveProperty('passwordHashHex')
-    expect(response.headers.get('set-cookie')).toContain('HttpOnly')
-    expect(response.headers.get('set-cookie')).toContain('SameSite=Strict')
-    expect((await request('/api/v1/auth/status')).status).toBe(200)
-    expect(await (await request('/api/v1/auth/status')).json()).toEqual({ setupRequired: false })
-    expect((await setupAdmin()).status).toBe(409)
+    expect(login.headers.get('set-cookie')).toContain('HttpOnly')
+    expect(login.headers.get('set-cookie')).toContain('SameSite=Strict')
+    const me = await request('/api/v1/auth/me', {
+      headers: { Cookie: (login.headers.get('set-cookie') ?? '').split(';')[0] },
+    })
+    expect(me.status).toBe(200)
+    expect((await me.json() as { account: Record<string, unknown> }).account.isOwner).toBe(true)
   })
 
-  it('requires authentication for collection reads and validates selected roles server-side', async () => {
+  it('requires authentication for collection reads and validates Owner role selection server-side', async () => {
     expect((await request('/api/v1/collections/projects')).status).toBe(401)
-    const login = await setupAdmin()
+    const login = await loginOwner()
     const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]
     const loginBody = await login.json() as { csrfToken: string }
     const escalation = await request('/api/v1/collections/projects', {
@@ -121,7 +197,7 @@ describe('loopback local API', () => {
   })
 
   it('rejects logout without the session CSRF token', async () => {
-    const login = await setupAdmin()
+    const login = await loginOwner()
     const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]
     const response = await request('/api/v1/auth/logout', {
       method: 'POST', headers: { Cookie: cookie, Origin: api.origin },

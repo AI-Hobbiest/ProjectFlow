@@ -19,34 +19,47 @@ describe('private SQLite credential store', () => {
     await rm(directory, { recursive: true, force: true })
   })
 
-  it('issues a bootstrap token, consumes it once, and persists credentials privately', async () => {
-    const token = await store.prepareBootstrapToken()
-    expect(token).toBeTruthy()
+  it('provisions exactly one immutable Owner and persists the owner fingerprint', async () => {
     const digest = await hashLocalPassword('a sufficiently long password')
-    await store.createFirstCredential({
-      userId: 'u-1', username: 'Admin.User', passwordDigest: digest,
-      setupToken: token!, createdAt: new Date().toISOString(),
+    await store.provisionOwnerCredential({
+      userId: 'owner-1',
+      username: 'Jai.Owner',
+      passwordDigest: digest,
+      publicKeySha256: 'a'.repeat(64),
+      createdAt: new Date().toISOString(),
     })
-    await expect(store.createFirstCredential({
-      userId: 'u-2', username: 'second.user', passwordDigest: digest,
-      setupToken: token!, createdAt: new Date().toISOString(),
-    })).rejects.toThrow(/already been completed/)
-
-    await store.close()
-    store = await SqliteLocalCredentialStore.open({ databasePath: join(directory, 'security.sqlite') })
     expect(await store.credentialCount()).toBe(1)
-    expect((await store.getByUsername('ADMIN.USER'))?.userId).toBe('u-1')
-    expect(await store.prepareBootstrapToken()).toBeUndefined()
+    expect(await store.getOwnerIdentity()).toEqual({
+      userId: 'owner-1',
+      publicKeySha256: 'a'.repeat(64),
+    })
+    expect((await store.getByUsername('JAI.OWNER'))?.userId).toBe('owner-1')
+    await expect(store.provisionOwnerCredential({
+      userId: 'owner-2',
+      username: 'second.owner',
+      passwordDigest: digest,
+      publicKeySha256: 'b'.repeat(64),
+      createdAt: new Date().toISOString(),
+    })).rejects.toThrow(/already been provisioned/)
   })
 
-  it('rotates the bootstrap token when setup has not completed', async () => {
-    const first = await store.prepareBootstrapToken()
-    const second = await store.prepareBootstrapToken()
-    expect(first).not.toBe(second)
+  it('preserves the Owner identity across close and reopen and prevents credential removal', async () => {
     const digest = await hashLocalPassword('a sufficiently long password')
-    await expect(store.createFirstCredential({
-      userId: 'u-1', username: 'admin', passwordDigest: digest,
-      setupToken: first!, createdAt: new Date().toISOString(),
-    })).rejects.toThrow(/invalid or has expired/)
+    await store.provisionOwnerCredential({
+      userId: 'owner-1',
+      username: 'owner',
+      passwordDigest: digest,
+      publicKeySha256: 'c'.repeat(64),
+      createdAt: new Date().toISOString(),
+    })
+    await store.close()
+    store = await SqliteLocalCredentialStore.open({ databasePath: join(directory, 'security.sqlite') })
+    expect((await store.getOwnerIdentity())?.userId).toBe('owner-1')
+    await expect(store.removeCredential('owner-1')).rejects.toThrow(/cannot be removed or transferred/)
+  })
+
+  it('does not report an Owner before explicit offline provisioning', async () => {
+    expect(await store.getOwnerIdentity()).toBeUndefined()
+    expect(await store.credentialCount()).toBe(0)
   })
 })
