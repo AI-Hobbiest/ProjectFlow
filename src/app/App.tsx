@@ -37,7 +37,7 @@ const navigation = [
 const roleNavigation: Record<UserRole, string[]> = {
   Administrator: navigation.map(item => item.label),
   'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
+  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
   PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics'],
   'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
   'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
