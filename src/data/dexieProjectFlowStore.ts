@@ -94,7 +94,8 @@ export class DexieEntityStore<T extends { id: string }> implements EntityStore<T
   async update(id: string, changes: Partial<Omit<T, 'id'>>): Promise<boolean> {
     const safeChanges = { ...changes } as Record<string, unknown>
     delete safeChanges.id
-    return (await this.table.update(id, safeChanges)) > 0
+    const updateSpec = safeChanges as Parameters<Table<T, string>['update']>[1]
+    return (await this.table.update(id, updateSpec)) > 0
   }
 
   async remove(id: string): Promise<void> {
@@ -135,6 +136,10 @@ export const dexieProjectFlowStore: ProjectFlowDataStore = {
     }
 
     const tables = [...new Set(collections)].map(name => database.table(name))
-    return database.transaction('rw', ...tables, operation)
+    const runTransaction = database.transaction.bind(database) as unknown as (
+      mode: 'rw',
+      ...args: [...ReturnType<typeof database.table>[], () => Promise<T>]
+    ) => Promise<T>
+    return runTransaction('rw', ...tables, operation)
   },
 }
