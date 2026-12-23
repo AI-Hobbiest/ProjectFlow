@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { database } from '../data/dexieProjectRepository'
 import { projectRepository } from '../data/dexieProjectRepository'
+import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
@@ -31,14 +31,14 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
 
   const refresh = async () => {
     const [userRows, projectRows, membershipRows] = await Promise.all([
-      database.users.orderBy('displayName').toArray(),
+      dexieProjectFlowStore.users.list({ orderBy: 'displayName' }),
       projectRepository.list(),
-      database.memberships.toArray(),
+      dexieProjectFlowStore.memberships.list(),
     ])
     setUsers(userRows)
     setProjects(projectRows)
     setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
-    setEmployees(await database.employees.toArray())
+    setEmployees(await dexieProjectFlowStore.employees.list())
     if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
       setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
     }
@@ -64,7 +64,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       const duplicate = users.some(user => user.email.toLowerCase() === normalizedEmail)
       if (duplicate) throw new Error('A user with this email address already exists.')
       if (accountDirectory.accounts.some(account => account.username.toLowerCase() === username.trim().toLowerCase())) throw new Error('That username is already in use.')
-      const employee = await database.employees.where('email').equals(normalizedEmail).first()
+      const employee = await dexieProjectFlowStore.employees.findOne({ email: normalizedEmail })
       const now = timestamp()
       const user: WorkspaceUser = {
         id: crypto.randomUUID(),
@@ -80,7 +80,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       const credential = await hashPassword(initialPassword)
       const nextAccount: AuthAccount = { username: username.trim(), userId: user.id, displayName: user.displayName, email: user.email, workspaceRole: user.workspaceRole, workspaceRoles: workspaceRolesForNewUser, status: 'Active', salt: credential.salt, passwordHash: credential.passwordHash, createdAt: now }
       setAccountDirectory(current => ({...current, accounts:[...current.accounts,nextAccount]}))
-      await database.users.add(user)
+      await dexieProjectFlowStore.users.insert(user)
       setUsername('')
       setInitialPassword('')
       setDisplayName('')
@@ -101,7 +101,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     if (!updateMode) return
     const nextRoles = values.filter((value): value is WorkspaceRole => (workspaceRoles as readonly string[]).includes(value))
     const primaryRole = nextRoles[0] ?? null
-    await database.users.update(user.id, { workspaceRole: primaryRole, workspaceRoles: nextRoles, updatedAt: timestamp() })
+    await dexieProjectFlowStore.users.update(user.id, { workspaceRole: primaryRole, workspaceRoles: nextRoles, updatedAt: timestamp() })
     setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,workspaceRole:primaryRole,workspaceRoles:nextRoles} : account)}))
     await refresh()
     await onDirectoryChanged?.()
@@ -113,7 +113,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     const validation = validateProjectRoleAssignment(assignment.projectId, assignment.userId, nextRole, assignments.filter(item => item.id !== assignment.id))
     if (validation) { setError(validation); return }
     setError('')
-    await database.memberships.update(assignment.id, { role: nextRole, updatedAt: timestamp() })
+    await dexieProjectFlowStore.memberships.update(assignment.id, { role: nextRole, updatedAt: timestamp() })
     setMessage('Project role updated.')
     await refresh()
     await onDirectoryChanged?.()
@@ -123,11 +123,11 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     if (!updateMode) return
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
     setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,status:nextStatus} : account)}))
-    await database.transaction('rw', database.users, database.memberships, async () => {
-      await database.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
+    await dexieProjectFlowStore.transaction(['users', 'memberships'], async () => {
+      await dexieProjectFlowStore.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
       if (nextStatus === 'Inactive') {
-        const current = await database.memberships.where('userId').equals(user.id).toArray()
-        await Promise.all(current.map(item => database.memberships.update(item.id, {
+        const current = await dexieProjectFlowStore.memberships.findMany({ userId: user.id })
+        await Promise.all(current.map(item => dexieProjectFlowStore.memberships.update(item.id, {
           active: false,
           updatedAt: timestamp(),
         })))
@@ -162,15 +162,12 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setBusy(true)
     try {
       const now = timestamp()
-      const existing = await database.memberships
-        .where('[projectId+userId]')
-        .equals([assignmentProjectId, assignmentUserId])
-        .first()
+      const existing = await dexieProjectFlowStore.memberships.findOne({ projectId: assignmentProjectId, userId: assignmentUserId })
       if (existing) {
-        await database.memberships.put({ ...existing, role: assignmentRole, active: true, updatedAt: now })
+        await dexieProjectFlowStore.memberships.upsert({ ...existing, role: assignmentRole, active: true, updatedAt: now })
         setMessage('Project assignment updated.')
       } else {
-        await database.memberships.add({
+        await dexieProjectFlowStore.memberships.insert({
           id: crypto.randomUUID(),
           projectId: assignmentProjectId,
           userId: assignmentUserId,
@@ -192,7 +189,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
 
   const deactivateAssignment = async (assignment: ProjectAssignment) => {
     if (!updateMode) return
-    await database.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
+    await dexieProjectFlowStore.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
     setMessage('Project assignment deactivated.')
     await refresh()
     await onDirectoryChanged?.()
