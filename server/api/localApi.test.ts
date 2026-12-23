@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { connect } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RunningLocalApi } from './localApi'
 import { startLocalApiServer } from './localApi'
@@ -35,6 +36,27 @@ describe('loopback local API', () => {
     },
   })
 
+  function rawStatusWithHost(host: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const socket = connect(api.port, api.host)
+      let responseText = ''
+      socket.on('connect', () => {
+        socket.write(
+          'GET /api/v1/health HTTP/1.1\r\n'
+          + 'Host: ' + host + '\r\n'
+          + 'Connection: close\r\n\r\n',
+        )
+      })
+      socket.on('data', chunk => { responseText += chunk.toString('utf8') })
+      socket.on('error', reject)
+      socket.on('close', () => {
+        const match = responseText.match(/^HTTP\/1\.1 (\d{3})/)
+        if (!match) reject(new Error('The raw loopback request returned no HTTP status.'))
+        else resolve(Number(match[1]))
+      })
+    })
+  }
+
   async function setupAdmin() {
     const response = await request('/api/v1/auth/setup', {
       method: 'POST',
@@ -56,8 +78,8 @@ describe('loopback local API', () => {
   })
 
   it('rejects a foreign Host and a foreign Origin', async () => {
-    const wrongHost = await request('/api/v1/health', {}, 'localhost:' + api.port)
-    expect(wrongHost.status).toBe(403)
+    const wrongHostStatus = await rawStatusWithHost('localhost:' + api.port)
+    expect(wrongHostStatus).toBe(403)
     const wrongOrigin = await request('/api/v1/auth/setup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'http://example.com' },
