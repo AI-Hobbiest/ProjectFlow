@@ -138,7 +138,7 @@ export const dexieProjectFlowStore: ProjectFlowDataStore = {
     const tables = [...new Set(collections)].map(name => database.table(name))
     const runTransaction = database.transaction.bind(database) as unknown as (
       mode: 'rw',
-      ...args: [...ReturnType<typeof database.table>[], () => Promise<T>]
+      ...args: [...Table<any, any, any>[], () => Promise<T>]
     ) => Promise<T>
     return runTransaction('rw', ...tables, operation)
   },
