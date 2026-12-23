@@ -6,11 +6,14 @@ import {
   Sparkles, Users, Workflow, X, Sun, Moon,
 } from 'lucide-react'
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
+import { assessProjectHealth, type ProjectHealthAssessment } from '../domain/projectHealth'
+import type { FlowRecord } from '../domain/flowRecord'
 import { projectRepository } from '../data/dexieProjectRepository'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
+import ProjectHealthManagement from './ProjectHealthManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
 import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
@@ -25,6 +28,7 @@ const navigation = [
   { label: 'Risk Management', icon: AlertTriangle, group: 'CONTROL', tone:'rose' },
   { label: 'Governance Centre', icon: ShieldCheck, group: 'CONTROL', tone:'amber' },
   { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL', tone:'purple' },
+  { label: 'Project Health', icon: Activity, group: 'CONTROL', tone:'rose' },
   { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS', tone:'green' },
   { label: 'Resource Management', icon: Users, group: 'DELIVERY', tone:'pink' },
   { label: 'Administration', icon: Settings2, group: 'SETUP', tone:'slate' },
@@ -32,11 +36,11 @@ const navigation = [
 
 const roleNavigation: Record<UserRole, string[]> = {
   Administrator: navigation.map(item => item.label),
-  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
-  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
-  PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Reports & Analytics'],
-  'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
-  'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
+  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
+  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
+  PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics'],
+  'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
+  'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
   'Team Member': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
   'Business Analyst': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Risk Management','Governance Centre','Reports & Analytics'],
   Developer: ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
@@ -61,6 +65,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('projectflow-theme') as 'light' | 'dark') || 'light')
   useEffect(() => { localStorage.setItem('projectflow-theme', theme) }, [theme])
   const [projects, setProjects] = useState<Project[]>([])
+  const [healthAssessments, setHealthAssessments] = useState<Record<string, ProjectHealthAssessment>>({})
   const [directoryUsers, setDirectoryUsers] = useState<WorkspaceUser[]>([])
   const [memberships, setMemberships] = useState<ProjectAssignment[]>([])
   const [selectedUserId] = useState(account.userId)
@@ -81,8 +86,19 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const refresh = async () => {
     setLoading(true)
     try {
-      const [projectRows, userRows, membershipRows] = await Promise.all([projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list()])
-      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows)
+      const [projectRows, userRows, membershipRows, workItems, milestones, risks] = await Promise.all([
+        projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list(),
+        dexieProjectFlowStore.workItems.list(), dexieProjectFlowStore.milestones.list(), dexieProjectFlowStore.risks.list(),
+      ])
+      const assessments = Object.fromEntries(projectRows.map(project => [
+        project.id,
+        assessProjectHealth(project,
+          workItems.filter(row => row.projectId === project.id) as FlowRecord[],
+          milestones.filter(row => row.projectId === project.id) as FlowRecord[],
+          risks.filter(row => row.projectId === project.id) as FlowRecord[],
+        ),
+      ]))
+      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
     }
     catch { setError('Could not read the local project store. Please refresh the page.') }
     finally { setLoading(false) }
@@ -217,7 +233,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
 
         <div className="page-content">
           {selected ? (
-            <ProjectProfile project={selected} projectManager={projectRoleName(selected.id, 'Project Manager')} backupProjectManager={projectRoleName(selected.id, 'Backup PM')} onBack={() => setSelected(null)} onEdit={canEditProject(selected) ? () => openEdit(selected) : undefined} onArchive={canArchiveProject(selected) ? () => void archiveProject(selected) : undefined} methodClass={methodClass} healthClass={healthClass} statusClass={statusClass}/>
+            <ProjectProfile project={selected} healthAssessment={healthAssessments[selected.id]} projectManager={projectRoleName(selected.id, 'Project Manager')} backupProjectManager={projectRoleName(selected.id, 'Backup PM')} onBack={() => setSelected(null)} onEdit={canEditProject(selected) ? () => openEdit(selected) : undefined} onArchive={canArchiveProject(selected) ? () => void archiveProject(selected) : undefined} onReviewSignal={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items'); setSelected(null) }} methodClass={methodClass} healthClass={healthClass} statusClass={statusClass}/>
           ) : active === 'Projects & Portfolio' ? (
             <>
               <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><div className="profile-actions">{canLoadSample&&<button className="secondary-button" onClick={()=>void loadSampleProject()} disabled={loadingSample}><Sparkles size={16}/>{loadingSample?'Preparing sample…':'Load sample project'}</button>}{canCreate&&<button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button>}</div></div>
@@ -229,7 +245,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
               </section>
             </>
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
-            <Dashboard projects={visibleProjects} loading={loading} onCreate={openCreate} canCreate={canCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
+            <Dashboard projects={visibleProjects} healthAssessments={healthAssessments} loading={loading} onCreate={openCreate} canCreate={canCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
+          ) : active === 'Project Health' ? (
+            <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','PMO','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
             <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
           )}
@@ -242,17 +260,18 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   )
 }
 
-function Dashboard({ projects, loading, onCreate, canCreate, onOpenRegister, onSelect }: { projects: Project[]; loading: boolean; onCreate: () => void; canCreate: boolean; onOpenRegister: () => void; onSelect: (project: Project) => void }) {
+function Dashboard({ projects, healthAssessments, loading, onCreate, canCreate, onOpenRegister, onSelect }: { projects: Project[]; healthAssessments: Record<string, ProjectHealthAssessment>; loading: boolean; onCreate: () => void; canCreate: boolean; onOpenRegister: () => void; onSelect: (project: Project) => void }) {
+  const healthOf = (project: Project): ProjectHealth => healthAssessments[project.id]?.health ?? 'Not Assessed'
   const active = projects.filter(p => p.status === 'Active').length
-  const atRisk = projects.filter(p => p.health === 'At Risk' || p.health === 'Delayed').length
-  const onTrack = projects.filter(p => p.health === 'On Track').length
-  const delayed = projects.filter(p => p.health === 'Delayed').length
-  const assessed = projects.filter(p => ['On Track','At Risk','Delayed'].includes(p.health)).length
+  const atRisk = projects.filter(p => healthOf(p) === 'At Risk' || healthOf(p) === 'Delayed').length
+  const onTrack = projects.filter(p => healthOf(p) === 'On Track').length
+  const delayed = projects.filter(p => healthOf(p) === 'Delayed').length
+  const assessed = projects.filter(p => healthAssessments[p.id]?.assessed).length
   const healthPercent = assessed ? Math.round(onTrack / assessed * 100) : 0
   const methodologyCounts = methods.map(method => ({ method, count: projects.filter(p => p.methodology === method).length }))
   const datedProjects = [...projects].filter(p => p.targetDate).sort((a,b) => a.targetDate.localeCompare(b.targetDate)).slice(0,4)
   const activeProjects = projects.filter(p=>p.status==='Active').slice(0,4)
-  const attentionProjects = projects.filter(p=>p.health==='At Risk'||p.health==='Delayed').slice(0,3)
+  const attentionProjects = projects.filter(p=>healthOf(p)==='At Risk'||healthOf(p)==='Delayed').slice(0,3)
   return <div className="pf-command-centre">
     <section className="pf-command-hero">
       <div className="pf-command-copy">
@@ -273,19 +292,19 @@ function Dashboard({ projects, loading, onCreate, canCreate, onOpenRegister, onS
     </section>
     <section className="pf-kpi-strip">
       <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-aqua"/> ACTIVE DELIVERY</span><strong>{loading?'—':active.toString().padStart(2,'0')}</strong><small>Initiatives in motion</small></article>
-      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-green"/> ON TRACK</span><strong>{loading?'—':onTrack.toString().padStart(2,'0')}</strong><small>Healthy delivery status</small></article>
+      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-green"/> ON TRACK</span><strong>{loading?'—':onTrack.toString().padStart(2,'0')}</strong><small>Evidence-based assessment</small></article>
       <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-orange"/> NEEDS ATTENTION</span><strong>{loading?'—':atRisk.toString().padStart(2,'0')}</strong><small>At risk or delayed</small></article>
-      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-slate"/> TARGETS SET</span><strong>{loading?'—':datedProjects.length.toString().padStart(2,'0')}</strong><small>Upcoming commitments</small></article>
+      <article className="pf-kpi"><span className="pf-kpi-label"><i className="kpi-slate"/> NOT ASSESSED</span><strong>{loading?'—':(projects.length-assessed).toString().padStart(2,'0')}</strong><small>Insufficient delivery evidence</small></article>
     </section>
     <div className="pf-command-grid">
       <section className="pf-panel pf-portfolio-panel">
         <div className="pf-panel-head"><div><span className="pf-panel-code">01 / ACTIVE WORK</span><h2>On the floor</h2><p>Projects currently moving through delivery.</p></div><button onClick={onOpenRegister}>ALL PROJECTS <ArrowRight size={14}/></button></div>
-        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=><button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(p.health==='On Track'?'good':p.health==='At Risk'?'warn':p.health==='Delayed'?'bad':'unset')}>{p.health}</span><ArrowRight size={16}/></button>)}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>{canCreate ? "Create a project or open the register to get delivery moving." : "Open the portfolio to review projects available to this role."}</span>{canCreate&&<button onClick={onCreate}>Create project <ArrowRight size={14}/></button>}</div>}
+        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=>{const health=healthOf(p);return <button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(health==='On Track'?'good':health==='At Risk'?'warn':health==='Delayed'?'bad':'unset')}>{health}</span><ArrowRight size={16}/></button>})}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>{canCreate ? "Create a project or open the register to get delivery moving." : "Open the portfolio to review projects available to this role."}</span>{canCreate&&<button onClick={onCreate}>Create project <ArrowRight size={14}/></button>}</div>}
       </section>
       <section className="pf-panel pf-health-panel">
-        <div className="pf-panel-head"><div><span className="pf-panel-code">02 / DELIVERY SIGNAL</span><h2>Portfolio health</h2><p>Current status across assessed projects.</p></div></div>
-        <div className="pf-health-content"><div className="pf-health-ring" style={{'--health-value':healthPercent+'%'} as React.CSSProperties}><div><strong>{assessed?healthPercent+'%':'—'}</strong><small>ON TRACK</small></div></div><div className="pf-health-legend"><div><i className="good-dot"/><span>On track</span><b>{onTrack}</b></div><div><i className="warn-dot"/><span>At risk</span><b>{projects.filter(p=>p.health==='At Risk').length}</b></div><div><i className="bad-dot"/><span>Delayed</span><b>{delayed}</b></div></div></div>
-        {attentionProjects.length>0&&<div className="pf-attention-list"><span>ATTENTION QUEUE</span>{attentionProjects.map(p=><button key={p.id} onClick={()=>onSelect(p)}><i className={p.health==='Delayed'?'bad-dot':'warn-dot'}/><strong>{p.name}</strong><small>{p.health}</small></button>)}</div>}
+        <div className="pf-panel-head"><div><span className="pf-panel-code">02 / DELIVERY SIGNAL</span><h2>Portfolio health</h2><p>Derived from schedule, execution and residual-risk evidence.</p></div></div>
+        <div className="pf-health-content"><div className="pf-health-ring" style={{'--health-value':healthPercent+'%'} as React.CSSProperties}><div><strong>{assessed?healthPercent+'%':'—'}</strong><small>ON TRACK</small></div></div><div className="pf-health-legend"><div><i className="good-dot"/><span>On track</span><b>{onTrack}</b></div><div><i className="warn-dot"/><span>At risk</span><b>{projects.filter(p=>healthOf(p)==='At Risk').length}</b></div><div><i className="bad-dot"/><span>Delayed</span><b>{delayed}</b></div><div><i className="good-dot"/><span>Not assessed</span><b>{projects.length-assessed}</b></div></div></div>
+        {attentionProjects.length>0&&<div className="pf-attention-list"><span>ATTENTION QUEUE</span>{attentionProjects.map(p=><button key={p.id} onClick={()=>onSelect(p)}><i className={healthOf(p)==='Delayed'?'bad-dot':'warn-dot'}/><strong>{p.name}</strong><small>{healthOf(p)}</small></button>)}</div>}
       </section>
       <section className="pf-panel pf-deadline-panel">
         <div className="pf-panel-head"><div><span className="pf-panel-code">03 / UPCOMING</span><h2>Commitment radar</h2><p>Nearest project target dates.</p></div><CalendarDays size={20}/></div>
@@ -299,9 +318,8 @@ function Dashboard({ projects, loading, onCreate, canCreate, onOpenRegister, onS
     </div>
   </div>
 }
-
-function ProjectProfile({ project, projectManager, backupProjectManager, onBack, onEdit, onArchive, methodClass, healthClass, statusClass }: { project: Project; projectManager: string; backupProjectManager: string; onBack: () => void; onEdit?: () => void; onArchive?: () => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string; statusClass: (s: ProjectStatus) => string }) {
-  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div>{(onArchive||onEdit)&&<div className="profile-actions">{onArchive&&<button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button>}{onEdit&&<button className="primary-button" onClick={onEdit}>Edit project</button>}</div>}</div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong><i className={`status-pill ${statusClass(project.status)}`}>{project.status}</i></strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(project.health)}`}>{project.health}</i></strong></div></section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Project Manager</dt><dd>{projectManager}</dd><dt>Backup PM</dt><dd>{backupProjectManager}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
+function ProjectProfile({ project, healthAssessment, projectManager, backupProjectManager, onBack, onEdit, onArchive, onReviewSignal, methodClass, healthClass, statusClass }: { project: Project; healthAssessment?: ProjectHealthAssessment; projectManager: string; backupProjectManager: string; onBack: () => void; onEdit?: () => void; onArchive?: () => void; onReviewSignal: (signal: import('../domain/projectHealth').HealthSignal) => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string; statusClass: (s: ProjectStatus) => string }) {
+  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div>{(onArchive||onEdit)&&<div className="profile-actions">{onArchive&&<button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button>}{onEdit&&<button className="primary-button" onClick={onEdit}>Edit project</button>}</div>}</div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong><i className={`status-pill ${statusClass(project.status)}`}>{project.status}</i></strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(healthAssessment?.health ?? 'Not Assessed')}`}>{healthAssessment?.health ?? 'Not Assessed'}</i></strong></div></section><section className="profile-card health-evidence-card"><h2>Delivery health evidence</h2><p>{healthAssessment?.explanation || 'Health has not been assessed.'}</p><dl><dt>Assessment coverage</dt><dd>{(healthAssessment?.coverage || ['No assessment data available']).join(' · ')}</dd></dl>{healthAssessment?.signals.length ? <div className="health-evidence-list"><h3>Signals driving this status</h3>{healthAssessment.signals.map(signal=><article key={signal.id}><strong>{signal.metric}</strong><span>{signal.actual}</span><small>{signal.rule} · {signal.source} · Owner: {signal.owner}</small><button type="button" className="text-button" onClick={()=>onReviewSignal(signal)}>Review source record</button></article>)}</div> : <p className="page-subtitle">No exception signals were found in the available records.</p>}</section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Project Manager</dt><dd>{projectManager}</dd><dt>Backup PM</dt><dd>{backupProjectManager}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
 }
 
 function App() {

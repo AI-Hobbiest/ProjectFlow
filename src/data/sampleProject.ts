@@ -17,7 +17,7 @@ export async function createSampleProject():Promise<Project>{
       objective:'A realistic sample initiative to explore ProjectFlow lifecycle, work planning, risks and governance.',
       sponsor:'Head of Retail Banking',deliveryOwner:'Jai (Sample Delivery Lead)',
       methodology:'Hybrid',startDate:'2026-12-01',targetDate:'2027-04-30',
-      priority:'High',status:'Active',health:'At Risk',
+      priority:'High',status:'Active',health:'Not Assessed',
     }
     project=await projectRepository.create(input)
   }else if(project.status==='Archived'){
