@@ -17,7 +17,7 @@ describe('loopback local API', () => {
     directory = await mkdtemp(join(tmpdir(), 'projectflow-api-'))
     dataStore = await SqliteProjectFlowStore.open({ databasePath: join(directory, 'business.sqlite') })
     credentialStore = await SqliteLocalCredentialStore.open({ databasePath: join(directory, 'security.sqlite') })
-    api = await startLocalApiServer({ dataStore, credentialStore })
+    api = await startLocalApiServer({ dataStore, credentialStore, lockPath: join(directory, 'runtime.lock') })
   })
 
   afterEach(async () => {

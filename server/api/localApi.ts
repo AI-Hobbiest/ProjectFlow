@@ -8,6 +8,7 @@ import type { SqliteLocalCredentialStore } from '../auth/sqliteLocalCredentialSt
 import { LocalSessionManager, hasValidCsrfToken, readSessionCookie } from '../security/localSessionManager'
 import { filterAuthorizedCollectionRows, RoleNotAssignedError, resolveServerAccessContext } from '../security/localAccessPolicy'
 import { validateLocalRequest, LOCAL_API_HOST } from '../security/requestGuards'
+import { acquireLocalRuntimeLock } from '../runtime/instanceLock'
 
 const MAX_BODY_BYTES = 16 * 1024
 
@@ -77,6 +78,7 @@ export interface StartLocalApiOptions {
   credentialStore: SqliteLocalCredentialStore
   port?: number
   onSetupToken?: (token: string) => void
+  lockPath: string
 }
 
 export interface RunningLocalApi {
@@ -93,8 +95,20 @@ export interface RunningLocalApi {
  * integration step; this API never binds to a LAN or wildcard interface.
  */
 export async function startLocalApiServer(options: StartLocalApiOptions): Promise<RunningLocalApi> {
-  const setupToken = await options.credentialStore.prepareBootstrapToken()
-  if (setupToken) options.onSetupToken?.(setupToken)
+  const runtimeLock = await acquireLocalRuntimeLock(options.lockPath)
+  let setupToken: string | undefined
+  try {
+    setupToken = await options.credentialStore.prepareBootstrapToken()
+  } catch (error) {
+    await runtimeLock.release()
+    throw error
+  }
+  try {
+    if (setupToken) options.onSetupToken?.(setupToken)
+  } catch (error) {
+    await runtimeLock.release()
+    throw error
+  }
 
   const sessions = new LocalSessionManager()
   const loginAttempts = new Map<string, { count: number; windowStartedAt: number }>()
@@ -145,6 +159,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new HttpError(400, 'A valid email address is required.')
           if ((await options.credentialStore.credentialCount()) !== 0) throw new HttpError(409, 'Initial administrator setup has already been completed.')
 
+          if (await options.dataStore.users.findOne({ email })) throw new HttpError(409, 'A user with this email address already exists.')
           const passwordDigest = await hashLocalPassword(password)
           const now = new Date().toISOString()
           const user: WorkspaceUser = {
@@ -229,14 +244,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           throw new HttpError(401, 'The account is inactive or no longer exists.')
         }
         sendJson(response, 200, {
-          account: {
-            userId: user.id,
-            displayName: user.displayName,
-            email: user.email,
-            workspaceRole: user.workspaceRole,
-            workspaceRoles: user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : []),
-            status: user.status,
-          },
+          account: publicAccount(user, (await options.credentialStore.getByUserId(user.id))?.username ?? ''),
           csrfToken: session.csrfToken,
         })
         return
@@ -303,17 +311,23 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
     }
   })
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(options.port ?? 0, LOCAL_API_HOST, () => {
-      server.removeListener('error', reject)
-      resolve()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(options.port ?? 0, LOCAL_API_HOST, () => {
+        server.removeListener('error', reject)
+        resolve()
+      })
     })
-  })
+  } catch (error) {
+    await runtimeLock.release()
+    throw error
+  }
 
   const address = server.address()
   if (!address || typeof address === 'string' || address.address !== LOCAL_API_HOST) {
     await new Promise<void>(resolve => server.close(() => resolve()))
+    await runtimeLock.release()
     throw new Error('ProjectFlow failed to bind exclusively to IPv4 loopback.')
   }
 
@@ -323,8 +337,14 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
     port: address.port,
     origin: 'http://' + LOCAL_API_HOST + ':' + address.port,
     setupToken,
-    close: () => new Promise<void>((resolve, reject) => {
-      server.close(error => error ? reject(error) : resolve())
-    }),
+    close: async () => {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.close(error => error ? reject(error) : resolve())
+        })
+      } finally {
+        await runtimeLock.release()
+      }
+    },
   }
 }

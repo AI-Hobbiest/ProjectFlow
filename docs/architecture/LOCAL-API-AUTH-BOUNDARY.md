@@ -2,7 +2,7 @@
 
 ## Current implementation boundary
 
-This design is implemented as a draft, stacked feature branch. It is not selected by the hosted GitHub Pages application and is not yet connected to the React login screen or local storage adapter.
+This implementation is on a draft feature branch stacked on the SQLite foundation PR. It is not selected by the hosted GitHub Pages application and is not connected to the React login screen or local data adapter.
 
 ### Network boundary
 
@@ -12,18 +12,24 @@ This design is implemented as a draft, stacked feature branch. It is not selecte
 - No wildcard CORS headers are emitted.
 - JSON request bodies are capped at 16 KiB.
 
+### Runtime instance protection
+
+- A lock file is created exclusively before starting the API. It prevents a second ProjectFlow process from opening the same runtime data.
+- The lock includes the process ID, start time and a random ownership nonce.
+- A stale lock is never deleted automatically. The operator must verify that the recorded process has stopped before removing it.
+
 ### First-run identity
 
-- A random, one-time bootstrap token is generated when no local credential exists. A new token is issued on each runtime launch until the initial Administrator is created.
-- The token is returned only to an explicit startup callback so the eventual launcher can write it to the local console. It must not be rendered into the browser page, URL, GitHub, logs uploaded to cloud storage, or diagnostic telemetry.
+- A random one-time bootstrap token is generated when there are no local credentials. A new token is issued on each runtime launch until the first Administrator is created.
+- The token is returned only through an explicit startup callback for the local runtime to show in its console. It must not be placed in the browser page, URL, GitHub, OneDrive, cloud logs or telemetry.
 - Initial setup validates username, email, display name and a password of at least 12 characters.
-- The first account receives the Administrator workspace role in the server-created user record; the client cannot select or elevate this role.
-- Local credentials are stored in a separate SQLite database, not in the ProjectFlow business-data backup/export.
+- The first account receives the Administrator workspace role from the server. The browser cannot select or elevate this role.
+- Local credentials and bootstrap metadata live in a separate SQLite file, not in the ProjectFlow business-data backup/export.
 
 ### Passwords and sessions
 
 - PBKDF2-SHA-256 uses 600,000 iterations, a random 16-byte salt and a 256-bit derived key.
-- Digest comparison is constant-time. Unknown usernames follow a dummy KDF path to reduce account-enumeration timing differences.
+- Digest comparison is constant-time. Unknown usernames follow a dummy KDF path to reduce username-enumeration timing differences.
 - Login attempts are limited to five per username per 60-second window.
 - Sessions are held in server memory, expire after eight hours and are invalidated when the runtime stops.
 - The session cookie is HttpOnly, SameSite=Strict and scoped to the local origin. A per-session CSRF token is required for authenticated state-changing requests.
@@ -32,9 +38,9 @@ This design is implemented as a draft, stacked feature branch. It is not selecte
 
 - The authenticated user and memberships are loaded from the server-side ProjectFlow store.
 - Any active role selected by a browser request must match a role actually assigned to that user.
-- Project scope is evaluated from server-side memberships. A client-side preview flag is never treated as authority.
-- Current collection GET routes filter projects, work items, risks, governance, lifecycle, milestones, users, employees, memberships, allocations and audit records by the relevant permission/scope.
-- The first increment exposes read-only collection routes. Mutation routes and mutation-specific permission checks are deliberately not enabled yet.
+- Project scope is evaluated from server-side memberships. A client preview flag is never treated as authority.
+- Current collection GET routes filter projects, work items, risks, governance, lifecycle, milestones, users, employees, memberships, resource allocations and audit records by the relevant read permission/scope.
+- Collection routes are read-only in this increment. Mutation routes and mutation-specific permission checks are deliberately not enabled yet.
 
 ## Required before local mode
 
@@ -43,7 +49,7 @@ This design is implemented as a draft, stacked feature branch. It is not selecte
 3. Add the browser HTTP adapter for the full `ProjectFlowDataStore` contract and a local auth adapter using the cookie/CSRF flow.
 4. Serve the built UI and API from the same local origin; ensure local-mode boot does not initialize Dexie as the primary store.
 5. Test every route for unauthenticated access, cross-origin access, forged role headers, project scope, inactive users, CSRF, input validation and failure/rollback.
-6. Preserve the separate credential DB and business DB through backup, migration, update and restore workflows. Do not upload either database to GitHub or OneDrive.
+6. Preserve the separate credential DB, business DB and runtime lock through backup, migration, update and restore workflows. Do not upload either database to GitHub or OneDrive.
 7. Complete Windows runtime compatibility checks under the organisation's endpoint controls. Do not bypass blocked execution paths.
 
 ## Non-goals in this increment

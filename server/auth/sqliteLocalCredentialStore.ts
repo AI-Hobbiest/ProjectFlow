@@ -181,6 +181,27 @@ export class SqliteLocalCredentialStore {
     })
   }
 
+  async getByUserId(userId: string): Promise<LocalCredential | undefined> {
+    return this.withLock(() => {
+      const rows = this.database.exec(
+        'SELECT user_id, username, username_normalized, salt_hex, password_hash_hex, iterations, created_at '
+        + 'FROM projectflow_local_credentials WHERE user_id = ?',
+        [userId],
+      )[0]?.values ?? []
+      const row = rows[0]
+      if (!row) return undefined
+      return {
+        userId: String(row[0]),
+        username: String(row[1]),
+        usernameNormalized: String(row[2]),
+        saltHex: String(row[3]),
+        passwordHashHex: String(row[4]),
+        iterations: Number(row[5]),
+        createdAt: String(row[6]),
+      }
+    })
+  }
+
   async createFirstCredential(input: {
     userId: string
     username: string
