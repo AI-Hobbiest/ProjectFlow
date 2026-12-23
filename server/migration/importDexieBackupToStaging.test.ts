@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createProjectFlowBackup, PROJECTFLOW_BACKUP_FORMAT, validateProjectFlowBackup, type ProjectFlowBackupData } from '../../src/data/projectFlowBackup'
-import { PROJECTFLOW_COLLECTIONS, type ProjectFlowDataStore } from '../../src/data/storageContracts'
+import { PROJECTFLOW_COLLECTIONS, type ProjectFlowCollectionName, type ProjectFlowDataStore } from '../../src/data/storageContracts'
 import { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
 import { importDexieBackupToStaging } from './importDexieBackupToStaging'
 
 let temp = ''
 function emptyData(): ProjectFlowBackupData {
-  return Object.fromEntries(PROJECTFLOW_COLLECTIONS.map(name => [name, []])) as ProjectFlowBackupData
+  return Object.fromEntries(PROJECTFLOW_COLLECTIONS.map(name => [name, []])) as unknown as ProjectFlowBackupData
 }
 function dataSet(): ProjectFlowBackupData {
   const data = emptyData()
@@ -49,7 +49,7 @@ function dataSet(): ProjectFlowBackupData {
 }
 function memoryStore(data: ProjectFlowBackupData): ProjectFlowDataStore {
   const stores = Object.fromEntries(PROJECTFLOW_COLLECTIONS.map(name => [name, { list: async () => data[name] }]))
-  return { ...stores, transaction: async (_names, operation) => operation() } as unknown as ProjectFlowDataStore
+  return { ...stores, transaction: async <T>(_names: readonly ProjectFlowCollectionName[], operation: () => Promise<T>): Promise<T> => operation() } as unknown as ProjectFlowDataStore
 }
 
 describe('ProjectFlow backup validation and staging import', () => {

@@ -65,7 +65,7 @@ export async function createProjectFlowBackup(
 ): Promise<ProjectFlowBackupEnvelope> {
   const entries = await Promise.all(PROJECTFLOW_COLLECTIONS.map(async name => [name, await store[name].list()] as const))
   const data = Object.fromEntries(entries) as ProjectFlowBackupData
-  const base = {
+  const base: Omit<ProjectFlowBackupEnvelope, 'payloadSha256'> = {
     format: PROJECTFLOW_BACKUP_FORMAT,
     formatVersion: PROJECTFLOW_BACKUP_FORMAT_VERSION,
     exportedAtUtc: options.exportedAtUtc ?? new Date().toISOString(),
@@ -135,7 +135,7 @@ function validateShape(collection: ProjectFlowCollectionName, row: Row, path: st
 function validateData(input: unknown, issues: string[]): ProjectFlowBackupData {
   if (!isRow(input)) {
     issues.push('data must be an object with every ProjectFlow collection.')
-    return Object.fromEntries(PROJECTFLOW_COLLECTIONS.map(name => [name, []])) as ProjectFlowBackupData
+    return Object.fromEntries(PROJECTFLOW_COLLECTIONS.map(name => [name, []])) as unknown as ProjectFlowBackupData
   }
 
   const unknown = Object.keys(input).filter(key => !PROJECTFLOW_COLLECTIONS.includes(key as ProjectFlowCollectionName))
