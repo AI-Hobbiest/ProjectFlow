@@ -247,7 +247,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
             <Dashboard projects={visibleProjects} healthAssessments={healthAssessments} loading={loading} onCreate={openCreate} canCreate={canCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
           ) : active === 'Project Health' ? (
-            <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','PMO','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }}/>
+            <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','PMO','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
             <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
           )}
