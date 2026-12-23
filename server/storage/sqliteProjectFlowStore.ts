@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { createRequire } from 'node:module'
 import { open, mkdir, readFile, rename, unlink } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js'
@@ -26,11 +25,8 @@ let sqlJsPromise: Promise<SqlJsStatic> | undefined
 
 async function loadSqlJs(): Promise<SqlJsStatic> {
   if (!sqlJsPromise) {
-    const require = createRequire(import.meta.url)
-    sqlJsPromise = initSqlJs({
-      useOldExtensionFunctions: false,
-      locateFile: filename => require.resolve('sql.js/dist/' + filename),
-    })
+    // SQL.js resolves its bundled WASM asset automatically in Node.
+    sqlJsPromise = initSqlJs()
   }
   return sqlJsPromise
 }
