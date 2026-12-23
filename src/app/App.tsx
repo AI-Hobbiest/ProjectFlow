@@ -13,6 +13,7 @@ import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
+import ProjectHealthManagement from './ProjectHealthManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
 import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
@@ -27,6 +28,7 @@ const navigation = [
   { label: 'Risk Management', icon: AlertTriangle, group: 'CONTROL', tone:'rose' },
   { label: 'Governance Centre', icon: ShieldCheck, group: 'CONTROL', tone:'amber' },
   { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL', tone:'purple' },
+  { label: 'Project Health', icon: Activity, group: 'CONTROL', tone:'rose' },
   { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS', tone:'green' },
   { label: 'Resource Management', icon: Users, group: 'DELIVERY', tone:'pink' },
   { label: 'Administration', icon: Settings2, group: 'SETUP', tone:'slate' },
@@ -34,9 +36,9 @@ const navigation = [
 
 const roleNavigation: Record<UserRole, string[]> = {
   Administrator: navigation.map(item => item.label),
-  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
+  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
   'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
-  PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Reports & Analytics'],
+  PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics'],
   'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
   'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Resource Management'],
   'Team Member': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
@@ -244,6 +246,8 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             </>
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
             <Dashboard projects={visibleProjects} healthAssessments={healthAssessments} loading={loading} onCreate={openCreate} canCreate={canCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
+          ) : active === 'Project Health' ? (
+            <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','PMO','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }}/>
           ) : (
             <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
           )}
