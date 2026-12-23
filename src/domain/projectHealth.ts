@@ -25,7 +25,6 @@ export type ProjectHealthAssessment = {
 const open = (record: FlowRecord) => record.status !== 'Done'
 const dateOf = (record: FlowRecord) => String(record.dueDate || record.plannedEndDate || '')
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
-const label = (record: FlowRecord) => record.title || record.id
 
 export function assessProjectHealth(
   project: Project,
@@ -36,8 +35,8 @@ export function assessProjectHealth(
 ): ProjectHealthAssessment {
   const signals: HealthSignal[] = []
   const commitments = [...workItems, ...milestones]
-  const datedCommitments = commitments.filter(record => open(record) && validDate(dateOf(record)))
-  const overdue = datedCommitments.filter(record => dateOf(record) < today)
+  const datedCommitments = commitments.filter(record => validDate(dateOf(record)))
+  const overdue = datedCommitments.filter(record => open(record) && dateOf(record) < today)
   const blocked = commitments.filter(record => open(record) && record.status === 'Blocked')
   const highResidualRisks = risks.filter(record => {
     if (!open(record)) return false
@@ -72,6 +71,7 @@ export function assessProjectHealth(
     hasExecutionEvidence ? `${workItems.length} work items and ${milestones.length} milestones reviewed` : 'No work items or milestones recorded',
     hasScheduleBaseline ? 'Project start/target dates and dated commitments available' : 'Schedule baseline incomplete (project dates and dated commitments required)',
     risks.length ? `${risks.length} risk records reviewed` : 'No risk records available',
+    'Budget variance and resource capacity are not included in this assessment yet',
   ]
   const assessed = hasExecutionEvidence && hasScheduleBaseline
   let health: ProjectHealth = 'Not Assessed'
