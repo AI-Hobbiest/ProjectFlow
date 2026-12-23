@@ -75,6 +75,7 @@ export function assessProjectHealth(
   const signals: HealthSignal[] = []
   const commitments = [...workItems, ...milestones]
   const datedCommitments = commitments.filter(record => validDate(dateOf(record)))
+  const datedOpenCommitments = datedCommitments.filter(open)
   const overdue = datedCommitments
     .filter(record => open(record) && dateOf(record) < today)
     .map(record => ({ record, daysLate: daysBetween(dateOf(record), today) }))
@@ -121,7 +122,7 @@ export function assessProjectHealth(
 
   const hasExecutionEvidence = commitments.length > 0
   const hasScheduleBaseline = Boolean(validDate(project.startDate) && validDate(project.targetDate)
-    && project.targetDate >= project.startDate && datedCommitments.length > 0)
+    && project.targetDate >= project.startDate && datedOpenCommitments.length > 0)
   const scheduleCritical = signals.some(signal => signal.category === 'Schedule' && signal.severity === 'critical')
   const executionCritical = signals.some(signal => signal.category === 'Execution' && signal.severity === 'critical')
   const hasWarning = signals.length > 0
