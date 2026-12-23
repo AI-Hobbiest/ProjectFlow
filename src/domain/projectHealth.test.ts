@@ -23,7 +23,7 @@ describe('evidence-based project health', () => {
   })
 
   it('keeps a confirmed overdue signal visible when the schedule baseline is incomplete', () => {
-    const overdue = row('late-task', 'Task', { dueDate: '2026-12-20' })
+    const overdue = row('late-task', 'Task', { dueDate: '2026-12-17' })
     const result = assessProjectHealth({ ...project, startDate: '', targetDate: '' }, [overdue], [], [], '2026-12-23')
     expect(result.health).toBe('Delayed')
     expect(result.signals[0]).toMatchObject({ recordId: 'late-task', severity: 'critical' })
