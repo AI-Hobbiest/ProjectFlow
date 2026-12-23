@@ -139,7 +139,7 @@ describe('loopback local API', () => {
       dataStore,
       credentialStore,
       lockPath: join(directory, 'forged-admin-runtime.lock'),
-    })).rejects.toThrow(/non-owner account contains Administrator/)
+    })).rejects.toThrow(/reserved Administrator role/)
     await dataStore.users.remove('not-the-owner')
   })
 

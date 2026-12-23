@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { mkdir, open as openFile, readFile, rename, unlink } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js'
@@ -215,15 +215,26 @@ export class SqliteLocalCredentialStore {
     userId: string
     username: string
     passwordDigest: PasswordDigest
-    publicKeySha256: string
+    ownerPublicKeyPem: string
+    challengeBase64Url: string
+    signatureBase64Url: string
     createdAt: string
   }): Promise<void> {
     await this.withLock(async () => {
       if (this.countSync() !== 0 || this.metadataValueSync('owner_user_id')) {
         throw new Error('The ProjectFlow Owner has already been provisioned. Administrator transfer is not supported.')
       }
-      if (!/^[a-f0-9]{64}$/i.test(input.publicKeySha256)) {
-        throw new Error('A valid owner public-key fingerprint is required.')
+      let publicKeySha256: string
+      try {
+        const publicKey = createPublicKey(input.ownerPublicKeyPem)
+        const challenge = Buffer.from(input.challengeBase64Url, 'base64url')
+        const signature = Buffer.from(input.signatureBase64Url, 'base64url')
+        if (challenge.length < 32 || !verify(null, challenge, publicKey, signature)) {
+          throw new Error('Owner key proof is invalid.')
+        }
+        publicKeySha256 = createHash('sha256').update(input.ownerPublicKeyPem).digest('hex')
+      } catch {
+        throw new Error('A valid Owner keypair proof is required. No credential was written.')
       }
 
       this.database.run('BEGIN IMMEDIATE')
@@ -249,7 +260,7 @@ export class SqliteLocalCredentialStore {
         )
         this.database.run(
           'INSERT INTO projectflow_local_security_metadata (metadata_key, metadata_value) VALUES (?, ?)',
-          ['owner_public_key_sha256', input.publicKeySha256.toLowerCase()],
+          ['owner_public_key_sha256', publicKeySha256],
         )
         this.database.run('COMMIT')
         committed = true
