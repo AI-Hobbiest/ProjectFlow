@@ -40,11 +40,10 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
       && canAccessProject(accessContext, project.id)
       && canPerform(accessContext, project.id, 'resource.read')))
     const projectIds = new Set(scopedProjects.map(project => project.id))
-    const scopedAllocations = allocationRows.filter(item => projectIds.has(item.projectId))
-    const employeeIds = new Set(scopedAllocations.map(item => item.employeeId))
-    const visibleEmployees = poolAccess ? employeeRows : employeeRows.filter(item => employeeIds.has(item.id))
-    setEmployees(visibleEmployees)
-    setAllocations(scopedAllocations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+    setEmployees(employeeRows)
+    // Keep the full allocation set for cross-project capacity validation. Every rendered
+    // list and metric below is still filtered to the active user's visible project scope.
+    setAllocations(allocationRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
     setProjects(scopedProjects)
     setAllowedProjectIds(scopedProjects.map(item => item.id))
     setCanManagePool(poolAccess)
@@ -53,9 +52,12 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
   const visibleProjects = useMemo(() => projects.filter(item => allowedProjectIds.includes(item.id)), [projects, allowedProjectIds])
   const activeEmployees = employees.filter(item => item.status === 'Active')
   const canAssign = Boolean(accessContext && visibleProjects.some(project => canPerform(accessContext, project.id, 'resource.assign')))
+  const scopedAllocationRows = allocations.filter(item => visibleProjects.some(project => project.id === item.projectId))
+  const scopedEmployeeIds = new Set(scopedAllocationRows.map(item => item.employeeId))
+  const visibleActiveEmployees = canManagePool ? activeEmployees : activeEmployees.filter(item => scopedEmployeeIds.has(item.id))
   const today = new Date().toISOString().slice(0, 10)
-  const activeAllocations = allocations.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && activeEmployees.some(employee => employee.id === item.employeeId) && visibleProjects.some(project => project.id === item.projectId))
-  const totalCapacity = activeEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
+  const activeAllocations = scopedAllocationRows.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && visibleActiveEmployees.some(employee => employee.id === item.employeeId))
+  const totalCapacity = visibleActiveEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const allocatedCapacity = activeAllocations.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const utilization = totalCapacity ? Math.round(allocatedCapacity / totalCapacity * 100) : 0
 
@@ -189,7 +191,7 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
   return <div className="employee-resource-management">
     <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} disabled={!canManagePool && !canAssign} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
     <div className="metric-grid">
-      <section className="metric-card"><div className="metric-top">Employees in pool</div><div className="metric-value">{employees.length}</div><div className="metric-change">{activeEmployees.length} active</div></section>
+      <section className="metric-card"><div className="metric-top">Employees in pool</div><div className="metric-value">{visibleActiveEmployees.length}</div><div className="metric-change">{visibleActiveEmployees.length} active in scope</div></section>
       <section className="metric-card"><div className="metric-top">Active allocations</div><div className="metric-value">{activeAllocations.length}</div><div className="metric-change">Effective today</div></section>
       <section className="metric-card"><div className="metric-top">Available capacity</div><div className="metric-value">{Math.max(0, 100 - utilization)}%</div><div className="metric-change">Based on recorded weekly capacity</div></section>
       <section className="metric-card"><div className="metric-top">Allocated capacity</div><div className="metric-value">{utilization}%</div><div className="metric-change">{allocatedCapacity} of {totalCapacity} hours / week</div></section>
@@ -235,7 +237,7 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
       </form>}
       <div className="table-wrap" style={{marginTop:16}}><table><thead><tr><th>EMPLOYEE</th><th>PROJECT</th><th>PROJECT ROLE</th><th>ALLOCATION</th><th>CAPACITY</th><th>PERIOD</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{allocations.filter(item=>visibleProjects.some(project=>project.id===item.projectId)).map(item=><tr key={item.id} id={allocations.findIndex(row=>row.employeeId===item.employeeId)===allocations.indexOf(item)?'pf-record-'+item.employeeId:undefined}><td><strong>{employeeName(item.employeeId)}</strong></td><td>{projectName(item.projectId)}</td><td>{item.role||'—'}</td><td>{item.allocationPercent}%</td><td>{item.weeklyCapacityHours} hrs/wk</td><td>{item.startDate} – {item.endDate}</td><td><span className={`status-chip ${item.status==='Completed'?'approved':item.status==='Active'?'in-progress':'pending'}`}>{item.status}</span></td><td>{updateMode&&<button className="text-button" type="button" onClick={()=>editAllocation(item)}>Edit</button>}</td></tr>)}</tbody></table>{allocations.filter(item=>visibleProjects.some(project=>project.id===item.projectId)).length===0&&<div className="panel-empty">No project allocations have been recorded.</div>}</div>
     </section>}
-    {section === 'Capacity Planning' && <section className="studio-panel"><span className="panel-kicker">CAPACITY PLANNING</span><h2>Current capacity by employee</h2><p>Active, date-effective allocations are compared with each employee's weekly capacity.</p><div className="capacity-plan-list">{activeEmployees.map(employee=>{const allocated=activeAllocations.filter(item=>item.employeeId===employee.id).reduce((sum,item)=>sum+item.allocationPercent,0);return <div className="capacity-plan-row" key={employee.id}><div><strong>{employee.fullName}</strong><small>{employee.employeeCode} · {employee.weeklyCapacityHours} hrs/week</small></div><div className="capacity-plan-meter"><i style={{width:Math.min(100,allocated)+'%'}}/></div><b>{allocated}%</b><span>{Math.max(0,100-allocated)}% available</span></div>})}</div>{!activeEmployees.length&&<div className="panel-empty">No active employees in the current scope.</div>}</section>}
+    {section === 'Capacity Planning' && <section className="studio-panel"><span className="panel-kicker">CAPACITY PLANNING</span><h2>Current capacity by employee</h2><p>Active, date-effective allocations in the visible project scope are compared with each employee's weekly capacity. Capacity validation checks all overlapping project allocations without exposing out-of-scope assignment details.</p><div className="capacity-plan-list">{visibleActiveEmployees.map(employee=>{const allocated=activeAllocations.filter(item=>item.employeeId===employee.id).reduce((sum,item)=>sum+item.allocationPercent,0);return <div className="capacity-plan-row" key={employee.id}><div><strong>{employee.fullName}</strong><small>{employee.employeeCode} · {employee.weeklyCapacityHours} hrs/week</small></div><div className="capacity-plan-meter"><i style={{width:Math.min(100,allocated)+'%'}}/></div><b>{allocated}%</b><span>{Math.max(0,100-allocated)}% remaining in scope</span></div>})}</div>{!activeEmployees.length&&<div className="panel-empty">No active employees in the current scope.</div>}</section>}
     {(error||message)&&<p className={error?'inline-error':'page-subtitle'} role="status">{error||message}</p>}
     {!updateMode&&<p className="page-subtitle" style={{marginTop:12}}>Read-only view. Select UPDATE to make changes. Employee and allocation data is stored locally in this browser.</p>}
     <section className="studio-panel role-security-note" style={{marginTop:16}}><span className="panel-kicker">DATA & ACCESS BOUNDARY</span><h2>Local resource register</h2><p>Employee profiles and allocations are stored in this browser's IndexedDB. This is a workflow foundation, not a connected HR system or trusted multi-user resource platform. Authentication, central data storage and server-side authorization are still required for organisation-wide deployment.</p></section>
