@@ -39,7 +39,6 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
     const scopedProjects = projectRows.filter(project => Boolean(accessContext
       && canAccessProject(accessContext, project.id)
       && canPerform(accessContext, project.id, 'resource.read')))
-    const projectIds = new Set(scopedProjects.map(project => project.id))
     setEmployees(employeeRows)
     // Keep the full allocation set for cross-project capacity validation. Every rendered
     // list and metric below is still filtered to the active user's visible project scope.
@@ -191,9 +190,9 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
   return <div className="employee-resource-management">
     <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} disabled={!canManagePool && !canAssign} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
     <div className="metric-grid">
-      <section className="metric-card"><div className="metric-top">Employees in pool</div><div className="metric-value">{visibleActiveEmployees.length}</div><div className="metric-change">{visibleActiveEmployees.length} active in scope</div></section>
+      <section className="metric-card"><div className="metric-top">{canManagePool ? 'Employees in pool' : 'Employees allocated in scope'}</div><div className="metric-value">{visibleActiveEmployees.length}</div><div className="metric-change">{visibleActiveEmployees.length} active in scope</div></section>
       <section className="metric-card"><div className="metric-top">Active allocations</div><div className="metric-value">{activeAllocations.length}</div><div className="metric-change">Effective today</div></section>
-      <section className="metric-card"><div className="metric-top">Available capacity</div><div className="metric-value">{Math.max(0, 100 - utilization)}%</div><div className="metric-change">Based on recorded weekly capacity</div></section>
+      <section className="metric-card"><div className="metric-top">Available within scope</div><div className="metric-value">{Math.max(0, 100 - utilization)}%</div><div className="metric-change">Visible project allocations only</div></section>
       <section className="metric-card"><div className="metric-top">Allocated capacity</div><div className="metric-value">{utilization}%</div><div className="metric-change">{allocatedCapacity} of {totalCapacity} hours / week</div></section>
     </div>
     {!canManagePool && selectedUserId && <div className="notice"><div><strong>Project-scoped resource access</strong><span>You can view and manage allocations only for projects permitted by your active role and assignments. Employee master data remains restricted to workspace resource administrators.</span></div></div>}
