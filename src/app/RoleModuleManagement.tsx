@@ -99,7 +99,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
       <div className="form-grid" style={{alignItems:'end'}}>
         <label className="field"><span>Choose a role</span><select value={selectedRole} onChange={event=>setSelectedRole(event.target.value as UserRole)}>{roles.map(role=><option key={role} value={role}>{role}</option>)}</select></label>
         <div className="field"><span>Module access</span><strong>{isProtected ? 'Protected role · full access' : `${enabledCount} of ${modules.length} modules enabled`}</strong></div>
-        <div className="field"><span>Project visibility</span><strong>{['Administrator','Client Partner','Delivery Partner'].includes(selectedRole) ? 'All projects' : 'Mapped projects only'}</strong></div>
+        <div className="field"><span>Project visibility</span><strong>{['Administrator','Client Partner','Delivery Partner','PMO'].includes(selectedRole) ? 'All projects' : 'Mapped projects only'}</strong></div>
       </div>
       {selectedRole === 'PMO' && <div className="module-access-note"><strong>PMO operating model</strong><p>PMO has portfolio-wide read visibility in enabled delivery modules. Finance and Resource Management retain their existing PMO permissions. Delivery-module visibility does not grant create, edit, delete or approval rights.</p></div>}
       <div className="module-access-grid">
