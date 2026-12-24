@@ -3,6 +3,7 @@ import {
   canAccessProject,
   canCreateProjects,
   canPerform,
+  roleCanReadModule,
   getProjectPermissions,
   validateProjectRoleAssignment,
   type AccessContext,
