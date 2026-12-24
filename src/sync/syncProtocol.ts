@@ -109,7 +109,7 @@ function requireString(value: unknown, path: string): asserts value is string {
 
 function requireUtcDate(value: unknown, path: string): asserts value is string {
   requireString(value, path)
-  if (!Number.isFinite(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+  if (!Number.isFinite(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T/.test(value) || !value.endsWith('Z')) {
     throw new Error(path + ' must be an ISO-8601 UTC date-time.')
   }
 }
