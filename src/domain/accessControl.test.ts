@@ -125,16 +125,18 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(context, 'project-b', 'project.edit')).toBe(false)
   })
 
-  it('lets Administrator preview a project role without inheriting Administrator permissions', () => {
+  it('keeps project-role scope mapped even during Administrator role preview', () => {
     const context: AccessContext = {
       userId: 'admin',
       activeProjectRole: 'Project Manager',
       previewAllProjects: true,
-      projectMemberships: [],
+      projectMemberships: [{ userId: 'admin', projectId: 'assigned-project', role: 'Project Manager' }],
     }
-    expect(canAccessProject(context, 'any-project')).toBe(true)
-    expect(canPerform(context, 'any-project', 'project.edit')).toBe(true)
-    expect(canPerform(context, 'any-project', 'workspace.admin')).toBe(false)
+    expect(canAccessProject(context, 'assigned-project')).toBe(true)
+    expect(canAccessProject(context, 'unassigned-project')).toBe(false)
+    expect(canPerform(context, 'assigned-project', 'project.edit')).toBe(true)
+    expect(canPerform(context, 'unassigned-project', 'project.edit')).toBe(false)
+    expect(canPerform(context, 'assigned-project', 'workspace.admin')).toBe(false)
   })
 
   it('keeps PMO workspace access limited to mapped projects', () => {
