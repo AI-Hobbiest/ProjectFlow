@@ -4,6 +4,7 @@ import {
   getAvailableRoles,
   canCreateProjects,
   canPerform,
+  canSearchProjectRecord,
   roleCanReadModule,
   getProjectPermissions,
   validateProjectRoleAssignment,
@@ -102,6 +103,20 @@ describe('ProjectFlow access policy', () => {
       projectMemberships: [{ userId: 'user-1', projectId: 'project-a', role: 'Backup PM', active: false }],
     }
     expect(canAccessProject(context, 'project-a')).toBe(false)
+  })
+
+  it('filters search to visible modules and the exact active project-role assignments', () => {
+    const context: AccessContext = {
+      userId: 'dp-pm-search',
+      workspaceRole: 'Delivery Partner',
+      activeProjectRole: 'Project Manager',
+      projectMemberships: [{ userId: 'dp-pm-search', projectId: 'project-a', role: 'Project Manager' }],
+    }
+    expect(canSearchProjectRecord(context, 'project-a', 'workItem.read', true)).toBe(true)
+    expect(canSearchProjectRecord(context, 'project-a', 'workItem.read', false)).toBe(false)
+    expect(canSearchProjectRecord(context, 'project-b', 'workItem.read', true)).toBe(false)
+    expect(canSearchProjectRecord(context, 'project-a', 'workItem.delete', true)).toBe(true)
+    expect(canSearchProjectRecord(context, 'project-b', 'workItem.delete', true)).toBe(false)
   })
 
   it('does not inherit Administrator or portfolio workspace permissions while acting as a mapped project role', () => {
