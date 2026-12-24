@@ -319,7 +319,65 @@ function Dashboard({ projects, healthAssessments, loading, onCreate, canCreate, 
   </div>
 }
 function ProjectProfile({ project, healthAssessment, projectManager, backupProjectManager, onBack, onEdit, onArchive, onReviewSignal, methodClass, healthClass, statusClass }: { project: Project; healthAssessment?: ProjectHealthAssessment; projectManager: string; backupProjectManager: string; onBack: () => void; onEdit?: () => void; onArchive?: () => void; onReviewSignal: (signal: import('../domain/projectHealth').HealthSignal) => void; methodClass: (m: Methodology) => string; healthClass: (h: ProjectHealth) => string; statusClass: (s: ProjectStatus) => string }) {
-  return <><button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button><div className="welcome-row profile-welcome"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div>{(onArchive||onEdit)&&<div className="profile-actions">{onArchive&&<button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button>}{onEdit&&<button className="primary-button" onClick={onEdit}>Edit project</button>}</div>}</div><section className="profile-summary"><div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div><div><span>STATUS</span><strong><i className={`status-pill ${statusClass(project.status)}`}>{project.status}</i></strong></div><div><span>PRIORITY</span><strong>{project.priority}</strong></div><div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(healthAssessment?.health ?? 'Not Assessed')}`}>{healthAssessment?.health ?? 'Not Assessed'}</i></strong></div></section><section className="profile-card health-evidence-card"><h2>Delivery health evidence</h2><p>{healthAssessment?.explanation || 'Health has not been assessed.'}</p><dl><dt>Assessment coverage</dt><dd>{(healthAssessment?.coverage || ['No assessment data available']).join(' · ')}</dd></dl>{healthAssessment?.signals.length ? <div className="health-evidence-list"><h3>Signals driving this status</h3>{healthAssessment.signals.map(signal=><article key={signal.id}><strong>{signal.metric}</strong><span>{signal.actual}</span><small>{signal.rule} · {signal.source} · Owner: {signal.owner}</small><button type="button" className="text-button" onClick={()=>onReviewSignal(signal)}>Review source record</button></article>)}</div> : <p className="page-subtitle">No exception signals were found in the available records.</p>}</section><div className="profile-grid"><section className="profile-card"><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p><dl><dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd><dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd><dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd><dt>Project Manager</dt><dd>{projectManager}</dd><dt>Backup PM</dt><dd>{backupProjectManager}</dd><dt>Methodology</dt><dd>{project.methodology}</dd></dl></section><section className="profile-card"><h2>Delivery timeline</h2><p>Baseline dates for the project lifecycle.</p><dl><dt>Planned start</dt><dd>{project.startDate || 'Not set'}</dd><dt>Target completion</dt><dd>{project.targetDate || 'Not set'}</dd><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl></section></div><section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section></>
+  const coverage = healthAssessment?.coverage || ['No assessment data available']
+  const assessedAt = healthAssessment?.assessedAt ? new Date(healthAssessment.assessedAt).toLocaleString() : 'Not assessed'
+  const signals = healthAssessment?.signals || []
+  return <>
+    <button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to projects</button>
+    <div className="welcome-row profile-welcome">
+      <div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT PROFILE · {project.code}</div><h1>{project.name}</h1><p className="page-subtitle">{project.objective || 'No business objective has been added yet.'}</p></div>
+      {(onArchive || onEdit) && <div className="profile-actions">{onArchive && <button className="secondary-button" onClick={onArchive}><Archive size={15}/> Retire project</button>}{onEdit && <button className="primary-button" onClick={onEdit}>Edit project</button>}</div>}
+    </div>
+    <section className="profile-summary">
+      <div><span>METHODOLOGY</span><strong><i className={`method-pill ${methodClass(project.methodology)}`}>{project.methodology}</i></strong></div>
+      <div><span>STATUS</span><strong><i className={`status-pill ${statusClass(project.status)}`}>{project.status}</i></strong></div>
+      <div><span>PRIORITY</span><strong>{project.priority}</strong></div>
+      <div><span>DELIVERY HEALTH</span><strong><i className={`health-pill ${healthClass(healthAssessment?.health ?? 'Not Assessed')}`}>{healthAssessment?.health ?? 'Not Assessed'}</i></strong></div>
+    </section>
+
+    <section className="profile-card profile-health-overview">
+      <div className="profile-section-heading">
+        <div><div className="eyebrow">DELIVERY ASSURANCE</div><h2>Delivery health evidence</h2><p>Evidence behind the current project health assessment.</p></div>
+        <div className="profile-assessed-at"><span>LAST ASSESSED</span><strong>{assessedAt}</strong></div>
+      </div>
+      <div className="profile-health-explanation">{healthAssessment?.explanation || 'Health has not been assessed.'}</div>
+      <div className="profile-health-coverage">
+        <div className="profile-subheading"><h3>Assessment coverage</h3><span>{coverage.length} evidence checks</span></div>
+        <ul>{coverage.map((item, index) => <li key={index}><span className="coverage-marker"/><span>{item}</span></li>)}</ul>
+      </div>
+      <div className="profile-health-signals">
+        <div className="profile-subheading"><h3>Signals driving this status</h3><span>{signals.length} {signals.length === 1 ? 'signal' : 'signals'}</span></div>
+        {signals.length ? <div className="profile-health-signal-list">{signals.map(signal => <article key={signal.id} className={signal.severity === 'critical' ? 'critical' : 'warning'}>
+          <div className="profile-signal-topline"><strong>{signal.metric}</strong><span className={`profile-signal-severity ${signal.severity}`}>{signal.severity === 'critical' ? 'Critical' : 'Warning'}</span></div>
+          <p>{signal.actual}</p><small>{signal.rule}</small>
+          <div className="profile-signal-footer"><span>{signal.source} · Owner: {signal.owner}</span><button type="button" className="text-button" onClick={() => onReviewSignal(signal)}>Review source record <ArrowRight size={13}/></button></div>
+        </article>)}</div> : <div className="profile-no-signals"><Check size={16}/><span>No exception signals were found in the available records.</span></div>}
+      </div>
+    </section>
+
+    <div className="profile-grid profile-context-grid">
+      <section className="profile-card profile-context-card">
+        <div className="profile-section-heading"><div><div className="eyebrow">PROJECT CONTEXT</div><h2>Project definition</h2><p>Purpose, accountability and delivery approach.</p></div><BriefcaseBusiness size={19}/></div>
+        <dl>
+          <dt>Business objective</dt><dd>{project.objective || 'Not provided'}</dd>
+          <dt>Executive sponsor</dt><dd>{project.sponsor || 'Not assigned'}</dd>
+          <dt>Delivery owner</dt><dd>{project.deliveryOwner || 'Not assigned'}</dd>
+          <dt>Project Manager</dt><dd>{projectManager}</dd>
+          <dt>Backup PM</dt><dd>{backupProjectManager}</dd>
+          <dt>Methodology</dt><dd>{project.methodology}</dd>
+        </dl>
+      </section>
+      <section className="profile-card profile-context-card">
+        <div className="profile-section-heading"><div><div className="eyebrow">DELIVERY BASELINE</div><h2>Delivery timeline</h2><p>Baseline dates and project record history.</p></div><CalendarDays size={19}/></div>
+        <div className="profile-timeline-dates">
+          <div><span>PLANNED START</span><strong>{project.startDate || 'Not set'}</strong></div>
+          <div><span>TARGET COMPLETION</span><strong>{project.targetDate || 'Not set'}</strong></div>
+        </div>
+        <dl className="profile-timeline-meta"><dt>Created</dt><dd>{new Date(project.createdAt).toLocaleDateString()}</dd><dt>Last updated</dt><dd>{new Date(project.updatedAt).toLocaleDateString()}</dd></dl>
+      </section>
+    </div>
+    <section className="connected-workflows"><div><div className="eyebrow">CONNECTED WORKSPACE</div><h2>One project. Every delivery workflow.</h2><p>Lifecycle stages, work items, milestones, risks, decisions and reports will all reference this project identity—no disconnected duplicate records.</p></div><div className="workflow-chips"><span><Workflow size={14}/> Lifecycle</span><span><ListTodo size={14}/> Work items</span><span><CalendarDays size={14}/> Plan</span><span><AlertTriangle size={14}/> RAID</span><span><ShieldCheck size={14}/> Governance</span></div></section>
+  </>
 }
 
 function App() {
