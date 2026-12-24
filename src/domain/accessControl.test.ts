@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canAccessProject,
+  getAvailableRoles,
   canCreateProjects,
   canPerform,
   roleCanReadModule,
@@ -63,20 +64,30 @@ describe('ProjectFlow access policy', () => {
     expect([...backup].sort()).toEqual([...primary].sort())
   })
 
-  it('uses the selected project role only on the project where a PMO user is assigned as PM', () => {
-    const context: AccessContext = {
-      userId: 'pmo-pm-user',
-      activeProjectRole: 'Project Manager',
-      projectMemberships: [
-        { userId: 'pmo-pm-user', projectId: 'project-a', role: 'Project Manager' },
-      ],
+  it('supports dual roles for any workspace role without broadening PM project scope', () => {
+    for (const workspaceRole of ['Delivery Partner', 'Client Partner', 'PMO', 'Administrator'] as const) {
+      const userId = `dual-${workspaceRole}`
+      const assignments = [
+        { userId, projectId: 'project-a', role: 'Project Manager' as const, active: true },
+        { userId, projectId: 'project-b', role: 'Backup PM' as const, active: true },
+        { userId, projectId: 'project-c', role: 'Project Manager' as const, active: false },
+      ]
+      const available = getAvailableRoles([workspaceRole], assignments, userId)
+      expect(available).toContain(workspaceRole)
+      expect(available).toContain('Project Manager')
+      expect(available).toContain('Backup PM')
+      expect(getAvailableRoles([workspaceRole], assignments, userId, 'project-a')).toEqual([workspaceRole, 'Project Manager'])
+
+      const asPm: AccessContext = { userId, activeProjectRole: 'Project Manager', projectMemberships: assignments }
+      expect(canAccessProject(asPm, 'project-a')).toBe(true)
+      expect(canAccessProject(asPm, 'project-b')).toBe(false)
+      expect(canAccessProject(asPm, 'project-c')).toBe(false)
+      expect(canPerform(asPm, 'project-a', 'project.edit')).toBe(true)
+      expect(canPerform(asPm, 'project-b', 'project.edit')).toBe(false)
+      expect(canPerform(asPm, 'project-a', 'workspace.admin')).toBe(false)
     }
-    expect(canAccessProject(context, 'project-a')).toBe(true)
-    expect(canAccessProject(context, 'project-b')).toBe(false)
-    expect(canPerform(context, 'project-a', 'project.edit')).toBe(true)
-    expect(canPerform(context, 'project-b', 'project.edit')).toBe(false)
-    expect(canPerform(context, 'project-a', 'workspace.admin')).toBe(false)
   })
+
 
   it('limits Backup PM access to projects where the user is assigned', () => {
     const context = member('Backup PM')
