@@ -46,7 +46,7 @@ export default function RoleModuleManagement({ activeRole, onChanged }: { active
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [history, setHistory] = useState<{id:string;title:string;owner:string;updatedAt:string}[]>([])
-  const isProtected = protectedRoles.has(selectedRole)
+  const isProtected = selectedRole === 'Administrator' || (activeRole !== 'Administrator' && protectedRoles.has(selectedRole))
   const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig)
 
   const refresh = async () => {
@@ -116,7 +116,7 @@ export default function RoleModuleManagement({ activeRole, onChanged }: { active
     <section className="studio-panel">
       <span className="panel-kicker">CHANGE HISTORY</span><h2>Recent access changes</h2>
       {history.length ? <div className="table-wrap"><table><thead><tr><th>CHANGE</th><th>UPDATED BY</th><th>DATE</th></tr></thead><tbody>{history.map(item=><tr key={item.id}><td>{item.title}</td><td>{item.owner}</td><td>{new Date(item.updatedAt).toLocaleString()}</td></tr>)}</tbody></table></div> : <p className="page-subtitle">No role access changes recorded yet. Default role settings are currently in effect.</p>}
-      <p className="page-subtitle">Administrator access is immutable. Client Partner and Delivery Partner can configure PMO and project-level roles, but cannot modify Administrator, Client Partner or Delivery Partner access.</p>
+      <p className="page-subtitle">Administrator has full configuration authority. Client Partner and Delivery Partner can configure PMO and project-level roles, but cannot modify Administrator, Client Partner or Delivery Partner access.</p>
     </section>
   </div>
 }
