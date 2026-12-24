@@ -995,7 +995,10 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
         return 'conflict'
       }
 
-      if (event.operation === 'upsert' && incomingPayload) {
+      if (event.operation === 'upsert') {
+        if (!incomingPayload || incomingPayloadJson === undefined) {
+          throw new Error('Incoming upsert event must contain a serializable record.')
+        }
         this.database.run(
           'INSERT INTO projectflow_entities (collection, id, payload_json) VALUES (?, ?, ?) '
           + 'ON CONFLICT(collection, id) DO UPDATE SET payload_json = excluded.payload_json',
