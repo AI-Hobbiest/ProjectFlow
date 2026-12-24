@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import type { FlowRecord } from '../domain/flowRecord'
 import type { Project } from '../domain/project'
-import { canAccessProject, canPerform, roleCanReadModule, type AccessContext, type Permission, type UserRole } from '../domain/accessControl'
+import { canAccessProject, canPerform, canSearchProjectRecord, roleCanReadModule, type AccessContext, type Permission, type UserRole } from '../domain/accessControl'
 import type { WorkspaceUser } from '../domain/workspaceUser'
 import type { Employee, ResourceAllocation } from '../domain/resource'
 
@@ -66,15 +66,14 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
           dexieProjectFlowStore.memberships.list(),
         ])
         const found: SearchResult[] = []
-        const inScope = (projectId: string, permission: Permission) =>
+        const inScope = (projectId: string, permission: Permission, module: string) =>
           projectById.has(projectId)
-          && canAccessProject(accessContext, projectId)
-          && canPerform(accessContext, projectId, permission)
+          && canSearchProjectRecord(accessContext, projectId, permission, canOpenModule(activeRole, moduleAccessConfig, module))
         const addRecords = (rows: FlowRecord[], kind: Exclude<GlobalSearchTarget['kind'], 'project' | 'employee' | 'user'>) => {
           const config = moduleForKind[kind]
           if (!canOpenModule(activeRole, moduleAccessConfig, config.module)) return
           for (const row of rows) {
-            if (!inScope(row.projectId, config.permission)) continue
+            if (!inScope(row.projectId, config.permission, config.module)) continue
             if (!matches(needle, [row.title, row.type, row.status, row.owner, row.description, row.priority])) continue
             const project = projectById.get(row.projectId)
             found.push({
