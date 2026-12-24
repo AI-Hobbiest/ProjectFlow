@@ -104,6 +104,22 @@ describe('ProjectFlow access policy', () => {
     expect(canAccessProject(context, 'project-a')).toBe(false)
   })
 
+  it('does not inherit Administrator or portfolio workspace permissions while acting as a mapped project role', () => {
+    for (const workspaceRole of ['Administrator', 'Delivery Partner', 'Client Partner', 'PMO'] as const) {
+      const context: AccessContext = {
+        userId: 'dual-context-user',
+        workspaceRole,
+        activeProjectRole: 'Project Manager',
+        projectMemberships: [{ userId: 'dual-context-user', projectId: 'project-a', role: 'Project Manager' }],
+      }
+      expect(canAccessProject(context, 'project-a')).toBe(true)
+      expect(canAccessProject(context, 'project-b')).toBe(false)
+      expect(canPerform(context, 'project-a', 'project.edit')).toBe(true)
+      expect(canPerform(context, 'project-a', 'workspace.admin')).toBe(false)
+      expect(canPerform(context, 'project-b', 'project.read')).toBe(false)
+    }
+  })
+
   it('keeps Team Member and Viewer permissions narrower than PM permissions', () => {
     expect(canPerform(member('Team Member'), 'project-a', 'workItem.editAssigned')).toBe(true)
     expect(canPerform(member('Team Member'), 'project-a', 'workItem.delete')).toBe(false)
