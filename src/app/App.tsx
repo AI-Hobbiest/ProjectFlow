@@ -13,6 +13,7 @@ import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
+import { defaultRoleModuleConfig } from './RoleModuleManagement'
 import ProjectHealthManagement from './ProjectHealthManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
@@ -30,15 +31,16 @@ const navigation = [
   { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL', tone:'purple' },
   { label: 'Project Health', icon: Activity, group: 'CONTROL', tone:'rose' },
   { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS', tone:'green' },
+  { label: 'Finance Management', icon: FileBarChart, group: 'INSIGHTS', tone:'emerald' },
   { label: 'Resource Management', icon: Users, group: 'DELIVERY', tone:'pink' },
   { label: 'Administration', icon: Settings2, group: 'SETUP', tone:'slate' },
 ]
 
 const roleNavigation: Record<UserRole, string[]> = {
   Administrator: navigation.map(item => item.label),
-  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics'],
+  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management','Administration'],
+  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management','Administration'],
+  PMO: ['Finance Management','Resource Management'],
   'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
   'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
   'Team Member': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
@@ -68,6 +70,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const [healthAssessments, setHealthAssessments] = useState<Record<string, ProjectHealthAssessment>>({})
   const [directoryUsers, setDirectoryUsers] = useState<WorkspaceUser[]>([])
   const [memberships, setMemberships] = useState<ProjectAssignment[]>([])
+  const [moduleAccessConfig, setModuleAccessConfig] = useState(defaultRoleModuleConfig)
   const [selectedUserId] = useState(account.userId)
   const [activeRole, setActiveRole] = useState<UserRole>(account.workspaceRole ?? account.workspaceRoles?.[0] ?? 'Viewer')
   const [loading, setLoading] = useState(true)
@@ -98,7 +101,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           risks.filter(row => row.projectId === project.id) as FlowRecord[],
         ),
       ]))
-      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
+      const savedAccess = accessRows[0]?.description\n      if (savedAccess) { try { setModuleAccessConfig({ ...defaultRoleModuleConfig, ...JSON.parse(savedAccess) }) } catch { setModuleAccessConfig(defaultRoleModuleConfig) } }\n      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
     }
     catch { setError('Could not read the local project store. Please refresh the page.') }
     finally { setLoading(false) }
@@ -122,7 +125,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const canCreate = Boolean(selectedUser && canCreateProjects(activeWorkspaceRole))
   const canAdminister = Boolean(adminAccount && activeRole === 'Administrator')
   const canLoadSample = canAdminister
-  const visibleNavigation = useMemo(() => navigation.filter(item => roleNavigation[activeRole]?.includes(item.label)), [activeRole])
+  const visibleNavigation = useMemo(() => navigation.filter(item => moduleAccessConfig[activeRole]?.[item.label] === true), [activeRole, moduleAccessConfig])
   useEffect(() => { if (selectedUser && !visibleNavigation.some(item => item.label === active)) setActive(visibleNavigation[0]?.label || 'Projects & Portfolio') }, [selectedUserId, active, activeRole, visibleNavigation])
   useEffect(() => {
     const syncCurrentUser = async () => {
