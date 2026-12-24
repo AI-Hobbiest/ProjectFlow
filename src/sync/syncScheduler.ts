@@ -65,10 +65,10 @@ export class SyncScheduler {
   start(): void {
     if (this.snapshot.enabled) return
     this.update({ enabled: true })
-    void this.run('startup')
+    void this.run('startup').catch(() => undefined)
     this.scheduleNext()
     this.timer = setInterval(() => {
-      void this.run('interval')
+      void this.run('interval').catch(() => undefined)
       this.scheduleNext()
     }, this.intervalMs)
   }
