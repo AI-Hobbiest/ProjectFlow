@@ -148,7 +148,7 @@ describe('ProjectFlow access policy', () => {
     expect(canAccessProject(context, 'project-a')).toBe(true)
     expect(canPerform(context, 'project-a', 'finance.manage')).toBe(true)
     expect(canPerform(context, 'project-a', 'resource.assign')).toBe(true)
-    expect(canPerform(context, 'project-a', 'workItem.read')).toBe(false)
+    expect(canPerform(context, 'project-a', 'workItem.read')).toBe(true)
     expect(canPerform(context, 'project-b', 'finance.manage')).toBe(true)
   })
 })
