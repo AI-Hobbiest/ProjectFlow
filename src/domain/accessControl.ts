@@ -81,7 +81,8 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'governance.read', 'governance.manage', 'approval.review', 'reports.read',
   ],
   PMO: [
-    'project.read', 'finance.read', 'finance.manage', 'resource.read', 'resource.assign', 'reports.read',
+    'project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read',
+    'finance.read', 'finance.manage', 'resource.read', 'resource.assign',
   ],
   'Project Manager': [
     'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
@@ -115,7 +116,7 @@ export function roleCanReadModule(role: UserRole, module: string): boolean {
     'Executive Dashboard': 'project.read',
     'My Delivery Cockpit': 'project.read',
     'Projects & Portfolio': 'project.read',
-    'Lifecycle Management': 'project.manageLifecycle',
+    'Lifecycle Management': 'project.read',
     'Boards & Work Items': 'workItem.read',
     'Timeline & Planning': 'project.read',
     'Risk Management': 'risk.read',
@@ -128,7 +129,6 @@ export function roleCanReadModule(role: UserRole, module: string): boolean {
     'Administration': 'workspace.admin',
   }
   if (role === 'Administrator') return true
-  if (role === 'PMO' && !['Finance Management', 'Resource Management'].includes(module)) return false
   if (module === 'Administration' && ['Client Partner', 'Delivery Partner'].includes(role)) return true
   const required = permissionByModule[module]
   return required ? grants[role].includes(required) : false
