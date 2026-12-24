@@ -106,7 +106,6 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const assignedWorkspaceRoles = selectedUser?.workspaceRoles ?? account.workspaceRoles ?? (selectedUser?.workspaceRole ? [selectedUser.workspaceRole] : account.workspaceRole ? [account.workspaceRole] : [])
   const adminAccount = assignedWorkspaceRoles.includes('Administrator')
   const availableRoles = useMemo<UserRole[]>(() => {
-    if (adminAccount) return [...workspaceRoles, ...projectRoles]
     return getAvailableRoles(assignedWorkspaceRoles, memberships, selectedUserId, selected?.id)
   }, [adminAccount, memberships, selectedUserId, assignedWorkspaceRoles.join('|'), selected?.id])
   useEffect(() => { if (availableRoles.length && !availableRoles.includes(activeRole)) setActiveRole(availableRoles[0]) }, [availableRoles.join('|')])
@@ -245,7 +244,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : active === 'Executive Dashboard' || active === 'My Delivery Cockpit' ? (
             <Dashboard projects={visibleProjects} healthAssessments={healthAssessments} loading={loading} onCreate={openCreate} canCreate={canCreate} onOpenRegister={() => setActive('Projects & Portfolio')} onSelect={setSelected}/>
           ) : active === 'Project Health' ? (
-            <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
+            <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','Delivery Partner','Client Partner','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
             <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh} searchTarget={searchTarget}/>
           )}
