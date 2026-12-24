@@ -4,12 +4,13 @@ import { projectRepository } from '../data/dexieProjectRepository'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import type { Project } from '../domain/project'
 import { getOverlappingAllocationPercent, type Employee, type ResourceAllocation } from '../domain/resource'
+import { canAccessProject, canPerform, type AccessContext, type UserRole } from '../domain/accessControl'
 
 const stamp = () => new Date().toISOString()
 const emptyEmployee = { employeeCode: '', fullName: '', email: '', department: '', designation: '', location: '', skills: '', weeklyCapacityHours: 40 }
 const emptyAllocation = { employeeId: '', projectId: '', role: '', allocationPercent: 100, startDate: '', endDate: '', status: 'Planned' as const }
 
-export default function EmployeeResourceManagement({ selectedUserId }: { selectedUserId: string }) {
+export default function EmployeeResourceManagement({ selectedUserId, activeRole, accessContext, initialEmployeeId }: { selectedUserId: string; activeRole: UserRole; accessContext?: AccessContext; initialEmployeeId?: string }) {
   const [employees, setEmployees] = useState<Employee[]>([])
   const [allocations, setAllocations] = useState<ResourceAllocation[]>([])
   const [projects, setProjects] = useState<Project[]>([])
@@ -27,31 +28,31 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   const [importSummary, setImportSummary] = useState('')
 
   const refresh = async () => {
-    const [employeeRows, allocationRows, projectRows, users, memberships] = await Promise.all([
+    const [employeeRows, allocationRows, projectRows] = await Promise.all([
       dexieProjectFlowStore.employees.list({ orderBy: 'fullName' }),
       dexieProjectFlowStore.resourceAllocations.list(),
       projectRepository.list(),
-      dexieProjectFlowStore.users.list(),
-      dexieProjectFlowStore.memberships.list(),
     ])
-    setEmployees(employeeRows)
-    setAllocations(allocationRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
-    setProjects(projectRows)
-    const previewRole = selectedUserId.startsWith('__preview__:') ? selectedUserId.slice('__preview__:'.length) : ''
-    const user = users.find(item => item.id === selectedUserId && item.status === 'Active')
-    const portfolioRole = previewRole === 'Platform Admin' ? 'Administrator' : previewRole || user?.workspaceRole
-    const portfolioAdmin = !selectedUserId || ['Administrator', 'Delivery Partner', 'Client Partner'].includes(portfolioRole || '')
-    setCanManagePool(portfolioAdmin)
-    const scoped = previewRole && ['Project Manager', 'Backup PM'].includes(previewRole)
-      ? projectRows.map(item => item.id)
-      : memberships.filter(item => item.userId === selectedUserId && item.active !== false && ['Project Manager', 'Backup PM'].includes(item.role)).map(item => item.projectId)
-    setAllowedProjectIds(portfolioAdmin ? projectRows.map(item => item.id) : scoped)
-    setCanViewResources(portfolioAdmin || scoped.length > 0)
+    const poolAccess = Boolean(accessContext
+      && ['Administrator', 'Delivery Partner', 'Client Partner'].includes(activeRole)
+      && accessContext.workspaceRole === activeRole)
+    const scopedProjects = projectRows.filter(project => Boolean(accessContext
+      && canAccessProject(accessContext, project.id)
+      && canPerform(accessContext, project.id, 'resource.read')))
+    const projectIds = new Set(scopedProjects.map(project => project.id))
+    const scopedAllocations = allocationRows.filter(item => projectIds.has(item.projectId))
+    const employeeIds = new Set(scopedAllocations.map(item => item.employeeId))
+    const visibleEmployees = poolAccess ? employeeRows : employeeRows.filter(item => employeeIds.has(item.id))
+    setEmployees(visibleEmployees)
+    setAllocations(scopedAllocations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+    setProjects(scopedProjects)
+    setAllowedProjectIds(scopedProjects.map(item => item.id))
+    setCanManagePool(poolAccess)
+    setCanViewResources(poolAccess || scopedProjects.length > 0)
   }
-
-  useEffect(() => { setCanViewResources(!selectedUserId); void refresh() }, [selectedUserId])
   const visibleProjects = useMemo(() => projects.filter(item => allowedProjectIds.includes(item.id)), [projects, allowedProjectIds])
   const activeEmployees = employees.filter(item => item.status === 'Active')
+  const canAssign = Boolean(accessContext && visibleProjects.some(project => canPerform(accessContext, project.id, 'resource.assign')))
   const today = new Date().toISOString().slice(0, 10)
   const activeAllocations = allocations.filter(item => item.status === 'Active' && item.startDate <= today && item.endDate >= today && activeEmployees.some(employee => employee.id === item.employeeId) && visibleProjects.some(project => project.id === item.projectId))
   const totalCapacity = activeEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
@@ -157,7 +158,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
 
   const saveAllocation = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!updateMode || !visibleProjects.some(item => item.id === allocationForm.projectId)) return
+    if (!updateMode || !accessContext || !visibleProjects.some(item => item.id === allocationForm.projectId) || !canPerform(accessContext, allocationForm.projectId, 'resource.assign')) return
     setBusy(true); setError(''); setMessage('')
     try {
       const employee = employees.find(item => item.id === allocationForm.employeeId && item.status === 'Active')
@@ -176,6 +177,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   }
 
   const editAllocation = (item: ResourceAllocation) => {
+    if (!updateMode || !accessContext || !canPerform(accessContext, item.projectId, 'resource.assign')) return
     setEditingAllocation(item.id)
     setAllocationForm({ employeeId: item.employeeId, projectId: item.projectId, role: item.role, allocationPercent: item.allocationPercent, startDate: item.startDate, endDate: item.endDate, status: item.status })
     setUpdateMode(true)
@@ -187,7 +189,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
   if (!canViewResources) return <section className="studio-panel"><span className="panel-kicker">ACCESS RESTRICTED</span><h2>Resource Management is not assigned to this user</h2><p>Workspace resource administration is available to Administrators, Delivery Partners and Client Partners. Project Managers and Backup PMs can manage allocations only for their assigned projects.</p></section>
 
   return <div className="employee-resource-management">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PEOPLE & CAPACITY</div><h1>Resource Management</h1><p className="page-subtitle">Maintain the employee pool, plan project allocations and monitor capacity.</p></div><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} disabled={!canManagePool && !canAssign} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'Done editing' : 'UPDATE'}</button></div>
     <div className="metric-grid">
       <section className="metric-card"><div className="metric-top">Employees in pool</div><div className="metric-value">{employees.length}</div><div className="metric-change">{activeEmployees.length} active</div></section>
       <section className="metric-card"><div className="metric-top">Active allocations</div><div className="metric-value">{activeAllocations.length}</div><div className="metric-change">Effective today</div></section>
@@ -215,7 +217,7 @@ export default function EmployeeResourceManagement({ selectedUserId }: { selecte
         {editingEmployee && <button type="button" className="secondary-button" onClick={()=>{setEditingEmployee(null);setEmployeeForm(emptyEmployee)}}>Cancel</button>}
       </form>}
       {canManagePool ? (
-      <div className="table-wrap" style={{marginTop:16}}><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>DESIGNATION</th><th>LOCATION</th><th>SKILLS</th><th>CAPACITY</th><th>STATUS</th>{canManagePool&&<th>ACTION</th>}</tr></thead><tbody>{employees.map(employee=><tr key={employee.id}><td><strong>{employee.fullName}</strong><div className="project-code">{employee.employeeCode} · {employee.email}</div></td><td>{employee.department||'—'}</td><td>{employee.designation||'—'}</td><td>{employee.location||'—'}</td><td>{employee.skills||'—'}</td><td>{employee.weeklyCapacityHours} hrs/wk</td><td><span className={`status-chip ${employee.status==='Active'?'approved':'on-hold'}`}>{employee.status}</span></td>{canManagePool&&<td>{updateMode&&<><button className="text-button" type="button" onClick={()=>editEmployee(employee)}>Edit</button><button className="text-button" type="button" onClick={()=>void toggleEmployee(employee)}>{employee.status==='Active'?'Deactivate':'Reactivate'}</button></>}</td>}</tr>)}</tbody></table>{employees.length===0&&<div className="panel-empty">No employees yet. Unlock UPDATE and add the first employee to establish your resource pool.</div>}</div>
+      <div className="table-wrap" style={{marginTop:16}}><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>DESIGNATION</th><th>LOCATION</th><th>SKILLS</th><th>CAPACITY</th><th>STATUS</th>{canManagePool&&<th>ACTION</th>}</tr></thead><tbody>{employees.map(employee=><tr key={employee.id} id={'pf-record-'+employee.id}><td><strong>{employee.fullName}</strong><div className="project-code">{employee.employeeCode} · {employee.email}</div></td><td>{employee.department||'—'}</td><td>{employee.designation||'—'}</td><td>{employee.location||'—'}</td><td>{employee.skills||'—'}</td><td>{employee.weeklyCapacityHours} hrs/wk</td><td><span className={`status-chip ${employee.status==='Active'?'approved':'on-hold'}`}>{employee.status}</span></td>{canManagePool&&<td>{updateMode&&<><button className="text-button" type="button" onClick={()=>editEmployee(employee)}>Edit</button><button className="text-button" type="button" onClick={()=>void toggleEmployee(employee)}>{employee.status==='Active'?'Deactivate':'Reactivate'}</button></>}</td>}</tr>)}</tbody></table>{employees.length===0&&<div className="panel-empty">No employees yet. Unlock UPDATE and add the first employee to establish your resource pool.</div>}</div>
       ) : (
         <div className="notice" role="note"><div><strong>Employee directory details are restricted</strong><span>Project-scoped users can manage allocations for their assigned projects. Contact a workspace resource administrator to view or update employee profiles.</span></div></div>
       )}
