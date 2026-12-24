@@ -240,9 +240,11 @@ function getTrustedKey(
   keys: ReadonlyMap<string, CryptoKey> | Readonly<Record<string, CryptoKey>>,
   keyId: string,
 ): CryptoKey | undefined {
-  if (typeof (keys as ReadonlyMap<string, CryptoKey>).get === 'function') {\n    return (keys as ReadonlyMap<string, CryptoKey>).get(keyId)\n  }\n  return (keys as Readonly<Record<string, CryptoKey>>)[keyId]
+  if (typeof (keys as ReadonlyMap<string, CryptoKey>).get === 'function') {
+    return (keys as ReadonlyMap<string, CryptoKey>).get(keyId)
+  }
+  return (keys as Readonly<Record<string, CryptoKey>>)[keyId]
 }
-
 function validateEncryptionKey(key: CryptoKey, usage: 'encrypt' | 'decrypt'): void {
   const algorithm = key.algorithm as AesKeyAlgorithm
   if (key.type !== 'secret' || algorithm.name !== 'AES-GCM' || algorithm.length !== 256 || !key.usages.includes(usage)) {
