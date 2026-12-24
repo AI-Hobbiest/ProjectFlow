@@ -226,7 +226,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
           <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
-          <tbody>{users.map(user => <tr key={user.id}>
+          <tbody>{users.map(user => <tr key={user.id} id={'pf-record-'+user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
             <td><div className="workspace-role-checkboxes workspace-role-checkboxes-compact">{workspaceRoles.map(role=><label key={role} title={role}><input type="checkbox" disabled={!updateMode} aria-label={`${role} for ${user.displayName}`} checked={(user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes(role)} onChange={event=>{const current=user.workspaceRoles ?? (user.workspaceRole?[user.workspaceRole]:[]);void changeWorkspaceRole(user,event.target.checked?[...current,role]:current.filter(item=>item!==role))}}/><span>{role}</span></label>)}</div></td>
