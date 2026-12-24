@@ -10,7 +10,7 @@ const stamp = () => new Date().toISOString()
 const emptyEmployee = { employeeCode: '', fullName: '', email: '', department: '', designation: '', location: '', skills: '', weeklyCapacityHours: 40 }
 const emptyAllocation = { employeeId: '', projectId: '', role: '', allocationPercent: 100, startDate: '', endDate: '', status: 'Planned' as const }
 
-export default function EmployeeResourceManagement({ selectedUserId, activeRole, accessContext, initialEmployeeId }: { selectedUserId: string; activeRole: UserRole; accessContext?: AccessContext; initialEmployeeId?: string }) {
+export default function EmployeeResourceManagement({ selectedUserId, activeRole, accessContext, initialEmployeeId, section = 'Employee Directory' }: { selectedUserId: string; activeRole: UserRole; accessContext?: AccessContext; initialEmployeeId?: string; section?: 'Employee Directory' | 'Project Allocations' | 'Capacity Planning' }) {
   const [employees, setEmployees] = useState<Employee[]>([])
   const [allocations, setAllocations] = useState<ResourceAllocation[]>([])
   const [projects, setProjects] = useState<Project[]>([])
@@ -194,8 +194,8 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
       <section className="metric-card"><div className="metric-top">Available capacity</div><div className="metric-value">{Math.max(0, 100 - utilization)}%</div><div className="metric-change">Based on recorded weekly capacity</div></section>
       <section className="metric-card"><div className="metric-top">Allocated capacity</div><div className="metric-value">{utilization}%</div><div className="metric-change">{allocatedCapacity} of {totalCapacity} hours / week</div></section>
     </div>
-    {!canManagePool && selectedUserId && <div className="notice"><div><strong>Project-scoped resource access</strong><span>You can view and manage allocations for projects where you are Project Manager or Backup PM. Employee master data remains restricted to workspace resource administrators.</span></div></div>}
-    <section className="studio-panel" style={{ marginBottom: 16 }}>
+    {!canManagePool && selectedUserId && <div className="notice"><div><strong>Project-scoped resource access</strong><span>You can view and manage allocations only for projects permitted by your active role and assignments. Employee master data remains restricted to workspace resource administrators.</span></div></div>}
+    {section !== 'Project Allocations' && <section className="studio-panel" style={{ marginBottom: 16 }}>
       <div className="studio-panel-heading"><div><span className="panel-kicker">EMPLOYEE MASTER</span><h2>Employee directory</h2><p>One organisation-wide record per employee. Deactivation preserves historical allocations.</p></div><div className="role-summary"><strong>{activeEmployees.length}</strong><span>Active employees</span></div></div>
       {canManagePool && updateMode && <div className="form-grid" style={{alignItems:'end',marginBottom:14}}>
         <label className="field"><span>Bulk import associates (.xlsx / .xls / .csv)</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void importEmployees(file);e.currentTarget.value=''}}/></label>
@@ -219,8 +219,8 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
       ) : (
         <div className="notice" role="note"><div><strong>Employee directory details are restricted</strong><span>Project-scoped users can manage allocations for their assigned projects. Contact a workspace resource administrator to view or update employee profiles.</span></div></div>
       )}
-    </section>
-    <section className="studio-panel">
+    </section>}
+    {section !== 'Employee Directory' && <section className="studio-panel">
       <div className="studio-panel-heading"><div><span className="panel-kicker">PROJECT STAFFING</span><h2>Project resource allocations</h2><p>Allocate active employees to projects with a role, percentage and effective date range. Overlapping allocations cannot exceed 100%.</p></div><div className="role-summary"><strong>{visibleProjects.length}</strong><span>Projects in scope</span></div></div>
       {updateMode && <form className="form-grid" onSubmit={saveAllocation} style={{alignItems:'end'}}>
         <label className="field"><span>Employee *</span><select value={allocationForm.employeeId} onChange={e=>setAllocationForm({...allocationForm,employeeId:e.target.value})} required><option value="">Select employee</option>{activeEmployees.map(item=><option key={item.id} value={item.id}>{item.employeeCode} · {item.fullName}</option>)}</select></label>
@@ -234,7 +234,8 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
         {editingAllocation&&<button type="button" className="secondary-button" onClick={()=>{setEditingAllocation(null);setAllocationForm(emptyAllocation)}}>Cancel</button>}
       </form>}
       <div className="table-wrap" style={{marginTop:16}}><table><thead><tr><th>EMPLOYEE</th><th>PROJECT</th><th>PROJECT ROLE</th><th>ALLOCATION</th><th>CAPACITY</th><th>PERIOD</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{allocations.filter(item=>visibleProjects.some(project=>project.id===item.projectId)).map(item=><tr key={item.id} id={allocations.findIndex(row=>row.employeeId===item.employeeId)===allocations.indexOf(item)?'pf-record-'+item.employeeId:undefined}><td><strong>{employeeName(item.employeeId)}</strong></td><td>{projectName(item.projectId)}</td><td>{item.role||'—'}</td><td>{item.allocationPercent}%</td><td>{item.weeklyCapacityHours} hrs/wk</td><td>{item.startDate} – {item.endDate}</td><td><span className={`status-chip ${item.status==='Completed'?'approved':item.status==='Active'?'in-progress':'pending'}`}>{item.status}</span></td><td>{updateMode&&<button className="text-button" type="button" onClick={()=>editAllocation(item)}>Edit</button>}</td></tr>)}</tbody></table>{allocations.filter(item=>visibleProjects.some(project=>project.id===item.projectId)).length===0&&<div className="panel-empty">No project allocations have been recorded.</div>}</div>
-    </section>
+    </section>}
+    {section === 'Capacity Planning' && <section className="studio-panel"><span className="panel-kicker">CAPACITY PLANNING</span><h2>Current capacity by employee</h2><p>Active, date-effective allocations are compared with each employee's weekly capacity.</p><div className="capacity-plan-list">{activeEmployees.map(employee=>{const allocated=activeAllocations.filter(item=>item.employeeId===employee.id).reduce((sum,item)=>sum+item.allocationPercent,0);return <div className="capacity-plan-row" key={employee.id}><div><strong>{employee.fullName}</strong><small>{employee.employeeCode} · {employee.weeklyCapacityHours} hrs/week</small></div><div className="capacity-plan-meter"><i style={{width:Math.min(100,allocated)+'%'}}/></div><b>{allocated}%</b><span>{Math.max(0,100-allocated)}% available</span></div>})}</div>{!activeEmployees.length&&<div className="panel-empty">No active employees in the current scope.</div>}</section>}
     {(error||message)&&<p className={error?'inline-error':'page-subtitle'} role="status">{error||message}</p>}
     {!updateMode&&<p className="page-subtitle" style={{marginTop:12}}>Read-only view. Select UPDATE to make changes. Employee and allocation data is stored locally in this browser.</p>}
     <section className="studio-panel role-security-note" style={{marginTop:16}}><span className="panel-kicker">DATA & ACCESS BOUNDARY</span><h2>Local resource register</h2><p>Employee profiles and allocations are stored in this browser's IndexedDB. This is a workflow foundation, not a connected HR system or trusted multi-user resource platform. Authentication, central data storage and server-side authorization are still required for organisation-wide deployment.</p></section>
