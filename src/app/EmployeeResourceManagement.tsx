@@ -59,6 +59,10 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
   const totalCapacity = visibleActiveEmployees.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const allocatedCapacity = activeAllocations.reduce((sum, item) => sum + item.weeklyCapacityHours, 0)
   const utilization = totalCapacity ? Math.round(allocatedCapacity / totalCapacity * 100) : 0
+  useEffect(() => {
+    if (!initialEmployeeId || section !== 'Employee Directory' && section !== 'Project Allocations') return
+    document.getElementById('pf-record-' + initialEmployeeId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [initialEmployeeId, section, employees, allocations])
 
   const importEmployees = async (file: File) => {
     setError(''); setMessage(''); setImportSummary('')
