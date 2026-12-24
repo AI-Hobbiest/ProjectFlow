@@ -10,9 +10,10 @@ import { assessProjectHealth, type ProjectHealthAssessment } from '../domain/pro
 import type { FlowRecord } from '../domain/flowRecord'
 import { projectRepository } from '../data/dexieProjectRepository'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
-import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
+import { canAccessProject, canCreateProjects, canPerform, roleCanReadModule, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
+import { defaultRoleModuleConfig } from './RoleModuleManagement'
 import ProjectHealthManagement from './ProjectHealthManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
@@ -30,23 +31,10 @@ const navigation = [
   { label: 'Delivery Intelligence', icon: Sparkles, group: 'CONTROL', tone:'purple' },
   { label: 'Project Health', icon: Activity, group: 'CONTROL', tone:'rose' },
   { label: 'Reports & Analytics', icon: FileBarChart, group: 'INSIGHTS', tone:'green' },
+  { label: 'Finance Management', icon: FileBarChart, group: 'INSIGHTS', tone:'emerald' },
   { label: 'Resource Management', icon: Users, group: 'DELIVERY', tone:'pink' },
   { label: 'Administration', icon: Settings2, group: 'SETUP', tone:'slate' },
 ]
-
-const roleNavigation: Record<UserRole, string[]> = {
-  Administrator: navigation.map(item => item.label),
-  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  PMO: ['Executive Dashboard','Projects & Portfolio','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics'],
-  'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Team Member': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
-  'Business Analyst': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Risk Management','Governance Centre','Reports & Analytics'],
-  Developer: ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
-  Tester: ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
-  Viewer: ['Projects & Portfolio','Boards & Work Items','Risk Management','Governance Centre','Reports & Analytics'],
-}
 
 const emptyInput: ProjectInput = {
   name: '', code: '', objective: '', sponsor: '', deliveryOwner: '',
@@ -68,6 +56,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const [healthAssessments, setHealthAssessments] = useState<Record<string, ProjectHealthAssessment>>({})
   const [directoryUsers, setDirectoryUsers] = useState<WorkspaceUser[]>([])
   const [memberships, setMemberships] = useState<ProjectAssignment[]>([])
+  const [moduleAccessConfig, setModuleAccessConfig] = useState(defaultRoleModuleConfig)
   const [selectedUserId] = useState(account.userId)
   const [activeRole, setActiveRole] = useState<UserRole>(account.workspaceRole ?? account.workspaceRoles?.[0] ?? 'Viewer')
   const [loading, setLoading] = useState(true)
@@ -86,9 +75,10 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const refresh = async () => {
     setLoading(true)
     try {
-      const [projectRows, userRows, membershipRows, workItems, milestones, risks] = await Promise.all([
+      const [projectRows, userRows, membershipRows, workItems, milestones, risks, accessRows] = await Promise.all([
         projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list(),
         dexieProjectFlowStore.workItems.list(), dexieProjectFlowStore.milestones.list(), dexieProjectFlowStore.risks.list(),
+        dexieProjectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' }),
       ])
       const assessments = Object.fromEntries(projectRows.map(project => [
         project.id,
@@ -98,6 +88,11 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           risks.filter(row => row.projectId === project.id) as FlowRecord[],
         ),
       ]))
+      const savedAccess = accessRows[0]?.description
+      if (savedAccess) {
+        try { const parsed = { ...defaultRoleModuleConfig, ...JSON.parse(savedAccess) }; setModuleAccessConfig(Object.fromEntries(Object.entries(parsed).map(([role, modules]) => [role, Object.fromEntries(Object.entries(modules as Record<string, boolean>).map(([module, enabled]) => [module, enabled && roleCanReadModule(role as UserRole, module)]))])) as typeof defaultRoleModuleConfig) }
+        catch { setModuleAccessConfig(defaultRoleModuleConfig) }
+      }
       setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
     }
     catch { setError('Could not read the local project store. Please refresh the page.') }
@@ -122,8 +117,8 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const canCreate = Boolean(selectedUser && canCreateProjects(activeWorkspaceRole))
   const canAdminister = Boolean(adminAccount && activeRole === 'Administrator')
   const canLoadSample = canAdminister
-  const visibleNavigation = useMemo(() => navigation.filter(item => roleNavigation[activeRole]?.includes(item.label)), [activeRole])
-  useEffect(() => { if (selectedUser && !visibleNavigation.some(item => item.label === active)) setActive(visibleNavigation[0]?.label || 'Projects & Portfolio') }, [selectedUserId, active, activeRole, visibleNavigation])
+  const visibleNavigation = useMemo(() => navigation.filter(item => moduleAccessConfig[activeRole]?.[item.label] === true && roleCanReadModule(activeRole, item.label)), [activeRole, moduleAccessConfig])
+  useEffect(() => { if (selectedUser && visibleNavigation.length > 0 && !visibleNavigation.some(item => item.label === active)) setActive(visibleNavigation[0].label) }, [selectedUserId, active, activeRole, visibleNavigation])
   useEffect(() => {
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
@@ -232,7 +227,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
         <header className="workspace-header topbar"><button className="icon-button mobile-nav-trigger" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={19}/></button><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="role-switcher"><span>ACTIVE ROLE</span><select aria-label="Switch active role" value={activeRole} onChange={event => { setActiveRole(event.target.value as UserRole); setSelected(null) }}>{availableRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{activeRole}</small></div><label className={`search-trigger ${active==='Projects & Portfolio'?'search-enabled':'search-coming-soon'}`} title={active==='Projects & Portfolio'?'Search projects':'Global search is planned for a later phase'}><Search size={16}/><input aria-label={active==='Projects & Portfolio'?'Search projects':'Global search coming soon'} placeholder={active==='Projects & Portfolio'?'Search projects':'Global search · coming soon'} value={query} onChange={e => setQuery(e.target.value)} disabled={active!=='Projects & Portfolio'}/></label><button className="icon-button theme-toggle" aria-label="Switch theme" title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="profile-menu-wrap"><button className="top-avatar" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} onClick={()=>setProfileOpen(value=>!value)}>{initials(account.displayName)}</button>{profileOpen&&<div className="profile-popover"><strong>{account.displayName}</strong><span>{account.username}</span><small>{activeRole}</small><button type="button" onClick={onLogout}>Sign out</button></div>}</div></div></header>
 
         <div className="page-content">
-          {selected ? (
+          {visibleNavigation.length === 0 ? (
+            <section className="module-empty"><h2>No modules are enabled for this role</h2><p>Your current role has no module access. Contact your workspace Administrator or an authorised delegated administrator.</p></section>
+          ) : selected ? (
             <ProjectProfile project={selected} healthAssessment={healthAssessments[selected.id]} projectManager={projectRoleName(selected.id, 'Project Manager')} backupProjectManager={projectRoleName(selected.id, 'Backup PM')} onBack={() => setSelected(null)} onEdit={canEditProject(selected) ? () => openEdit(selected) : undefined} onArchive={canArchiveProject(selected) ? () => void archiveProject(selected) : undefined} onReviewSignal={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items'); setSelected(null) }} methodClass={methodClass} healthClass={healthClass} statusClass={statusClass}/>
           ) : active === 'Projects & Portfolio' ? (
             <>
@@ -249,7 +246,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : active === 'Project Health' ? (
             <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','PMO','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
-            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>

@@ -81,8 +81,7 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'governance.read', 'governance.manage', 'approval.review', 'reports.read',
   ],
   PMO: [
-    'project.read', 'finance.read', 'finance.manage', 'pmo.manage',
-    'governance.read', 'reports.read',
+    'project.read', 'finance.read', 'finance.manage', 'resource.read', 'resource.assign', 'reports.read',
   ],
   'Project Manager': [
     'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
@@ -111,8 +110,32 @@ const grants: Record<UserRole, readonly Permission[]> = {
   Viewer: ['project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read'],
 }
 
+export function roleCanReadModule(role: UserRole, module: string): boolean {
+  const permissionByModule: Record<string, Permission> = {
+    'Executive Dashboard': 'project.read',
+    'My Delivery Cockpit': 'project.read',
+    'Projects & Portfolio': 'project.read',
+    'Lifecycle Management': 'project.manageLifecycle',
+    'Boards & Work Items': 'workItem.read',
+    'Timeline & Planning': 'project.read',
+    'Risk Management': 'risk.read',
+    'Governance Centre': 'governance.read',
+    'Delivery Intelligence': 'reports.read',
+    'Project Health': 'project.read',
+    'Reports & Analytics': 'reports.read',
+    'Finance Management': 'finance.read',
+    'Resource Management': 'resource.read',
+    'Administration': 'workspace.admin',
+  }
+  if (role === 'Administrator') return true
+  if (role === 'PMO' && !['Finance Management', 'Resource Management'].includes(module)) return false
+  if (module === 'Administration' && ['Client Partner', 'Delivery Partner'].includes(role)) return true
+  const required = permissionByModule[module]
+  return required ? grants[role].includes(required) : false
+}
+
 const workspaceWideRoles = new Set<WorkspaceRole>([
-  'Administrator', 'Delivery Partner', 'Client Partner', 'PMO',
+  'Administrator', 'Delivery Partner', 'Client Partner',
 ])
 
 export function hasWorkspaceWideProjectAccess(role?: WorkspaceRole): boolean {
@@ -136,7 +159,7 @@ export function getProjectRole(
         && membership.role === context.activeProjectRole,
     ) ? context.activeProjectRole : undefined
   }
-  if (context.workspaceRole) return undefined
+  if (context.workspaceRole && hasWorkspaceWideProjectAccess(context.workspaceRole)) return undefined
   return context.projectMemberships.find(
     membership => membership.projectId === projectId
       && membership.userId === context.userId
@@ -145,7 +168,7 @@ export function getProjectRole(
 }
 
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
-  if (context.workspaceRole) return hasWorkspaceWideProjectAccess(context.workspaceRole)
+  if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
   if (context.activeProjectRole && context.previewAllProjects) return true
   return getProjectRole(context, projectId) !== undefined
 }
