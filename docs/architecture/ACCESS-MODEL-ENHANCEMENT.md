@@ -29,7 +29,7 @@ Evolve the current role and module access implementation without replacing the e
 
 ## Global search
 
-Search projects, work items, risks, milestones, governance records, employees and users using deterministic local text matching. Bot-based, AI-assisted or conversational search is expressly out of scope for this edition. Every result must be filtered using the active role's module visibility, read permission and assigned project scope before it is displayed. The search must never broaden a user's access or return a PM/Backup PM record outside a project where that exact role is actively mapped. Opening a result must navigate to its owning module and selected record. Search must not become an alternate route around module visibility or project scope.
+Search projects, work items, risks, milestones, governance records, employees and users using deterministic local text matching. Bot-based, AI-assisted or conversational search is expressly out of scope for this edition. Every result must be filtered using the active role's module visibility, read permission and assigned project scope before it is displayed. The search must never broaden a user's access or return a PM/Backup PM record outside a project where that exact role is actively mapped. Employee matches for project-scoped roles are limited to employee names already present in allocations in scope; user-directory results are restricted to Administrator. Bot-based search is deferred to a later edition. Opening a result must navigate to its owning module and selected record. Search must not become an alternate route around module visibility or project scope.
 
 ## Portfolio filter
 
@@ -41,28 +41,28 @@ Extend the existing allocation model; do not create a duplicate mapping table. S
 
 ## Delivery milestones
 
-### M1 — Access foundation
+### M1 — Access foundation <Implemented>
 - Separate module visibility from action authority.
 - Add PMO read-only delivery permissions for configurable modules.
 - Make role switching project-aware and preserve workspace/project role distinctions.
 - Add tests for PMO read-only access, workspace-role/project-role dual-role switching, inactive assignments, cross-project isolation and non-escalation.
 
-### M2 — Navigation and page structure
+### M2 — Navigation and page structure <Implemented>
 - Add Administration and Resource Management submenus.
 - Apply shared page-section structure without changing module business logic.
 - Regression-test responsive navigation and direct navigation.
 
-### M3 — Permission-aware global search
+### M3 — Permission-aware global search <Implemented>
 - Index the required record types.
 - Filter results before display and validate navigation targets.
 - Test hidden-module and cross-project leakage.
 
-### M4 — Portfolio-wide project selector
+### M4 — Portfolio-wide project selector <Implemented>
 - Add ALL PROJECTS only to applicable modules.
 - Reuse the same permission-filtered project set used by the project selector.
 - Test PMO, Administrator, CP, DP and project-role scopes.
 
-### M5 — Resource allocation extension
+### M5 — Resource allocation extension <Implemented>
 - Extend existing allocation validation and capacity views.
 - Preserve existing allocation IDs and history; no destructive migration.
 - Test date boundaries, concurrent assignments, edits, completed allocations and over-allocation.
