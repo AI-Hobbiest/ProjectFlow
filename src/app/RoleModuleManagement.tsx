@@ -61,7 +61,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
 
   const enabledCount = useMemo(() => modules.filter(module => config[selectedRole]?.[module]).length, [config, selectedRole])
   const toggleModule = (module: string, enabled: boolean) => {
-    if (!canConfigure || isProtected || selectedRole === 'Administrator') return
+    if (!canConfigure || isProtected) return
     if (selectedRole === 'PMO' && !['Finance Management','Resource Management'].includes(module)) return
     setConfig(current => ({ ...current, [selectedRole]: { ...current[selectedRole], [module]: enabled } }))
   }
@@ -106,7 +106,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
           const checked = Boolean(config[selectedRole]?.[module])
           return <label className={`module-access-row ${checked?'enabled':'disabled'}`} key={module}>
             <span className="module-access-copy"><strong>{module}</strong><small>{checked ? 'Access enabled' : 'No access'}</small></span>
-            <input type="checkbox" checked={selectedRole==='Administrator' ? true : checked} disabled={!canConfigure || isProtected || selectedRole==='Administrator' || (selectedRole==='PMO' && !['Finance Management','Resource Management'].includes(module))} onChange={event=>toggleModule(module,event.target.checked)} aria-label={`${module} access for ${selectedRole}`}/>
+            <input type="checkbox" checked={selectedRole==='Administrator' ? true : checked} disabled={!canConfigure || isProtected || (selectedRole==='PMO' && !['Finance Management','Resource Management'].includes(module))} onChange={event=>toggleModule(module,event.target.checked)} aria-label={`${module} access for ${selectedRole}`}/>
           </label>
         })}
       </div>
