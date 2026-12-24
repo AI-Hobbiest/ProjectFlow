@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
-import { projectRoles, workspaceRoles, type UserRole } from '../domain/accessControl'
+import { projectRoles, roleCanReadModule, workspaceRoles, type UserRole } from '../domain/accessControl'
 
 type ModuleAccessMap = Record<string, boolean>
 type RoleModuleConfig = Record<UserRole, ModuleAccessMap>
@@ -27,14 +27,15 @@ export const defaultRoleModuleConfig: RoleModuleConfig = {
   Viewer: Object.fromEntries(modules.map(m => [m, ['Projects & Portfolio','Boards & Work Items','Risk Management','Governance Centre','Reports & Analytics'].includes(m)])),
 }
 const protectedRoles = new Set<UserRole>(['Administrator','Client Partner','Delivery Partner'])
+const sanitizeRoleConfig = (source: RoleModuleConfig): RoleModuleConfig => Object.fromEntries(roles.map(role => [role, Object.fromEntries(modules.map(module => [module, roleCanReadModule(role, module) && Boolean(source[role]?.[module])]))])) as RoleModuleConfig
 const readConfig = (value: string): RoleModuleConfig => {
   try {
     const parsed = JSON.parse(value) as Partial<RoleModuleConfig>
-    return Object.fromEntries(roles.map(role => [role, {
+    return sanitizeRoleConfig(Object.fromEntries(roles.map(role => [role, {
       ...defaultRoleModuleConfig[role],
       ...(parsed[role] || {}),
-    }])) as RoleModuleConfig
-  } catch { return defaultRoleModuleConfig }
+    }])) as RoleModuleConfig)
+  } catch { return sanitizeRoleConfig(defaultRoleModuleConfig) }
 }
 
 export default function RoleModuleManagement({ activeRole, actorName, onChanged }: { activeRole: UserRole; actorName?: string; onChanged?: () => void | Promise<void> }) {
@@ -62,14 +63,14 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
   const enabledCount = useMemo(() => modules.filter(module => config[selectedRole]?.[module]).length, [config, selectedRole])
   const toggleModule = (module: string, enabled: boolean) => {
     if (!canConfigure || isProtected) return
-    if (selectedRole === 'PMO' && !['Finance Management','Resource Management'].includes(module)) return
+    if (!roleCanReadModule(selectedRole, module)) return
     setConfig(current => ({ ...current, [selectedRole]: { ...current[selectedRole], [module]: enabled } }))
   }
   const save = async () => {
     if (!canConfigure || isProtected || !dirty) return
     setBusy(true); setError(''); setMessage('')
     try {
-      const safeConfig = { ...config, Administrator: allEnabled() }
+      const safeConfig = sanitizeRoleConfig({ ...config, Administrator: allEnabled() })
       const now = new Date().toISOString()
       const changedModules = modules.filter(module => config[selectedRole]?.[module] !== savedConfig[selectedRole]?.[module])
       const changeSummary = changedModules.map(module => `${module} ${config[selectedRole]?.[module] ? 'enabled' : 'disabled'}`).join(', ')
@@ -106,7 +107,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
           const checked = Boolean(config[selectedRole]?.[module])
           return <label className={`module-access-row ${checked?'enabled':'disabled'}`} key={module}>
             <span className="module-access-copy"><strong>{module}</strong><small>{checked ? 'Access enabled' : 'No access'}</small></span>
-            <input type="checkbox" checked={selectedRole==='Administrator' ? true : checked} disabled={!canConfigure || isProtected || (selectedRole==='PMO' && !['Finance Management','Resource Management'].includes(module))} onChange={event=>toggleModule(module,event.target.checked)} aria-label={`${module} access for ${selectedRole}`}/>
+            <input type="checkbox" checked={selectedRole==='Administrator' ? true : checked} disabled={!canConfigure || isProtected || !roleCanReadModule(selectedRole, module)} onChange={event=>toggleModule(module,event.target.checked)} aria-label={`${module} access for ${selectedRole}`}/>
           </label>
         })}
       </div>
