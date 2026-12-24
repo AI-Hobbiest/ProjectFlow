@@ -244,7 +244,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : active === 'Project Health' ? (
             <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','PMO','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
-            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
