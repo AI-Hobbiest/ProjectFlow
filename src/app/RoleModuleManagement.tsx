@@ -17,7 +17,7 @@ export const defaultRoleModuleConfig: RoleModuleConfig = {
   Administrator: allEnabled(),
   'Delivery Partner': Object.fromEntries(modules.map(m => [m, m !== 'Finance Management'])),
   'Client Partner': Object.fromEntries(modules.map(m => [m, m !== 'Finance Management'])),
-  PMO: Object.fromEntries(modules.map(m => [m, ['Finance Management','Resource Management'].includes(m)])),
+  PMO: Object.fromEntries(modules.map(m => [m, ['Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Finance Management','Resource Management'].includes(m)])),
   'Project Manager': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'].includes(m)])),
   'Backup PM': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'].includes(m)])),
   'Team Member': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'].includes(m)])),
@@ -101,7 +101,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
         <div className="field"><span>Module access</span><strong>{isProtected ? 'Protected role · full access' : `${enabledCount} of ${modules.length} modules enabled`}</strong></div>
         <div className="field"><span>Project visibility</span><strong>{['Administrator','Client Partner','Delivery Partner'].includes(selectedRole) ? 'All projects' : 'Mapped projects only'}</strong></div>
       </div>
-      {selectedRole === 'PMO' && <div className="module-access-note"><strong>PMO operating model</strong><p>PMO can access finance and resourcing information only within projects mapped to the user. Delivery execution modules remain unavailable by default.</p></div>}
+      {selectedRole === 'PMO' && <div className="module-access-note"><strong>PMO operating model</strong><p>PMO has portfolio-wide read visibility in enabled delivery modules. Finance and Resource Management retain their existing PMO permissions. Delivery-module visibility does not grant create, edit, delete or approval rights.</p></div>}
       <div className="module-access-grid">
         {modules.map(module => {
           const checked = Boolean(config[selectedRole]?.[module])
