@@ -13,7 +13,7 @@ import {
 } from '../../src/data/storageContracts'
 
 const APPLICATION_ID = 0x50464c57
-export const SQLITE_PROJECTFLOW_SCHEMA_VERSION = 1
+export const SQLITE_PROJECTFLOW_SCHEMA_VERSION = 2
 
 type TransactionContext = {
   owner: SqliteProjectFlowStore
@@ -169,6 +169,77 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     this.database.run('PRAGMA temp_store = MEMORY')
   }
 
+  private initializeSyncSchema(): void {
+    this.database.run(
+      'CREATE TABLE IF NOT EXISTS projectflow_sync_outbox ('
+      + 'event_id TEXT PRIMARY KEY, '
+      + 'source_device_id TEXT NOT NULL, '
+      + 'sequence INTEGER NOT NULL CHECK (sequence > 0), '
+      + 'event_json TEXT NOT NULL, '
+      + 'created_at_utc TEXT NOT NULL, '
+      + 'exported_at_utc TEXT, '
+      + 'acknowledged_at_utc TEXT, '
+      + 'UNIQUE (source_device_id, sequence)'
+      + ') WITHOUT ROWID',
+    )
+    this.database.run(
+      'CREATE TABLE IF NOT EXISTS projectflow_sync_receipts ('
+      + 'event_id TEXT PRIMARY KEY, '
+      + 'source_device_id TEXT NOT NULL, '
+      + 'sequence INTEGER NOT NULL CHECK (sequence > 0), '
+      + 'package_id TEXT NOT NULL, '
+      + 'result TEXT NOT NULL CHECK (result IN (\'applied\', \'conflict\', \'rejected\')), '
+      + 'received_at_utc TEXT NOT NULL, '
+      + 'UNIQUE (source_device_id, sequence)'
+      + ') WITHOUT ROWID',
+    )
+    this.database.run(
+      'CREATE TABLE IF NOT EXISTS projectflow_sync_record_state ('
+      + 'collection TEXT NOT NULL, '
+      + 'entity_id TEXT NOT NULL, '
+      + 'revision INTEGER NOT NULL CHECK (revision >= 0), '
+      + 'deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)), '
+      + 'payload_hash TEXT NOT NULL, '
+      + 'payload_json TEXT, '
+      + 'updated_at_utc TEXT NOT NULL, '
+      + 'PRIMARY KEY (collection, entity_id)'
+      + ') WITHOUT ROWID',
+    )
+    this.database.run(
+      'CREATE TABLE IF NOT EXISTS projectflow_sync_conflicts ('
+      + 'conflict_id TEXT PRIMARY KEY, '
+      + 'event_id TEXT NOT NULL UNIQUE, '
+      + 'collection TEXT NOT NULL, '
+      + 'entity_id TEXT NOT NULL, '
+      + 'local_revision INTEGER NOT NULL, '
+      + 'incoming_base_revision INTEGER NOT NULL, '
+      + 'incoming_revision INTEGER NOT NULL, '
+      + 'local_payload_json TEXT, '
+      + 'incoming_payload_json TEXT, '
+      + 'created_at_utc TEXT NOT NULL, '
+      + 'status TEXT NOT NULL DEFAULT \'open\' CHECK (status IN (\'open\', \'resolved\', \'dismissed\')), '
+      + 'resolution_payload_json TEXT'
+      + ') WITHOUT ROWID',
+    )
+    this.database.run(
+      'CREATE TABLE IF NOT EXISTS projectflow_sync_devices ('
+      + 'device_id TEXT PRIMARY KEY, '
+      + 'device_name TEXT NOT NULL, '
+      + 'signer_key_id TEXT NOT NULL UNIQUE, '
+      + 'signing_public_key_spki_base64 TEXT NOT NULL, '
+      + 'status TEXT NOT NULL CHECK (status IN (\'trusted\', \'revoked\')), '
+      + 'trusted_at_utc TEXT NOT NULL, '
+      + 'revoked_at_utc TEXT'
+      + ') WITHOUT ROWID',
+    )
+    this.database.run(
+      'CREATE TABLE IF NOT EXISTS projectflow_sync_metadata ('
+      + 'metadata_key TEXT PRIMARY KEY, '
+      + 'metadata_value_json TEXT NOT NULL'
+      + ') WITHOUT ROWID',
+    )
+  }
+
   private initializeSchema(isNewDatabase: boolean): void {
     this.configureConnection()
 
@@ -206,15 +277,35 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
         + 'metadata_value TEXT NOT NULL'
         + ') WITHOUT ROWID',
       )
+      this.initializeSyncSchema()
       this.database.run('PRAGMA user_version = ' + SQLITE_PROJECTFLOW_SCHEMA_VERSION)
       return
     }
 
+    if (schemaVersion === 1) {
+      // Version 1 databases contain business data only. The journal tables are
+      // additive and are created without rewriting or migrating existing rows.
+      this.initializeSyncSchema()
+      this.database.run('PRAGMA user_version = ' + SQLITE_PROJECTFLOW_SCHEMA_VERSION)
+    }
+
     const requiredTables = this.database.exec(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN "
-      + "('projectflow_entities', 'projectflow_metadata')",
+      + "('projectflow_entities', 'projectflow_metadata', 'projectflow_sync_outbox', "
+      + "'projectflow_sync_receipts', 'projectflow_sync_record_state', "
+      + "'projectflow_sync_conflicts', 'projectflow_sync_devices', 'projectflow_sync_metadata')",
     )[0]?.values.map(row => String(row[0])) ?? []
-    if (!requiredTables.includes('projectflow_entities') || !requiredTables.includes('projectflow_metadata')) {
+    const required = [
+      'projectflow_entities',
+      'projectflow_metadata',
+      'projectflow_sync_outbox',
+      'projectflow_sync_receipts',
+      'projectflow_sync_record_state',
+      'projectflow_sync_conflicts',
+      'projectflow_sync_devices',
+      'projectflow_sync_metadata',
+    ]
+    if (required.some(table => !requiredTables.includes(table))) {
       throw new Error('The ProjectFlow SQLite database is missing required tables. No repair was attempted.')
     }
   }
@@ -488,6 +579,420 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
   async clearRecords(collection: ProjectFlowCollectionName): Promise<void> {
     return this.withWrite(collection, () => {
       this.database.run('DELETE FROM projectflow_entities WHERE collection = ?', [collection])
+    })
+  }
+
+  private async withSyncRead<T>(operation: () => T): Promise<T> {
+    return this.withLock(() => {
+      this.ensureOpen()
+      return operation()
+    })
+  }
+
+  private async withSyncWrite<T>(operation: () => T): Promise<T> {
+    return this.withLock(async () => {
+      this.ensureOpen()
+      this.database.run('BEGIN IMMEDIATE')
+      let committed = false
+      try {
+        const result = operation()
+        this.database.run('COMMIT')
+        committed = true
+        await this.persistAtomically()
+        return result
+      } catch (error) {
+        if (committed) {
+          await this.restoreLastPersistedDatabase(error)
+        } else {
+          try { this.database.run('ROLLBACK') } catch { /* Preserve the original operation error. */ }
+        }
+        throw error
+      }
+    })
+  }
+
+  private assertSyncEvent(event: Record<string, unknown>): void {
+    const requiredString = (field: string) => {
+      const value = event[field]
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        throw new Error('A sync event requires a non-empty ' + field + '.')
+      }
+    }
+    requiredString('eventId')
+    requiredString('hubId')
+    requiredString('sourceDeviceId')
+    requiredString('actorId')
+    requiredString('occurredAtUtc')
+    requiredString('entityId')
+    if (!PROJECTFLOW_COLLECTIONS.includes(event.entity as ProjectFlowCollectionName)) {
+      throw new Error('A sync event contains an unsupported collection.')
+    }
+    if (event.operation !== 'upsert' && event.operation !== 'delete') {
+      throw new Error('A sync event operation must be upsert or delete.')
+    }
+    if (!Number.isSafeInteger(event.sequence) || Number(event.sequence) < 1) {
+      throw new Error('A sync event sequence must be a positive safe integer.')
+    }
+    if (!Number.isSafeInteger(event.baseRevision) || Number(event.baseRevision) < 0
+      || !Number.isSafeInteger(event.revision)
+      || Number(event.revision) !== Number(event.baseRevision) + 1) {
+      throw new Error('A sync event must advance exactly one record revision.')
+    }
+    if (event.operation === 'upsert') {
+      const record = event.record
+      if (typeof record !== 'object' || record === null || Array.isArray(record)
+        || (record as Record<string, unknown>).id !== event.entityId) {
+        throw new Error('A sync upsert must contain a record whose ID matches entityId.')
+      }
+    } else if (event.record !== undefined) {
+      throw new Error('A sync delete event must not contain a record.')
+    }
+  }
+
+  async enqueueSyncEvents(events: readonly Record<string, unknown>[]): Promise<void> {
+    if (events.length === 0) return
+    if (events.length > 5_000) throw new Error('A sync journal batch cannot exceed 5,000 events.')
+    return this.withSyncWrite(() => {
+      for (const event of events) {
+        this.assertSyncEvent(event)
+        const eventJson = JSON.stringify(event)
+        this.database.run(
+          'INSERT INTO projectflow_sync_outbox '
+          + '(event_id, source_device_id, sequence, event_json, created_at_utc) '
+          + 'VALUES (?, ?, ?, ?, ?)',
+          [
+            String(event.eventId),
+            String(event.sourceDeviceId),
+            Number(event.sequence),
+            eventJson,
+            String(event.occurredAtUtc),
+          ],
+        )
+      }
+    })
+  }
+
+  async listPendingSyncEvents(limit = 5_000): Promise<Array<{
+    event: Record<string, unknown>
+    createdAtUtc: string
+    exportedAtUtc?: string
+  }>> {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('A positive sync outbox limit is required.')
+    const boundedLimit = Math.min(limit, 5_000)
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT event_json, created_at_utc, exported_at_utc '
+        + 'FROM projectflow_sync_outbox WHERE acknowledged_at_utc IS NULL '
+        + 'ORDER BY source_device_id, sequence LIMIT ?',
+        [boundedLimit],
+      )[0]?.values ?? []
+      return rows.map(row => ({
+        event: JSON.parse(String(row[0])) as Record<string, unknown>,
+        createdAtUtc: String(row[1]),
+        exportedAtUtc: row[2] === null || row[2] === undefined ? undefined : String(row[2]),
+      }))
+    })
+  }
+
+  async markSyncEventsExported(eventIds: readonly string[], exportedAtUtc = new Date().toISOString()): Promise<void> {
+    if (eventIds.length === 0) return
+    if (eventIds.length > 5_000) throw new Error('A sync export batch cannot exceed 5,000 events.')
+    return this.withSyncWrite(() => {
+      for (const eventId of eventIds) {
+        if (!eventId.trim()) throw new Error('A sync event ID cannot be empty.')
+        this.database.run(
+          'UPDATE projectflow_sync_outbox SET exported_at_utc = ? WHERE event_id = ?',
+          [exportedAtUtc, eventId],
+        )
+      }
+    })
+  }
+
+  async acknowledgeSyncEvents(eventIds: readonly string[], acknowledgedAtUtc = new Date().toISOString()): Promise<void> {
+    if (eventIds.length === 0) return
+    if (eventIds.length > 5_000) throw new Error('A sync acknowledgement batch cannot exceed 5,000 events.')
+    return this.withSyncWrite(() => {
+      for (const eventId of eventIds) {
+        if (!eventId.trim()) throw new Error('A sync event ID cannot be empty.')
+        this.database.run(
+          'UPDATE projectflow_sync_outbox SET acknowledged_at_utc = ? WHERE event_id = ?',
+          [acknowledgedAtUtc, eventId],
+        )
+      }
+    })
+  }
+
+  async hasSyncReceipt(eventId: string): Promise<boolean> {
+    if (!eventId.trim()) throw new Error('A sync event ID cannot be empty.')
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT 1 FROM projectflow_sync_receipts WHERE event_id = ? LIMIT 1',
+        [eventId],
+      )[0]?.values ?? []
+      return rows.length > 0
+    })
+  }
+
+  async recordSyncReceipt(receipt: {
+    eventId: string
+    sourceDeviceId: string
+    sequence: number
+    packageId: string
+    result: 'applied' | 'conflict' | 'rejected'
+    receivedAtUtc?: string
+  }): Promise<boolean> {
+    if (!receipt.eventId.trim() || !receipt.sourceDeviceId.trim() || !receipt.packageId.trim()) {
+      throw new Error('A sync receipt requires event, source device and package IDs.')
+    }
+    if (!Number.isSafeInteger(receipt.sequence) || receipt.sequence < 1) {
+      throw new Error('A sync receipt sequence must be a positive safe integer.')
+    }
+    const receivedAtUtc = receipt.receivedAtUtc ?? new Date().toISOString()
+    return this.withSyncWrite(() => {
+      const existing = this.database.exec(
+        'SELECT event_id, source_device_id, sequence, package_id, result '
+        + 'FROM projectflow_sync_receipts WHERE event_id = ? OR (source_device_id = ? AND sequence = ?)',
+        [receipt.eventId, receipt.sourceDeviceId, receipt.sequence],
+      )[0]?.values ?? []
+      if (existing.length) {
+        const row = existing[0]
+        if (String(row[0]) !== receipt.eventId || String(row[1]) !== receipt.sourceDeviceId
+          || Number(row[2]) !== receipt.sequence) {
+          throw new Error('A device sequence has already been used by a different sync event.')
+        }
+        return false
+      }
+      this.database.run(
+        'INSERT INTO projectflow_sync_receipts '
+        + '(event_id, source_device_id, sequence, package_id, result, received_at_utc) '
+        + 'VALUES (?, ?, ?, ?, ?, ?)',
+        [receipt.eventId, receipt.sourceDeviceId, receipt.sequence, receipt.packageId, receipt.result, receivedAtUtc],
+      )
+      return true
+    })
+  }
+
+  async getSyncRecordState(collection: ProjectFlowCollectionName, entityId: string): Promise<{
+    revision: number
+    deleted: boolean
+    payloadHash: string
+    payload?: Record<string, unknown>
+    updatedAtUtc: string
+  } | undefined> {
+    if (!PROJECTFLOW_COLLECTIONS.includes(collection) || !entityId.trim()) {
+      throw new Error('A valid sync collection and record ID are required.')
+    }
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT revision, deleted, payload_hash, payload_json, updated_at_utc '
+        + 'FROM projectflow_sync_record_state WHERE collection = ? AND entity_id = ?',
+        [collection, entityId],
+      )[0]?.values ?? []
+      if (!rows.length) return undefined
+      const row = rows[0]
+      return {
+        revision: Number(row[0]),
+        deleted: Number(row[1]) === 1,
+        payloadHash: String(row[2]),
+        payload: typeof row[3] === 'string' ? JSON.parse(row[3]) as Record<string, unknown> : undefined,
+        updatedAtUtc: String(row[4]),
+      }
+    })
+  }
+
+  async setSyncRecordState(input: {
+    collection: ProjectFlowCollectionName
+    entityId: string
+    revision: number
+    deleted: boolean
+    payloadHash: string
+    payload?: Record<string, unknown>
+    updatedAtUtc?: string
+  }): Promise<void> {
+    if (!PROJECTFLOW_COLLECTIONS.includes(input.collection) || !input.entityId.trim()
+      || !Number.isSafeInteger(input.revision) || input.revision < 0 || !input.payloadHash.trim()) {
+      throw new Error('A valid sync record state is required.')
+    }
+    return this.withSyncWrite(() => {
+      this.database.run(
+        'INSERT INTO projectflow_sync_record_state '
+        + '(collection, entity_id, revision, deleted, payload_hash, payload_json, updated_at_utc) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?) '
+        + 'ON CONFLICT(collection, entity_id) DO UPDATE SET '
+        + 'revision = excluded.revision, deleted = excluded.deleted, payload_hash = excluded.payload_hash, '
+        + 'payload_json = excluded.payload_json, updated_at_utc = excluded.updated_at_utc',
+        [
+          input.collection,
+          input.entityId,
+          input.revision,
+          input.deleted ? 1 : 0,
+          input.payloadHash,
+          input.payload === undefined ? null : JSON.stringify(input.payload),
+          input.updatedAtUtc ?? new Date().toISOString(),
+        ],
+      )
+    })
+  }
+
+  async createSyncConflict(input: {
+    conflictId: string
+    eventId: string
+    collection: ProjectFlowCollectionName
+    entityId: string
+    localRevision: number
+    incomingBaseRevision: number
+    incomingRevision: number
+    localPayload?: Record<string, unknown>
+    incomingPayload?: Record<string, unknown>
+    createdAtUtc?: string
+  }): Promise<void> {
+    if (!input.conflictId.trim() || !input.eventId.trim() || !input.entityId.trim()
+      || !PROJECTFLOW_COLLECTIONS.includes(input.collection)) {
+      throw new Error('A sync conflict requires valid identifiers and a supported collection.')
+    }
+    return this.withSyncWrite(() => {
+      this.database.run(
+        'INSERT INTO projectflow_sync_conflicts '
+        + '(conflict_id, event_id, collection, entity_id, local_revision, incoming_base_revision, '
+        + 'incoming_revision, local_payload_json, incoming_payload_json, created_at_utc) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          input.conflictId,
+          input.eventId,
+          input.collection,
+          input.entityId,
+          input.localRevision,
+          input.incomingBaseRevision,
+          input.incomingRevision,
+          input.localPayload === undefined ? null : JSON.stringify(input.localPayload),
+          input.incomingPayload === undefined ? null : JSON.stringify(input.incomingPayload),
+          input.createdAtUtc ?? new Date().toISOString(),
+        ],
+      )
+    })
+  }
+
+  async listOpenSyncConflicts(limit = 100): Promise<Array<Record<string, unknown>>> {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('A positive sync conflict limit is required.')
+    const boundedLimit = Math.min(limit, 1_000)
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT conflict_id, event_id, collection, entity_id, local_revision, incoming_base_revision, '
+        + 'incoming_revision, local_payload_json, incoming_payload_json, created_at_utc, status '
+        + 'FROM projectflow_sync_conflicts WHERE status = \'open\' ORDER BY created_at_utc LIMIT ?',
+        [boundedLimit],
+      )[0]?.values ?? []
+      return rows.map(row => ({
+        conflictId: String(row[0]),
+        eventId: String(row[1]),
+        collection: String(row[2]),
+        entityId: String(row[3]),
+        localRevision: Number(row[4]),
+        incomingBaseRevision: Number(row[5]),
+        incomingRevision: Number(row[6]),
+        localPayload: typeof row[7] === 'string' ? JSON.parse(row[7]) as Record<string, unknown> : undefined,
+        incomingPayload: typeof row[8] === 'string' ? JSON.parse(row[8]) as Record<string, unknown> : undefined,
+        createdAtUtc: String(row[9]),
+        status: String(row[10]),
+      }))
+    })
+  }
+
+  async resolveSyncConflict(
+    conflictId: string,
+    resolution: 'accept-incoming' | 'keep-local' | 'manual',
+    resolvedPayload?: Record<string, unknown>,
+  ): Promise<void> {
+    if (!conflictId.trim()) throw new Error('A sync conflict ID cannot be empty.')
+    return this.withSyncWrite(() => {
+      this.database.run(
+        'UPDATE projectflow_sync_conflicts SET status = \'resolved\', resolution_payload_json = ? '
+        + 'WHERE conflict_id = ? AND status = \'open\'',
+        [resolvedPayload === undefined ? null : JSON.stringify({ resolution, payload: resolvedPayload }), conflictId],
+      )
+    })
+  }
+
+  async getSyncMetadata<T = unknown>(key: string): Promise<T | undefined> {
+    if (!key.trim()) throw new Error('A sync metadata key cannot be empty.')
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT metadata_value_json FROM projectflow_sync_metadata WHERE metadata_key = ?',
+        [key],
+      )[0]?.values ?? []
+      return rows.length ? JSON.parse(String(rows[0][0])) as T : undefined
+    })
+  }
+
+  async setSyncMetadata(key: string, value: unknown): Promise<void> {
+    if (!key.trim()) throw new Error('A sync metadata key cannot be empty.')
+    const json = JSON.stringify(value)
+    if (json === undefined) throw new Error('Sync metadata must be JSON serialisable.')
+    return this.withSyncWrite(() => {
+      this.database.run(
+        'INSERT INTO projectflow_sync_metadata (metadata_key, metadata_value_json) VALUES (?, ?) '
+        + 'ON CONFLICT(metadata_key) DO UPDATE SET metadata_value_json = excluded.metadata_value_json',
+        [key, json],
+      )
+    })
+  }
+
+  async registerSyncDevice(input: {
+    deviceId: string
+    deviceName: string
+    signerKeyId: string
+    signingPublicKeySpkiBase64: string
+    trustedAtUtc?: string
+  }): Promise<void> {
+    if (![input.deviceId, input.deviceName, input.signerKeyId, input.signingPublicKeySpkiBase64].every(value => value.trim())) {
+      throw new Error('A trusted device requires an ID, name, signing key ID and public key.')
+    }
+    return this.withSyncWrite(() => {
+      this.database.run(
+        'INSERT INTO projectflow_sync_devices '
+        + '(device_id, device_name, signer_key_id, signing_public_key_spki_base64, status, trusted_at_utc) '
+        + 'VALUES (?, ?, ?, ?, \'trusted\', ?)',
+        [
+          input.deviceId,
+          input.deviceName,
+          input.signerKeyId,
+          input.signingPublicKeySpkiBase64,
+          input.trustedAtUtc ?? new Date().toISOString(),
+        ],
+      )
+    })
+  }
+
+  async listTrustedSyncDevices(): Promise<Array<{
+    deviceId: string
+    deviceName: string
+    signerKeyId: string
+    signingPublicKeySpkiBase64: string
+    trustedAtUtc: string
+  }>> {
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT device_id, device_name, signer_key_id, signing_public_key_spki_base64, trusted_at_utc '
+        + 'FROM projectflow_sync_devices WHERE status = \'trusted\' ORDER BY trusted_at_utc',
+      )[0]?.values ?? []
+      return rows.map(row => ({
+        deviceId: String(row[0]),
+        deviceName: String(row[1]),
+        signerKeyId: String(row[2]),
+        signingPublicKeySpkiBase64: String(row[3]),
+        trustedAtUtc: String(row[4]),
+      }))
+    })
+  }
+
+  async revokeSyncDevice(deviceId: string, revokedAtUtc = new Date().toISOString()): Promise<void> {
+    if (!deviceId.trim()) throw new Error('A sync device ID cannot be empty.')
+    return this.withSyncWrite(() => {
+      this.database.run(
+        'UPDATE projectflow_sync_devices SET status = \'revoked\', revoked_at_utc = ? '
+        + 'WHERE device_id = ? AND status = \'trusted\'',
+        [revokedAtUtc, deviceId],
+      )
     })
   }
 
