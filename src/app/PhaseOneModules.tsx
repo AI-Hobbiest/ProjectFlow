@@ -118,7 +118,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
  const canCreateRecords=Boolean(createPermissionForArea(active)&&permission(createPermissionForArea(active)!))
  const canDeleteRecords=active==='Boards & Work Items'?permission('workItem.delete'):Boolean(managePermissionForArea(active)&&permission(managePermissionForArea(active)!))
  const canUnlock=canCreateRecords||rows.some(canEditRow)||canDeleteRecords
- useEffect(()=>{if(selectedUserId&&!visibleProjects.some(item=>item.id===projectId)){setEditArea(null);setProjectId(visibleProjects[0]?.id||'')}},[selectedUserId,projectId,projects,memberships,activeRole,previewAllProjects])
+ useEffect(()=>{if(selectedUserId&&projectId!==ALL_PROJECTS&&!visibleProjects.some(item=>item.id===projectId)){setEditArea(null);setProjectId(visibleProjects[0]?.id||'')}},[selectedUserId,projectId,projects,memberships,activeRole,previewAllProjects])
  useEffect(()=>{
   if(!searchTarget||searchTarget.module!==active||!searchTarget.projectId)return
   if(visibleProjects.some(item=>item.id===searchTarget.projectId)&&projectId!==searchTarget.projectId)setProjectId(searchTarget.projectId)
