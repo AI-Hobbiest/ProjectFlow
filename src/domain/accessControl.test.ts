@@ -29,21 +29,21 @@ describe('ProjectFlow access policy', () => {
     expect(roleCanReadModule('Administrator', 'Finance Management')).toBe(true)
   })
 
-  it('grants workspace-wide project visibility to Administrator, CP, DP and PMO', () => {
-    for (const workspaceRole of ['Administrator', 'Client Partner', 'Delivery Partner', 'PMO'] as const) {
+  it('grants workspace-wide project visibility only to Administrator, CP and DP', () => {
+    for (const workspaceRole of ['Administrator', 'Client Partner', 'Delivery Partner'] as const) {
       const context: AccessContext = { userId: 'wide-user', workspaceRole, projectMemberships: [] }
       expect(canAccessProject(context, 'project-a')).toBe(true)
       expect(canAccessProject(context, 'project-b')).toBe(true)
     }
     const pmo: AccessContext = { userId: 'pmo-user', workspaceRole: 'PMO', projectMemberships: [] }
-    expect(canAccessProject(pmo, 'project-a')).toBe(true)
+    expect(canAccessProject(pmo, 'project-a')).toBe(false)
   })
 
-  it('gives PMO portfolio-wide read access while keeping delivery actions read-only', () => {
+  it('gives PMO mapped-project read access while keeping delivery actions read-only', () => {
     const context: AccessContext = { userId: 'pmo-1', workspaceRole: 'PMO', projectMemberships: [{ userId: 'pmo-1', projectId: 'mapped-project', role: 'Team Member' }] }
     expect(canCreateProjects('PMO')).toBe(false)
     expect(canAccessProject(context, 'mapped-project')).toBe(true)
-    expect(canAccessProject(context, 'unmapped-project')).toBe(true)
+    expect(canAccessProject(context, 'unmapped-project')).toBe(false)
     expect(canPerform(context, 'mapped-project', 'finance.manage')).toBe(true)
     expect(canPerform(context, 'mapped-project', 'resource.read')).toBe(true)
     expect(canPerform(context, 'mapped-project', 'resource.assign')).toBe(true)
@@ -126,7 +126,7 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(context, 'any-project', 'workspace.admin')).toBe(false)
   })
 
-  it('keeps PMO portfolio visibility separate from project-role context', () => {
+  it('keeps PMO workspace access limited to mapped projects', () => {
     const context: AccessContext = {
       userId: 'multi-role-user',
       workspaceRole: 'PMO',
