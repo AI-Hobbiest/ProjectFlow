@@ -1,7 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import initSqlJs from 'sql.js'
+import type { Project } from '../../src/domain/project'
 import { SqliteProjectFlowStore } from './sqliteProjectFlowStore'
 
 let temporaryDirectory = ''
@@ -27,6 +29,26 @@ function event(overrides: Record<string, unknown> = {}): Record<string, unknown>
     revision: 1,
     record: { id: 'project-1', name: 'Project One' },
     ...overrides,
+  }
+}
+
+
+function sampleProject(id = 'project-1'): Project {
+  return {
+    id,
+    name: 'ProjectFlow sync test',
+    code: id.toUpperCase(),
+    objective: 'Test durable sync capture',
+    sponsor: '',
+    deliveryOwner: 'Owner',
+    methodology: 'Hybrid',
+    startDate: '2026-01-01',
+    targetDate: '2026-12-31',
+    priority: 'High',
+    status: 'Active',
+    health: 'Not Assessed',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
   }
 }
 
@@ -159,4 +181,160 @@ describe('ProjectFlow SQLite sync journal', () => {
     await expect(store.listPendingSyncEvents()).resolves.toHaveLength(0)
     await store.close()
   })
+  it('captures existing, changed and deleted business records into the outbox', async () => {
+    const { store } = await createStore()
+    await store.projects.insert(sampleProject())
+
+    await expect(store.configureSyncIdentity({
+      hubId: 'hub-a',
+      deviceId: 'device-a',
+      actorId: 'owner-a',
+      deviceName: 'Laptop A',
+    })).resolves.toBe(1)
+
+    const initial = await store.listPendingSyncEvents()
+    expect(initial).toHaveLength(1)
+    expect(initial[0].event).toMatchObject({
+      hubId: 'hub-a',
+      sourceDeviceId: 'device-a',
+      actorId: 'owner-a',
+      entity: 'projects',
+      entityId: 'project-1',
+      operation: 'upsert',
+      baseRevision: 0,
+      revision: 1,
+    })
+
+    await store.projects.update('project-1', {
+      name: 'Updated project name',
+      updatedAt: '2026-12-24T10:05:00.000Z',
+    })
+    await store.projects.remove('project-1')
+
+    const pending = await store.listPendingSyncEvents()
+    expect(pending).toHaveLength(3)
+    expect(pending[1].event).toMatchObject({
+      entityId: 'project-1',
+      operation: 'upsert',
+      baseRevision: 1,
+      revision: 2,
+      record: { name: 'Updated project name' },
+    })
+    expect(pending[2].event).toMatchObject({
+      entityId: 'project-1',
+      operation: 'delete',
+      baseRevision: 2,
+      revision: 3,
+    })
+    await expect(store.getSyncRecordState('projects', 'project-1')).resolves.toMatchObject({
+      revision: 3,
+      deleted: true,
+    })
+    await store.close()
+  })
+
+  it('captures multi-collection transactions as one durable sync unit', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.transaction(['projects', 'workItems'], async () => {
+      await store.projects.insert(sampleProject())
+      await store.workItems.insert({
+        id: 'work-1',
+        projectId: 'project-1',
+        title: 'Sync transaction',
+        type: 'Task',
+        status: 'Not Started',
+        owner: '',
+        dueDate: '',
+        priority: 'Medium',
+        description: '',
+        createdAt: '2026-12-24T10:00:00.000Z',
+        updatedAt: '2026-12-24T10:00:00.000Z',
+      })
+    })
+
+    const pending = await store.listPendingSyncEvents()
+    expect(pending).toHaveLength(2)
+    expect(pending.map(item => item.event.entity).sort()).toEqual(['projects', 'workItems'])
+    await store.close()
+  })
+
+  it('applies incoming events once and records durable receipts', async () => {
+    const { store } = await createStore()
+    const incoming = event()
+    await expect(store.applyIncomingSyncEvent(incoming, 'package-1')).resolves.toBe('applied')
+    await expect(store.projects.getById('project-1')).resolves.toMatchObject({
+      id: 'project-1',
+      name: 'Project One',
+    })
+    await expect(store.applyIncomingSyncEvent(incoming, 'package-1')).resolves.toBe('duplicate')
+    await expect(store.hasSyncReceipt('event-1')).resolves.toBe(true)
+    await expect(store.listPendingSyncEvents()).resolves.toHaveLength(0)
+    await store.close()
+  })
+
+  it('turns revision mismatches into conflicts without overwriting local data', async () => {
+    const { store } = await createStore()
+    await store.projects.insert(sampleProject())
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+
+    const incoming = event({
+      eventId: 'remote-event',
+      sourceDeviceId: 'device-b',
+      sequence: 1,
+      baseRevision: 0,
+      revision: 1,
+      record: { id: 'project-1', name: 'Remote version' },
+    })
+    await expect(store.applyIncomingSyncEvent(incoming, 'remote-package')).resolves.toBe('conflict')
+    await expect(store.projects.getById('project-1')).resolves.toMatchObject({
+      name: 'ProjectFlow sync test',
+    })
+    await expect(store.listOpenSyncConflicts()).resolves.toMatchObject([
+      {
+        eventId: 'remote-event',
+        localRevision: 1,
+        incomingBaseRevision: 0,
+        incomingRevision: 1,
+        incomingPayload: { name: 'Remote version' },
+      },
+    ])
+    await expect(store.hasSyncReceipt('remote-event')).resolves.toBe(true)
+    await store.close()
+  })
+
+  it('migrates a schema version 1 database without changing business rows', async () => {
+    const databasePath = join(temporaryDirectory, 'legacy', 'projectflow.sqlite')
+    await mkdir(join(temporaryDirectory, 'legacy'), { recursive: true })
+    const SQL = await initSqlJs()
+    const legacy = new SQL.Database()
+    legacy.run('PRAGMA application_id = 0x50464c57')
+    legacy.run('PRAGMA user_version = 1')
+    legacy.run(
+      'CREATE TABLE projectflow_entities ('
+      + 'collection TEXT NOT NULL, id TEXT NOT NULL, payload_json TEXT NOT NULL, '
+      + 'PRIMARY KEY (collection, id)) WITHOUT ROWID',
+    )
+    legacy.run(
+      'CREATE TABLE projectflow_metadata ('
+      + 'metadata_key TEXT PRIMARY KEY, metadata_value TEXT NOT NULL) WITHOUT ROWID',
+    )
+    legacy.run(
+      'INSERT INTO projectflow_entities (collection, id, payload_json) VALUES (?, ?, ?)',
+      ['projects', 'legacy-project', JSON.stringify(sampleProject('legacy-project'))],
+    )
+    const bytes = legacy.export()
+    legacy.close()
+    await writeFile(databasePath, bytes)
+
+    const migrated = await SqliteProjectFlowStore.open({ databasePath })
+    await expect(migrated.projects.getById('legacy-project')).resolves.toMatchObject({
+      id: 'legacy-project',
+      name: 'ProjectFlow sync test',
+    })
+    await expect(migrated.verifyIntegrity()).resolves.toEqual(['ok'])
+    await expect(migrated.listPendingSyncEvents()).resolves.toHaveLength(0)
+    await migrated.close()
+  })
+
 })
