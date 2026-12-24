@@ -20,6 +20,7 @@ interface Props {
   visibleProjects: Project[]
   moduleAccessConfig: Record<string, Record<string, boolean>>
   onNavigate: (target: GlobalSearchTarget) => void
+  onQueryChange?: (query: string) => void
 }
 const moduleForKind: Record<Exclude<GlobalSearchTarget['kind'], 'project' | 'employee' | 'user'>, { module: string; permission: Permission }> = {
   workItem: { module: 'Boards & Work Items', permission: 'workItem.read' },
@@ -35,7 +36,7 @@ const matches = (query: string, fields: unknown[]) => {
 const canOpenModule = (role: UserRole, config: Record<string, Record<string, boolean>>, module: string) =>
   config[role]?.[module] === true && roleCanReadModule(role, module)
 
-export default function GlobalSearch({ activeRole, accessContext, visibleProjects, moduleAccessConfig, onNavigate }: Props) {
+export default function GlobalSearch({ activeRole, accessContext, visibleProjects, moduleAccessConfig, onNavigate, onQueryChange }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
   const [open, setOpen] = useState(false)
@@ -147,10 +148,10 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
         placeholder="Search accessible records"
         value={query}
         onFocus={() => setOpen(true)}
-        onChange={event => { setQuery(event.target.value); setOpen(true) }}
+        onChange={event => { setQuery(event.target.value); onQueryChange?.(event.target.value); setOpen(true) }}
         onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setQuery('') } }}
       />
-      {query && <button type="button" className="global-search-clear" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); setOpen(false) }}><X size={13}/></button>}
+      {query && <button type="button" className="global-search-clear" aria-label="Clear search" onClick={() => { setQuery(''); onQueryChange?.(''); setResults([]); setOpen(false) }}><X size={13}/></button>}
     </label>
     {open && query.trim().length >= 2 && <div className="global-search-results" role="listbox" aria-label="Search results">
       {busy && <div className="global-search-empty">Searching accessible records…</div>}
