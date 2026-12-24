@@ -197,12 +197,18 @@ export function getProjectPermissions(
 ): ReadonlySet<Permission> {
   const result = new Set<Permission>()
   const projectRole = getProjectRole(context, projectId)
-  if (context.activeProjectRole && projectRole) {
-    for (const permission of grants[projectRole]) result.add(permission)
+  if (context.activeProjectRole) {
+    if (projectRole) {
+      for (const permission of grants[projectRole]) result.add(permission)
+    }
     return result
   }
   if (context.workspaceRole) {
     for (const permission of grants[context.workspaceRole]) result.add(permission)
+    return result
+  }
+  if (projectRole) {
+    for (const permission of grants[projectRole]) result.add(permission)
   }
   return result
 }
