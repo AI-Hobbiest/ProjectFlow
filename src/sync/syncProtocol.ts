@@ -240,7 +240,7 @@ function getTrustedKey(
   keys: ReadonlyMap<string, CryptoKey> | Readonly<Record<string, CryptoKey>>,
   keyId: string,
 ): CryptoKey | undefined {
-  return keys instanceof Map ? keys.get(keyId) : keys[keyId]
+  if (typeof (keys as ReadonlyMap<string, CryptoKey>).get === 'function') {\n    return (keys as ReadonlyMap<string, CryptoKey>).get(keyId)\n  }\n  return (keys as Readonly<Record<string, CryptoKey>>)[keyId]
 }
 
 function validateEncryptionKey(key: CryptoKey, usage: 'encrypt' | 'decrypt'): void {
