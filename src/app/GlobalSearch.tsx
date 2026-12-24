@@ -116,7 +116,7 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
             .filter(item => item.active !== false && projectById.has(item.projectId) && canAccessProject(accessContext, item.projectId))
             .map(item => item.userId))
           for (const user of users as WorkspaceUser[]) {
-            const canSeeUser = activeRole === 'Administrator' || scopedUserIds.has(user.id) || user.id === accessContext.userId
+            const canSeeUser = activeRole === 'Administrator' || ['Delivery Partner','Client Partner'].includes(activeRole) || scopedUserIds.has(user.id) || user.id === accessContext.userId
             if (!canSeeUser || user.status !== 'Active') continue
             if (matches(needle, [user.displayName, user.email])) {
               found.push({ kind: 'user', module: 'Administration', recordId: user.id, title: user.displayName, detail: user.email })
