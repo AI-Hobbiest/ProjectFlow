@@ -110,6 +110,30 @@ const grants: Record<UserRole, readonly Permission[]> = {
   Viewer: ['project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read'],
 }
 
+export function roleCanReadModule(role: UserRole, module: string): boolean {
+  const permissionByModule: Record<string, Permission> = {
+    'Executive Dashboard': 'project.read',
+    'My Delivery Cockpit': 'project.read',
+    'Projects & Portfolio': 'project.read',
+    'Lifecycle Management': 'project.manageLifecycle',
+    'Boards & Work Items': 'workItem.read',
+    'Timeline & Planning': 'project.read',
+    'Risk Management': 'risk.read',
+    'Governance Centre': 'governance.read',
+    'Delivery Intelligence': 'reports.read',
+    'Project Health': 'project.read',
+    'Reports & Analytics': 'reports.read',
+    'Finance Management': 'finance.read',
+    'Resource Management': 'resource.read',
+    'Administration': 'workspace.admin',
+  }
+  if (role === 'Administrator') return true
+  if (role === 'PMO' && !['Finance Management', 'Resource Management'].includes(module)) return false
+  if (module === 'Administration' && ['Client Partner', 'Delivery Partner'].includes(role)) return true
+  const required = permissionByModule[module]
+  return required ? grants[role].includes(required) : false
+}
+
 const workspaceWideRoles = new Set<WorkspaceRole>([
   'Administrator', 'Delivery Partner', 'Client Partner',
 ])
