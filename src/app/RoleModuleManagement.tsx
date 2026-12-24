@@ -13,11 +13,10 @@ const modules = [
 ]
 const roles = [...workspaceRoles, ...projectRoles] as UserRole[]
 const allEnabled = () => Object.fromEntries(modules.map(module => [module, true]))
-const noneEnabled = () => Object.fromEntries(modules.map(module => [module, false]))
 export const defaultRoleModuleConfig: RoleModuleConfig = {
   Administrator: allEnabled(),
   'Delivery Partner': Object.fromEntries(modules.map(m => [m, m !== 'Finance Management'])),
-  'Client Partner': Object.fromEntries(modules.map(m => [m, !['Finance Management','Administration'].includes(m)])),
+  'Client Partner': Object.fromEntries(modules.map(m => [m, m !== 'Finance Management'])),
   PMO: Object.fromEntries(modules.map(m => [m, ['Finance Management','Resource Management'].includes(m)])),
   'Project Manager': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'].includes(m)])),
   'Backup PM': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'].includes(m)])),
