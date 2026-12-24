@@ -105,8 +105,11 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
             : new Set((allocations as ResourceAllocation[]).filter(allocation => permittedProjectIds.has(allocation.projectId)).map(allocation => allocation.employeeId))
           for (const employee of employees as Employee[]) {
             if (!permittedEmployeeIds.has(employee.id)) continue
-            if (matches(needle, [employee.employeeCode, employee.fullName, employee.email, employee.department, employee.designation, employee.skills])) {
-              found.push({ kind: 'employee', module: 'Resource Management', recordId: employee.id, title: employee.fullName, detail: [employee.employeeCode, employee.department, employee.designation].filter(Boolean).join(' · ') })
+            const searchableEmployeeFields = poolAccess
+              ? [employee.employeeCode, employee.fullName, employee.email, employee.department, employee.designation, employee.skills]
+              : [employee.fullName]
+            if (matches(needle, searchableEmployeeFields)) {
+              found.push({ kind: 'employee', module: 'Resource Management', recordId: employee.id, title: employee.fullName, detail: poolAccess ? [employee.employeeCode, employee.department, employee.designation].filter(Boolean).join(' · ') : 'Assigned resource · Project-scoped view' })
             }
           }
         }
@@ -116,7 +119,7 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
             .filter(item => item.active !== false && projectById.has(item.projectId) && canAccessProject(accessContext, item.projectId))
             .map(item => item.userId))
           for (const user of users as WorkspaceUser[]) {
-            const canSeeUser = activeRole === 'Administrator' || ['Delivery Partner','Client Partner'].includes(activeRole) || scopedUserIds.has(user.id) || user.id === accessContext.userId
+            const canSeeUser = activeRole === 'Administrator' && (scopedUserIds.has(user.id) || user.id === accessContext.userId || activeRole === 'Administrator')
             if (!canSeeUser || user.status !== 'Active') continue
             if (matches(needle, [user.displayName, user.email])) {
               found.push({ kind: 'user', module: 'Administration', recordId: user.id, title: user.displayName, detail: user.email })
