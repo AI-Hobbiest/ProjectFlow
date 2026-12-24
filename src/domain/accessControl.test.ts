@@ -19,6 +19,15 @@ describe('ProjectFlow access policy', () => {
     expect(canCreateProjects('Client Partner')).toBe(true)
   })
 
+  it('does not allow module visibility to exceed the role read permissions', () => {
+    expect(roleCanReadModule('PMO', 'Finance Management')).toBe(true)
+    expect(roleCanReadModule('PMO', 'Resource Management')).toBe(true)
+    expect(roleCanReadModule('PMO', 'Governance Centre')).toBe(false)
+    expect(roleCanReadModule('Team Member', 'Boards & Work Items')).toBe(true)
+    expect(roleCanReadModule('Team Member', 'Risk Management')).toBe(false)
+    expect(roleCanReadModule('Administrator', 'Finance Management')).toBe(true)
+  })
+
   it('grants all-project visibility only to Administrator, Client Partner and Delivery Partner', () => {
     for (const workspaceRole of ['Administrator', 'Client Partner', 'Delivery Partner'] as const) {
       const context: AccessContext = { userId: 'wide-user', workspaceRole, projectMemberships: [] }
