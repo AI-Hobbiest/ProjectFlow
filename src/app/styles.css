@@ -2246,3 +2246,49 @@ body :where(p,li,dd,dt){line-height:1.55}
 .app-shell.theme-light .command-sidebar .command-nav .command-nav-item.active:hover .command-nav-label{
   color:#3f347e !important;
 }
+
+
+/* Project profile: structured delivery health and project context */
+.profile-health-overview{margin:20px 0 16px;padding:24px}
+.profile-section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:18px}
+.profile-section-heading h2{font-size:17px;color:#263449;margin:5px 0 5px}
+.profile-section-heading>svg{color:#8b96aa;flex-shrink:0;margin-top:4px}
+.profile-section-heading p{font-size:12px;color:#8994a5;line-height:1.5;margin:0}
+.profile-assessed-at{display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:170px}
+.profile-assessed-at span,.profile-timeline-dates span{font-size:9px;letter-spacing:.7px;font-weight:750;color:#8b96a5}
+.profile-assessed-at strong{font-size:11px;color:#526176;text-align:right}
+.profile-health-explanation{padding:13px 15px;border:1px solid #e7eaf2;border-left:3px solid #7b88d8;border-radius:8px;background:#f8f9fd;color:#46536a;font-size:12px;line-height:1.65}
+.profile-health-coverage,.profile-health-signals{margin-top:22px}
+.profile-subheading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:11px}
+.profile-subheading h3{font-size:12px;color:#344054;margin:0;font-weight:750}
+.profile-subheading>span{font-size:10px;color:#929cab}
+.profile-health-coverage ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.profile-health-coverage li{display:flex;align-items:flex-start;gap:9px;padding:10px 11px;border:1px solid #edf0f4;border-radius:8px;background:#fcfcfd;color:#5d697b;font-size:11px;line-height:1.5;min-width:0}
+.coverage-marker{width:7px;height:7px;border-radius:50%;background:#9aa5b5;flex-shrink:0;margin-top:4px}
+.profile-health-signal-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.profile-health-signal-list article{border:1px solid #e8ebf1;border-radius:9px;padding:14px;min-width:0;background:#fff}
+.profile-health-signal-list article.warning{border-left:3px solid #d9a441}
+.profile-health-signal-list article.critical{border-left:3px solid #d66b68}
+.profile-signal-topline,.profile-signal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.profile-signal-topline strong{font-size:12px;color:#344054}
+.profile-signal-severity{font-size:9px;font-weight:750;text-transform:uppercase;letter-spacing:.45px;border-radius:20px;padding:4px 7px;white-space:nowrap}
+.profile-signal-severity.warning{color:#936515;background:#fff5df}
+.profile-signal-severity.critical{color:#a83d3a;background:#fff0ef}
+.profile-health-signal-list article>p{font-size:11px;line-height:1.55;color:#536176;margin:10px 0 5px}
+.profile-health-signal-list article>small{font-size:10px;line-height:1.5;color:#929cab;display:block}
+.profile-signal-footer{margin-top:12px;padding-top:10px;border-top:1px solid #f0f1f4;flex-wrap:wrap}
+.profile-signal-footer>span{font-size:10px;color:#788497}
+.profile-signal-footer .text-button{display:inline-flex;align-items:center;gap:4px;font-size:10px}
+.profile-no-signals{display:flex;align-items:center;gap:9px;padding:14px;border:1px solid #dceee4;border-radius:8px;background:#f5fbf7;color:#397552;font-size:11px}
+.profile-context-grid{margin-bottom:15px}
+.profile-context-card{padding:22px}
+.profile-context-card .profile-section-heading{margin-bottom:20px}
+.profile-context-card dl{display:grid;grid-template-columns:minmax(112px, .7fr) minmax(0,1.5fr);gap:13px 14px}
+.profile-context-card dl dt,.profile-timeline-meta dt{font-size:11px;color:#8b96a5}
+.profile-context-card dl dd,.profile-timeline-meta dd{font-size:11px;color:#465366;line-height:1.55;margin:0;overflow-wrap:anywhere}
+.profile-timeline-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.profile-timeline-dates>div{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid #e9edf3;border-radius:8px;background:#fafbfd;min-width:0}
+.profile-timeline-dates strong{font-size:13px;color:#344054;overflow-wrap:anywhere}
+.profile-timeline-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0 0;padding-top:14px;border-top:1px solid #edf0f4}
+@media(max-width:850px){.profile-health-coverage ul,.profile-health-signal-list{grid-template-columns:1fr}.profile-assessed-at{min-width:0}}
+@media(max-width:560px){.profile-health-overview,.profile-context-card{padding:16px}.profile-section-heading{flex-direction:column}.profile-assessed-at{align-items:flex-start}.profile-assessed-at strong{text-align:left}.profile-context-card dl{grid-template-columns:1fr;gap:5px}.profile-context-card dl dd{margin-bottom:8px}.profile-timeline-dates{grid-template-columns:1fr}}
