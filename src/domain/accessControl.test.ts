@@ -29,14 +29,14 @@ describe('ProjectFlow access policy', () => {
     expect(roleCanReadModule('Administrator', 'Finance Management')).toBe(true)
   })
 
-  it('grants all-project visibility only to Administrator, Client Partner and Delivery Partner', () => {
-    for (const workspaceRole of ['Administrator', 'Client Partner', 'Delivery Partner'] as const) {
+  it('grants workspace-wide project visibility to Administrator, CP, DP and PMO', () => {
+    for (const workspaceRole of ['Administrator', 'Client Partner', 'Delivery Partner', 'PMO'] as const) {
       const context: AccessContext = { userId: 'wide-user', workspaceRole, projectMemberships: [] }
       expect(canAccessProject(context, 'project-a')).toBe(true)
       expect(canAccessProject(context, 'project-b')).toBe(true)
     }
     const pmo: AccessContext = { userId: 'pmo-user', workspaceRole: 'PMO', projectMemberships: [] }
-    expect(canAccessProject(pmo, 'project-a')).toBe(false)
+    expect(canAccessProject(pmo, 'project-a')).toBe(true)
   })
 
   it('gives PMO portfolio-wide read access while keeping delivery actions read-only', () => {
@@ -61,6 +61,21 @@ describe('ProjectFlow access policy', () => {
     const primary = getProjectPermissions(member('Project Manager'), 'project-a')
     const backup = getProjectPermissions(member('Backup PM'), 'project-a')
     expect([...backup].sort()).toEqual([...primary].sort())
+  })
+
+  it('uses the selected project role only on the project where a PMO user is assigned as PM', () => {
+    const context: AccessContext = {
+      userId: 'pmo-pm-user',
+      activeProjectRole: 'Project Manager',
+      projectMemberships: [
+        { userId: 'pmo-pm-user', projectId: 'project-a', role: 'Project Manager' },
+      ],
+    }
+    expect(canAccessProject(context, 'project-a')).toBe(true)
+    expect(canAccessProject(context, 'project-b')).toBe(false)
+    expect(canPerform(context, 'project-a', 'project.edit')).toBe(true)
+    expect(canPerform(context, 'project-b', 'project.edit')).toBe(false)
+    expect(canPerform(context, 'project-a', 'workspace.admin')).toBe(false)
   })
 
   it('limits Backup PM access to projects where the user is assigned', () => {
