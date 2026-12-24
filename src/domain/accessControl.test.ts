@@ -111,7 +111,7 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(context, 'any-project', 'workspace.admin')).toBe(false)
   })
 
-  it('uses PMO workspace permissions only within mapped projects', () => {
+  it('keeps PMO portfolio visibility separate from project-role context', () => {
     const context: AccessContext = {
       userId: 'multi-role-user',
       workspaceRole: 'PMO',
