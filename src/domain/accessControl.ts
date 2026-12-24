@@ -212,7 +212,7 @@ export function canPerform(
   projectId: string,
   permission: Permission,
 ): boolean {
-  if (context.workspaceRole === 'Administrator') return allPermissions.has(permission)
+  if (!context.activeProjectRole && context.workspaceRole === 'Administrator') return allPermissions.has(permission)
   return canAccessProject(context, projectId)
     && getProjectPermissions(context, projectId).has(permission)
 }
