@@ -23,7 +23,7 @@ describe('ProjectFlow access policy', () => {
   it('does not allow module visibility to exceed the role read permissions', () => {
     expect(roleCanReadModule('PMO', 'Finance Management')).toBe(true)
     expect(roleCanReadModule('PMO', 'Resource Management')).toBe(true)
-    expect(roleCanReadModule('PMO', 'Governance Centre')).toBe(false)
+    expect(roleCanReadModule('PMO', 'Governance Centre')).toBe(true)
     expect(roleCanReadModule('Team Member', 'Boards & Work Items')).toBe(true)
     expect(roleCanReadModule('Team Member', 'Risk Management')).toBe(false)
     expect(roleCanReadModule('Administrator', 'Finance Management')).toBe(true)
@@ -39,17 +39,21 @@ describe('ProjectFlow access policy', () => {
     expect(canAccessProject(pmo, 'project-a')).toBe(false)
   })
 
-  it('limits PMO to mapped projects and finance/resourcing permissions', () => {
+  it('gives PMO portfolio-wide read access while keeping delivery actions read-only', () => {
     const context: AccessContext = { userId: 'pmo-1', workspaceRole: 'PMO', projectMemberships: [{ userId: 'pmo-1', projectId: 'mapped-project', role: 'Team Member' }] }
     expect(canCreateProjects('PMO')).toBe(false)
     expect(canAccessProject(context, 'mapped-project')).toBe(true)
-    expect(canAccessProject(context, 'unmapped-project')).toBe(false)
+    expect(canAccessProject(context, 'unmapped-project')).toBe(true)
     expect(canPerform(context, 'mapped-project', 'finance.manage')).toBe(true)
     expect(canPerform(context, 'mapped-project', 'resource.read')).toBe(true)
     expect(canPerform(context, 'mapped-project', 'resource.assign')).toBe(true)
-    expect(canPerform(context, 'mapped-project', 'workItem.read')).toBe(false)
-    expect(canPerform(context, 'mapped-project', 'risk.read')).toBe(false)
-    expect(canPerform(context, 'mapped-project', 'governance.read')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'workItem.read')).toBe(true)
+    expect(canPerform(context, 'mapped-project', 'risk.read')).toBe(true)
+    expect(canPerform(context, 'mapped-project', 'governance.read')).toBe(true)
+    expect(canPerform(context, 'mapped-project', 'workItem.create')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'risk.manage')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'governance.manage')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'approval.review')).toBe(false)
     expect(canPerform(context, 'mapped-project', 'project.create')).toBe(false)
   })
 
@@ -117,7 +121,7 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(context, 'project-a', 'finance.manage')).toBe(true)
     expect(canPerform(context, 'project-a', 'resource.assign')).toBe(true)
     expect(canPerform(context, 'project-a', 'workItem.read')).toBe(false)
-    expect(canPerform(context, 'project-b', 'finance.manage')).toBe(false)
+    expect(canPerform(context, 'project-b', 'finance.manage')).toBe(true)
   })
 })
 
