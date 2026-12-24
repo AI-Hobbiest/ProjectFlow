@@ -20,16 +20,17 @@ describe('ProjectFlow access policy', () => {
   })
 
   it('prevents PMO from creating projects while granting finance and PMO access', () => {
-    const context: AccessContext = { userId: 'pmo-1', workspaceRole: 'PMO', projectMemberships: [] }
+    const context: AccessContext = { userId: 'pmo-1', workspaceRole: 'PMO', projectMemberships: [{ userId: 'pmo-1', projectId: 'mapped-project', role: 'Team Member' }] }
     expect(canCreateProjects('PMO')).toBe(false)
-    expect(canAccessProject(context, 'any-project')).toBe(true)
-    expect(canPerform(context, 'any-project', 'finance.manage')).toBe(true)
-    expect(canPerform(context, 'any-project', 'resource.read')).toBe(true)
-    expect(canPerform(context, 'any-project', 'resource.assign')).toBe(true)
-    expect(canPerform(context, 'any-project', 'workItem.read')).toBe(false)
-    expect(canPerform(context, 'any-project', 'risk.read')).toBe(false)
-    expect(canPerform(context, 'any-project', 'governance.read')).toBe(false)
-    expect(canPerform(context, 'any-project', 'project.create')).toBe(false)
+    expect(canAccessProject(context, 'mapped-project')).toBe(true)
+    expect(canAccessProject(context, 'unmapped-project')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'finance.manage')).toBe(true)
+    expect(canPerform(context, 'mapped-project', 'resource.read')).toBe(true)
+    expect(canPerform(context, 'mapped-project', 'resource.assign')).toBe(true)
+    expect(canPerform(context, 'mapped-project', 'workItem.read')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'risk.read')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'governance.read')).toBe(false)
+    expect(canPerform(context, 'mapped-project', 'project.create')).toBe(false)
   })
 
   it('gives Backup PM exactly the same project permissions as Project Manager', () => {
