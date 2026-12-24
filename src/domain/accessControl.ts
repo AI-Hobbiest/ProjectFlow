@@ -111,7 +111,7 @@ const grants: Record<UserRole, readonly Permission[]> = {
 }
 
 const workspaceWideRoles = new Set<WorkspaceRole>([
-  'Administrator', 'Delivery Partner', 'Client Partner', 'PMO',
+  'Administrator', 'Delivery Partner', 'Client Partner',
 ])
 
 export function hasWorkspaceWideProjectAccess(role?: WorkspaceRole): boolean {
@@ -135,7 +135,7 @@ export function getProjectRole(
         && membership.role === context.activeProjectRole,
     ) ? context.activeProjectRole : undefined
   }
-  if (context.workspaceRole) return undefined
+  if (context.workspaceRole && hasWorkspaceWideProjectAccess(context.workspaceRole)) return undefined
   return context.projectMemberships.find(
     membership => membership.projectId === projectId
       && membership.userId === context.userId
@@ -144,7 +144,7 @@ export function getProjectRole(
 }
 
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
-  if (context.workspaceRole) return hasWorkspaceWideProjectAccess(context.workspaceRole)
+  if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
   if (context.activeProjectRole && context.previewAllProjects) return true
   return getProjectRole(context, projectId) !== undefined
 }
