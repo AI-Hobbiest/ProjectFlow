@@ -36,20 +36,6 @@ const navigation = [
   { label: 'Administration', icon: Settings2, group: 'SETUP', tone:'slate' },
 ]
 
-const roleNavigation: Record<UserRole, string[]> = {
-  Administrator: navigation.map(item => item.label),
-  'Delivery Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management','Administration'],
-  'Client Partner': ['Executive Dashboard','My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management','Administration'],
-  PMO: ['Finance Management','Resource Management'],
-  'Project Manager': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Backup PM': ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'],
-  'Team Member': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
-  'Business Analyst': ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Risk Management','Governance Centre','Reports & Analytics'],
-  Developer: ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
-  Tester: ['My Delivery Cockpit','Projects & Portfolio','Boards & Work Items','Timeline & Planning'],
-  Viewer: ['Projects & Portfolio','Boards & Work Items','Risk Management','Governance Centre','Reports & Analytics'],
-}
-
 const emptyInput: ProjectInput = {
   name: '', code: '', objective: '', sponsor: '', deliveryOwner: '',
   methodology: 'Hybrid', startDate: '', targetDate: '', priority: 'Medium',
