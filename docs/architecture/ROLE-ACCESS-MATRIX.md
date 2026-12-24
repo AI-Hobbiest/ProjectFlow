@@ -2,12 +2,12 @@
 
 ## Scope model
 
-ProjectFlow uses two permission scopes:
+ProjectFlow separates authority, module visibility and project scope:
 
-- **Workspace roles** apply across the portfolio.
-- **Project roles** apply only to projects where the user has an active membership.
-
-A user's effective project permissions are the union of their workspace-role grants and their active membership role for the requested project.
+- **Workspace roles** define portfolio/workspace authority. Administrator, Delivery Partner and Client Partner have workspace-wide project scope; PMO project visibility is limited to projects where the PMO user has an active project assignment.
+- **Project roles** define project-level authority and apply only to projects where the user has that exact active membership.
+- **Module configuration** controls which workspaces a role can open. It cannot grant write, approval or administration permissions absent from the permission policy.
+- **Active role context** selects either a workspace role or a project role at a time. Workspace and project-role grants are not unioned. Switching from DP/CP/PMO/Administrator to PM or Backup PM limits the view and actions to projects mapped to that selected project role.
 
 ## Role matrix
 
@@ -16,11 +16,15 @@ A user's effective project permissions are the union of their workspace-role gra
 | Administrator | Entire workspace | Yes | System administration and all permissions |
 | Delivery Partner | All projects | Yes | Delivery oversight, project setup, resource allocation and delivery governance |
 | Client Partner | All projects | Yes | Client portfolio oversight, project setup, resource allocation and delivery governance |
-| PMO | All projects | No | Finance, PMO governance, portfolio reporting and oversight |
+| PMO | Mapped active projects only | No | Finance, PMO governance, portfolio reporting and read-only access to enabled delivery modules |
 | Project Manager | Assigned projects | No | Full project-level delivery management |
 | Backup PM | Explicitly assigned projects only | No | Exactly the same project-level permissions as the Project Manager |
 | Team Member | Assigned projects | No | Read project context and update assigned work |
 | Viewer | Assigned projects | No | Read-only project visibility |
+
+## Dual-role rule
+
+Any workspace role may coexist with one or more project roles. Examples include a Delivery Partner or Client Partner acting as Project Manager on a specific project, as well as PMO acting as PM. The role switcher offers workspace roles held by the user and project roles held on the selected project. In portfolio context, a project role may be selected when the user has at least one active assignment for it; the resulting project list contains only projects where that exact role is active. Selecting a project role never inherits workspace-wide authority, even for an Administrator.
 
 ## Backup PM rule
 
@@ -59,7 +63,7 @@ Administration contains application user access and project role assignment. Emp
 
 ## Read-only default and access preview
 
-Delivery modules now load records in read-only mode. The toolbar provides an explicit **UPDATE** control; it is enabled only when the selected preview identity has a relevant write permission. Create, edit, delete, status-change and work-item import handlers also check the permission policy and update-mode state. The project selector is scoped to projects accessible to the selected preview identity. Team Members can edit only work items whose owner matches their directory display name or email; they cannot create or delete work items. PMO remains read-only in delivery modules.
+Delivery modules now load records in read-only mode. The toolbar provides an explicit **UPDATE** control; it is enabled only when the selected preview identity has a relevant write permission. Create, edit, delete, status-change and work-item import handlers also check the permission policy and update-mode state. The project selector is scoped to projects accessible to the selected preview identity. Team Members can edit only work items whose owner matches their directory display name or email; they cannot create or delete work items. PMO remains read-only in enabled delivery modules and only within mapped projects.
 
 The selected directory user is labelled **Access preview — not sign-in**. It is a local testing aid only and must never be treated as proof of identity. A person with access to the browser can change the preview identity or inspect/modify IndexedDB. User and role administration also opens read-only and requires its own UPDATE control before local changes.
 
@@ -76,3 +80,13 @@ Resource Management maintains the employee master separately from application ac
 Allocations capture employee, project, project assignment, allocation percentage, effective dates and status. Non-completed overlapping allocations for the same employee are validated so their combined allocation cannot exceed 100%. Current utilisation counts Active allocations whose date range includes the current date. Employee deactivation preserves allocation history.
 
 Project create/edit also captures one Project Manager and one Backup PM. Saving leadership assignments deactivates replaced assignments and retains their history. The portfolio register and project profile display the assigned leadership.
+
+## Permission-aware global search
+
+The current edition provides deterministic local text search across projects, work items, lifecycle stages, milestones, risks, governance records, employee records and application users. Search results are filtered by the active role's module visibility, read permission and project scope before display. A Project Manager or Backup PM cannot search records outside projects with that exact active assignment. Project-scoped employee search returns only the employee identity already exposed through an allocation in scope; organisation-wide employee details remain restricted to resource-pool administrators. User records are searchable only in the Administrator's User Management context.
+
+Bot-based, AI-assisted and conversational search are explicitly deferred to a later edition.
+
+## Portfolio selection
+
+Applicable delivery, control and reporting workspaces support an ALL PROJECTS view when more than one project is visible to the active role. This is the aggregate of only those visible projects. It is read-only; selecting an individual project restores its normal role-authorized update behaviour.
