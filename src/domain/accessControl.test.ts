@@ -87,7 +87,7 @@ describe('ProjectFlow access policy', () => {
     expect(canPerform(context, 'any-project', 'workspace.admin')).toBe(false)
   })
 
-  it('does not combine a selected workspace role with other project memberships', () => {
+  it('uses PMO workspace permissions only within mapped projects', () => {
     const context: AccessContext = {
       userId: 'multi-role-user',
       workspaceRole: 'PMO',
@@ -95,7 +95,9 @@ describe('ProjectFlow access policy', () => {
     }
     expect(canAccessProject(context, 'project-a')).toBe(true)
     expect(canPerform(context, 'project-a', 'finance.manage')).toBe(true)
-    expect(canPerform(context, 'project-a', 'resource.assign')).toBe(false)
+    expect(canPerform(context, 'project-a', 'resource.assign')).toBe(true)
+    expect(canPerform(context, 'project-a', 'workItem.read')).toBe(false)
+    expect(canPerform(context, 'project-b', 'finance.manage')).toBe(false)
   })
 })
 
