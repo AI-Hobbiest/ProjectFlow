@@ -19,7 +19,17 @@ describe('ProjectFlow access policy', () => {
     expect(canCreateProjects('Client Partner')).toBe(true)
   })
 
-  it('prevents PMO from creating projects while granting finance and PMO access', () => {
+  it('grants all-project visibility only to Administrator, Client Partner and Delivery Partner', () => {
+    for (const workspaceRole of ['Administrator', 'Client Partner', 'Delivery Partner'] as const) {
+      const context: AccessContext = { userId: 'wide-user', workspaceRole, projectMemberships: [] }
+      expect(canAccessProject(context, 'project-a')).toBe(true)
+      expect(canAccessProject(context, 'project-b')).toBe(true)
+    }
+    const pmo: AccessContext = { userId: 'pmo-user', workspaceRole: 'PMO', projectMemberships: [] }
+    expect(canAccessProject(pmo, 'project-a')).toBe(false)
+  })
+
+  it('limits PMO to mapped projects and finance/resourcing permissions', () => {
     const context: AccessContext = { userId: 'pmo-1', workspaceRole: 'PMO', projectMemberships: [{ userId: 'pmo-1', projectId: 'mapped-project', role: 'Team Member' }] }
     expect(canCreateProjects('PMO')).toBe(false)
     expect(canAccessProject(context, 'mapped-project')).toBe(true)
