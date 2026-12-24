@@ -167,6 +167,25 @@ export function getProjectRole(
   )?.role
 }
 
+/**
+ * Returns only roles actually held by the user. In a project profile, project
+ * role choices are restricted to active memberships on that exact project.
+ * Workspace roles and project roles remain separate operating contexts.
+ */
+export function getAvailableRoles(
+  assignedWorkspaceRoles: readonly WorkspaceRole[],
+  memberships: readonly ProjectMembership[],
+  userId: string,
+  projectId?: string,
+): UserRole[] {
+  const assignedProjectRoles = memberships
+    .filter(item => item.userId === userId
+      && item.active !== false
+      && (!projectId || item.projectId === projectId))
+    .map(item => item.role)
+  return [...new Set<UserRole>([...assignedWorkspaceRoles, ...assignedProjectRoles])]
+}
+
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
   if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
   if (context.activeProjectRole && context.previewAllProjects) return true
