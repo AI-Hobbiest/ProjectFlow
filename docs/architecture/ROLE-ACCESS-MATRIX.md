@@ -28,7 +28,7 @@ Backup PM is a project membership role, not a workspace-wide role. The user rece
 
 ## Permission boundaries
 
-- PMO can access portfolio-wide project context and finance/PMO functions, but cannot create projects or manage delivery execution by virtue of the PMO role.
+- PMO can access project context only for projects where the user has an active mapping. PMO can read enabled delivery modules but cannot manage delivery execution by virtue of the PMO role. Its Finance and Resource Management permissions remain within mapped project scope.
 - Delivery Partner and Client Partner can create projects and manage delivery across the portfolio.
 - Project Manager and Backup PM can manage project members, lifecycle, work items, resources, risks, governance, approvals and project reports within their assigned projects.
 - Team Member cannot delete work items or manage project setup.
