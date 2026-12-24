@@ -207,6 +207,16 @@ export function getProjectPermissions(
   return result
 }
 
+/** Search has the same project and permission boundary as opening the record directly. */
+export function canSearchProjectRecord(
+  context: AccessContext,
+  projectId: string,
+  permission: Permission,
+  moduleVisible: boolean,
+): boolean {
+  return moduleVisible && canAccessProject(context, projectId) && canPerform(context, projectId, permission)
+}
+
 export function canPerform(
   context: AccessContext,
   projectId: string,
