@@ -41,7 +41,7 @@ const table=(name:FlowCollectionName)=>dexieProjectFlowStore[name]
 const ALL_PROJECTS='__ALL_PROJECTS__'
 const now=()=>new Date().toISOString()
 const make=(projectId:string,title:string,type:string,extra:Partial<FlowRecord>={}):FlowRecord=>({id:crypto.randomUUID(),projectId,title,type,status:'Not Started',owner:'',dueDate:'',priority:'Medium',description:'',createdAt:now(),updatedAt:now(),...extra})
-export default function PhaseOneModules({area,onProjects,selectedUserId,activeRole,actorName,previewAllProjects=false,onDirectoryChanged,searchTarget=null,adminSection='Role & Module Management',resourceSection='Employee Directory'}:{area:string;onProjects:()=>void;selectedUserId:string;activeRole:UserRole;actorName?:string;previewAllProjects?:boolean;onDirectoryChanged?:()=>void|Promise<void>;searchTarget?:GlobalSearchTarget|null;adminSection?:string;resourceSection?:string}){
+export default function PhaseOneModules({area,onProjects,selectedUserId,activeRole,actorName,previewAllProjects=false,onDirectoryChanged,searchTarget=null,adminSection='Role & Module Management',resourceSection='Employee Directory'}:{area:string;onProjects:()=>void;selectedUserId:string;activeRole:UserRole;actorName?:string;previewAllProjects?:boolean;onDirectoryChanged?:()=>void|Promise<void>;searchTarget?:GlobalSearchTarget|null;adminSection?:string;resourceSection?:'Employee Directory'|'Project Allocations'|'Capacity Planning'}){
  const active=(areas.includes(area as Area)?area:'Lifecycle Management') as Area
  const [projects,setProjects]=useState<Project[]>([])
  const [directoryUsers,setDirectoryUsers]=useState<WorkspaceUser[]>([])
