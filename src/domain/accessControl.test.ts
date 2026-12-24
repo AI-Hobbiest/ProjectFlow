@@ -24,6 +24,11 @@ describe('ProjectFlow access policy', () => {
     expect(canCreateProjects('PMO')).toBe(false)
     expect(canAccessProject(context, 'any-project')).toBe(true)
     expect(canPerform(context, 'any-project', 'finance.manage')).toBe(true)
+    expect(canPerform(context, 'any-project', 'resource.read')).toBe(true)
+    expect(canPerform(context, 'any-project', 'resource.assign')).toBe(true)
+    expect(canPerform(context, 'any-project', 'workItem.read')).toBe(false)
+    expect(canPerform(context, 'any-project', 'risk.read')).toBe(false)
+    expect(canPerform(context, 'any-project', 'governance.read')).toBe(false)
     expect(canPerform(context, 'any-project', 'project.create')).toBe(false)
   })
 
