@@ -37,7 +37,7 @@ const readConfig = (value: string): RoleModuleConfig => {
   } catch { return defaultRoleModuleConfig }
 }
 
-export default function RoleModuleManagement({ activeRole, onChanged }: { activeRole: UserRole; onChanged?: () => void | Promise<void> }) {
+export default function RoleModuleManagement({ activeRole, actorName, onChanged }: { activeRole: UserRole; actorName?: string; onChanged?: () => void | Promise<void> }) {
   const canConfigure = activeRole === 'Administrator' || activeRole === 'Client Partner' || activeRole === 'Delivery Partner'
   const [selectedRole, setSelectedRole] = useState<UserRole>('PMO')
   const [config, setConfig] = useState<RoleModuleConfig>(defaultRoleModuleConfig)
@@ -71,9 +71,11 @@ export default function RoleModuleManagement({ activeRole, onChanged }: { active
     try {
       const safeConfig = { ...config, Administrator: allEnabled() }
       const now = new Date().toISOString()
+      const changedModules = modules.filter(module => config[selectedRole]?.[module] !== savedConfig[selectedRole]?.[module])
+      const changeSummary = changedModules.map(module => `${module} ${config[selectedRole]?.[module] ? 'enabled' : 'disabled'}`).join(', ')
       await dexieProjectFlowStore.audit.insert({
         id: crypto.randomUUID(), projectId: '__workspace__', type: 'role-module-config',
-        title: `Role access updated · ${selectedRole}`, status: 'Saved', owner: activeRole,
+        title: `Role access updated · ${selectedRole} · ${changeSummary || 'settings saved'}`, status: 'Saved', owner: actorName || activeRole,
         dueDate: '', priority: 'Normal',
         description: JSON.stringify(safeConfig), createdAt: now, updatedAt: now,
       })
