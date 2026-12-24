@@ -75,9 +75,10 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const refresh = async () => {
     setLoading(true)
     try {
-      const [projectRows, userRows, membershipRows, workItems, milestones, risks] = await Promise.all([
+      const [projectRows, userRows, membershipRows, workItems, milestones, risks, accessRows] = await Promise.all([
         projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list(),
         dexieProjectFlowStore.workItems.list(), dexieProjectFlowStore.milestones.list(), dexieProjectFlowStore.risks.list(),
+        dexieProjectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' }),
       ])
       const assessments = Object.fromEntries(projectRows.map(project => [
         project.id,
@@ -87,7 +88,12 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           risks.filter(row => row.projectId === project.id) as FlowRecord[],
         ),
       ]))
-      const savedAccess = accessRows[0]?.description\n      if (savedAccess) { try { setModuleAccessConfig({ ...defaultRoleModuleConfig, ...JSON.parse(savedAccess) }) } catch { setModuleAccessConfig(defaultRoleModuleConfig) } }\n      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
+      const savedAccess = accessRows[0]?.description
+      if (savedAccess) {
+        try { setModuleAccessConfig({ ...defaultRoleModuleConfig, ...JSON.parse(savedAccess) }) }
+        catch { setModuleAccessConfig(defaultRoleModuleConfig) }
+      }
+      setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
     }
     catch { setError('Could not read the local project store. Please refresh the page.') }
     finally { setLoading(false) }
