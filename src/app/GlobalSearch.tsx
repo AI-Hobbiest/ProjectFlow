@@ -137,6 +137,7 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
     onNavigate(result)
     setOpen(false)
     setQuery('')
+    onQueryChange?.('')
     setResults([])
   }
 
@@ -149,7 +150,7 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
         value={query}
         onFocus={() => setOpen(true)}
         onChange={event => { setQuery(event.target.value); onQueryChange?.(event.target.value); setOpen(true) }}
-        onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setQuery('') } }}
+        onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setQuery(''); onQueryChange?.('') } }}
       />
       {query && <button type="button" className="global-search-clear" aria-label="Clear search" onClick={() => { setQuery(''); onQueryChange?.(''); setResults([]); setOpen(false) }}><X size={13}/></button>}
     </label>
