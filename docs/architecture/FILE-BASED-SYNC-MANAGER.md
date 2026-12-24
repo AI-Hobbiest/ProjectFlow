@@ -125,3 +125,22 @@ An offline installation cannot learn about a new account disablement or role rev
 9. Browser SQLite file integration for GitHub Pages and local runtime, with browser compatibility and persistence tests.
 
 The first increment is infrastructure only. It does not activate sync, change the deployed GitHub Pages storage engine, provision accounts, enable encryption for the live database or claim the full multi-device workflow is ready.
+
+## 10. Current implementation status in the integration branch
+
+The following low-level foundations are present in the integration branch:
+- The versioned package codec and user-level scheduler are implemented with unit tests.
+- SQLite schema version 2 adds the durable outbox, receipt/replay registry, record revision/tombstone state, conflict snapshots, trusted-device records and sync metadata.
+- When a local SQLite store has an explicitly configured hub/device/actor identity, business writes are captured as outbox events in the same SQLite transaction. Existing rows are snapshotted when that identity is first configured.
+- A low-level incoming-event application method performs payload/revision checks, records receipts and preserves conflicts instead of blindly overwriting a mismatched local record.
+- Version 1 SQLite business databases are migrated additively; existing business rows are preserved.
+
+These foundations are **not yet an active end-to-end sync feature**:
+- The hosted React application continues to use the existing Dexie v5 store and browser authentication path. The SQLite store and sync journal are not selected by the hosted UI.
+- The local runtime does not yet wire sync identity into authenticated Owner/device setup, and the running UI does not yet use the SQLite store for its business writes.
+- No package runner currently connects the outbox to the codec, writes immutable packages, scans/imports packages, or publishes acknowledgements.
+- The incoming-event method is a low-level storage operation. It must only be called after package signature verification, trusted-device and hub checks, actor grant/scope validation, sequence checks and other policy gates. Multi-event package atomicity is still required.
+- Device enrollment/approval, secure private-key storage, key rotation/recovery/revocation, manual package UI, automatic folder adapter, Owner/user sync status and functional conflict resolution remain outstanding.
+- The current conflict resolver records a resolution decision but does not yet apply a selected resolution to the business row and revision state.
+
+Do not treat the merge of this foundation as Milestone 1 completion, operational multi-device synchronisation, or approval to use real corporate data. Milestone 1 begins only after the hosted regression sanity pass and the local runtime/store boundary is implemented and validated.
