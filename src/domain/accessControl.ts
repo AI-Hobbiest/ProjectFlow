@@ -116,7 +116,7 @@ export function roleCanReadModule(role: UserRole, module: string): boolean {
     'Executive Dashboard': 'project.read',
     'My Delivery Cockpit': 'project.read',
     'Projects & Portfolio': 'project.read',
-    'Lifecycle Management': 'project.read',
+    'Lifecycle Management': 'project.manageLifecycle',
     'Boards & Work Items': 'workItem.read',
     'Timeline & Planning': 'project.read',
     'Risk Management': 'risk.read',
@@ -129,6 +129,7 @@ export function roleCanReadModule(role: UserRole, module: string): boolean {
     'Administration': 'workspace.admin',
   }
   if (role === 'Administrator') return true
+  if (role === 'PMO' && module === 'Lifecycle Management') return grants.PMO.includes('project.read')
   if (module === 'Administration' && ['Client Partner', 'Delivery Partner'].includes(role)) return true
   const required = permissionByModule[module]
   return required ? grants[role].includes(required) : false
@@ -186,7 +187,7 @@ export function getAvailableRoles(
 }
 
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
-  if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
+  if (!context.activeProjectRole && hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
   return getProjectRole(context, projectId) !== undefined
 }
 
@@ -195,13 +196,13 @@ export function getProjectPermissions(
   projectId: string,
 ): ReadonlySet<Permission> {
   const result = new Set<Permission>()
-  if (context.workspaceRole) {
-    for (const permission of grants[context.workspaceRole]) result.add(permission)
+  const projectRole = getProjectRole(context, projectId)
+  if (context.activeProjectRole && projectRole) {
+    for (const permission of grants[projectRole]) result.add(permission)
     return result
   }
-  const projectRole = getProjectRole(context, projectId)
-  if (projectRole) {
-    for (const permission of grants[projectRole]) result.add(permission)
+  if (context.workspaceRole) {
+    for (const permission of grants[context.workspaceRole]) result.add(permission)
   }
   return result
 }
