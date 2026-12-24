@@ -49,6 +49,9 @@ const initials = (name:string) => name.trim().split(/\s+/).filter(Boolean).slice
 
 function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: () => void }) {
   const [active, setActive] = useState('Executive Dashboard')
+  const [expandedNav, setExpandedNav] = useState('')
+  const [adminSection, setAdminSection] = useState('Role & Module Management')
+  const [resourceSection, setResourceSection] = useState('Employee Directory')
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('projectflow-theme') as 'light' | 'dark') || 'light')
@@ -212,7 +215,37 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
         <nav className="nav-list command-nav">
           {['WORKSPACE','DELIVERY','CONTROL','INSIGHTS','SETUP'].map(group => <div className="nav-group" key={group}>
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'OVERVIEW',DELIVERY:'DELIVERY',CONTROL:'GOVERNANCE',INSIGHTS:'INSIGHTS',SETUP:'ADMINISTRATION'} as Record<string,string>)[group]}</div>}
-            {visibleNavigation.filter(n => n.group === group).map(item => { const Icon = item.icon; return <button key={item.label} title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} onClick={() => { setActive(item.label); setSelected(null); setMobileNavOpen(false) }}><span className="command-nav-icon" data-nav-tone={item.tone}><Icon size={18}/></span><span className="command-nav-label">{!collapsed && item.label}</span>{!collapsed && active === item.label && <span className="command-active-indicator"/>}</button> })}
+            {visibleNavigation.filter(n => n.group === group).map(item => {
+              const Icon = item.icon
+              const submenu = item.label === 'Administration'
+                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings'] : ['Role & Module Management'])
+                : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning'] : []
+              const expanded = expandedNav === item.label
+              const sectionActive = item.label === 'Administration' ? active === item.label : item.label === 'Resource Management' ? active === item.label : false
+              return <div className="nav-item-wrap" key={item.label}>
+                <button title={collapsed ? item.label : undefined} className={`nav-item command-nav-item ${active === item.label ? 'active' : ''}`} aria-expanded={submenu.length ? expanded : undefined} onClick={() => {
+                  setActive(item.label); setSelected(null); setSearchTarget(null); setMobileNavOpen(false)
+                  if (submenu.length) setExpandedNav(expanded ? '' : item.label)
+                  else setExpandedNav('')
+                }}>
+                  <span className="command-nav-icon" data-nav-tone={item.tone}><Icon size={18}/></span>
+                  <span className="command-nav-label">{!collapsed && item.label}</span>
+                  {!collapsed && submenu.length > 0 && <ChevronDown size={14} className={expanded ? 'nav-chevron expanded' : 'nav-chevron'}/>}
+                  {!collapsed && active === item.label && <span className="command-active-indicator"/>}
+                </button>
+                {!collapsed && expanded && submenu.length > 0 && <div className="nav-submenu">
+                  {submenu.map(section => {
+                    const selectedSection = item.label === 'Administration' ? adminSection === section && sectionActive : resourceSection === section && sectionActive
+                    return <button type="button" key={section} className={`nav-subitem ${selectedSection ? 'active' : ''}`} onClick={() => {
+                      setActive(item.label); setSelected(null); setSearchTarget(null)
+                      if (item.label === 'Administration') setAdminSection(section)
+                      else setResourceSection(section)
+                      setMobileNavOpen(false)
+                    }}>{section}</button>
+                  })}
+                </div>}
+              </div>
+            })}
           </div>)}
         </nav>
         <div className="sidebar-bottom command-bottom">
@@ -246,7 +279,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : active === 'Project Health' ? (
             <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','Delivery Partner','Client Partner','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
-            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh} searchTarget={searchTarget}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh} searchTarget={searchTarget} adminSection={adminSection} resourceSection={resourceSection}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
