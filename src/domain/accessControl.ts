@@ -151,7 +151,6 @@ export function getProjectRole(
   projectId: string,
 ): ProjectRole | undefined {
   if (context.activeProjectRole) {
-    if (context.previewAllProjects) return context.activeProjectRole
     return context.projectMemberships.some(membership =>
       membership.projectId === projectId
         && membership.userId === context.userId
@@ -188,7 +187,6 @@ export function getAvailableRoles(
 
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
   if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
-  if (context.activeProjectRole && context.previewAllProjects) return true
   return getProjectRole(context, projectId) !== undefined
 }
 
