@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 import { projectRepository } from '../data/dexieProjectRepository'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import type { Project } from '../domain/project'
-import { getOverlappingAllocationPercent, type Employee, type ResourceAllocation } from '../domain/resource'
+import { getOverlappingAllocationPercent, validateResourceAllocation, type Employee, type ResourceAllocation } from '../domain/resource'
 import { canAccessProject, canPerform, type AccessContext, type UserRole } from '../domain/accessControl'
 
 const stamp = () => new Date().toISOString()
@@ -163,10 +163,8 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
     try {
       const employee = employees.find(item => item.id === allocationForm.employeeId && item.status === 'Active')
       if (!employee) throw new Error('Select an active employee.')
-      if (!allocationForm.startDate || !allocationForm.endDate || allocationForm.endDate < allocationForm.startDate) throw new Error('Enter a valid allocation date range.')
-      if (allocationForm.allocationPercent < 1 || allocationForm.allocationPercent > 100) throw new Error('Allocation must be between 1% and 100%.')
-      const occupied = getOverlappingAllocationPercent(employee.id, allocationForm.startDate, allocationForm.endDate, allocations, editingAllocation || undefined)
-      if (occupied + allocationForm.allocationPercent > 100) throw new Error(`This allocation would take ${employee.fullName} to ${occupied + allocationForm.allocationPercent}% during the selected period. Available capacity is ${Math.max(0, 100 - occupied)}%.`)
+      const validationError = validateResourceAllocation(allocationForm, allocations, editingAllocation || undefined)
+      if (validationError) throw new Error(validationError.replace('the employee', employee.fullName))
       const existing = allocations.find(item => item.id === editingAllocation)
       const next: ResourceAllocation = { ...allocationForm, id: editingAllocation || crypto.randomUUID(), allocationPercent: Number(allocationForm.allocationPercent), weeklyCapacityHours: Math.round(employee.weeklyCapacityHours * Number(allocationForm.allocationPercent) / 100), createdAt: existing?.createdAt || stamp(), updatedAt: stamp() }
       await dexieProjectFlowStore.resourceAllocations.upsert(next)
