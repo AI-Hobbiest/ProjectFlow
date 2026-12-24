@@ -10,7 +10,7 @@ import { assessProjectHealth, type ProjectHealthAssessment } from '../domain/pro
 import type { FlowRecord } from '../domain/flowRecord'
 import { projectRepository } from '../data/dexieProjectRepository'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
-import { canAccessProject, canCreateProjects, canPerform, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
+import { canAccessProject, canCreateProjects, canPerform, roleCanReadModule, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { defaultRoleModuleConfig } from './RoleModuleManagement'
@@ -90,7 +90,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       ]))
       const savedAccess = accessRows[0]?.description
       if (savedAccess) {
-        try { setModuleAccessConfig({ ...defaultRoleModuleConfig, ...JSON.parse(savedAccess) }) }
+        try { const parsed = { ...defaultRoleModuleConfig, ...JSON.parse(savedAccess) }; setModuleAccessConfig(Object.fromEntries(Object.entries(parsed).map(([role, modules]) => [role, Object.fromEntries(Object.entries(modules as Record<string, boolean>).map(([module, enabled]) => [module, enabled && roleCanReadModule(role as UserRole, module)]))])) as typeof defaultRoleModuleConfig) }
         catch { setModuleAccessConfig(defaultRoleModuleConfig) }
       }
       setProjects(projectRows); setDirectoryUsers(userRows); setMemberships(membershipRows); setHealthAssessments(assessments)
@@ -117,8 +117,8 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const canCreate = Boolean(selectedUser && canCreateProjects(activeWorkspaceRole))
   const canAdminister = Boolean(adminAccount && activeRole === 'Administrator')
   const canLoadSample = canAdminister
-  const visibleNavigation = useMemo(() => navigation.filter(item => moduleAccessConfig[activeRole]?.[item.label] === true), [activeRole, moduleAccessConfig])
-  useEffect(() => { if (selectedUser && !visibleNavigation.some(item => item.label === active)) setActive(visibleNavigation[0]?.label || 'Projects & Portfolio') }, [selectedUserId, active, activeRole, visibleNavigation])
+  const visibleNavigation = useMemo(() => navigation.filter(item => moduleAccessConfig[activeRole]?.[item.label] === true && roleCanReadModule(activeRole, item.label)), [activeRole, moduleAccessConfig])
+  useEffect(() => { if (selectedUser && visibleNavigation.length > 0 && !visibleNavigation.some(item => item.label === active)) setActive(visibleNavigation[0].label) }, [selectedUserId, active, activeRole, visibleNavigation])
   useEffect(() => {
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
@@ -227,7 +227,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
         <header className="workspace-header topbar"><button className="icon-button mobile-nav-trigger" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={19}/></button><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="role-switcher"><span>ACTIVE ROLE</span><select aria-label="Switch active role" value={activeRole} onChange={event => { setActiveRole(event.target.value as UserRole); setSelected(null) }}>{availableRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{activeRole}</small></div><label className={`search-trigger ${active==='Projects & Portfolio'?'search-enabled':'search-coming-soon'}`} title={active==='Projects & Portfolio'?'Search projects':'Global search is planned for a later phase'}><Search size={16}/><input aria-label={active==='Projects & Portfolio'?'Search projects':'Global search coming soon'} placeholder={active==='Projects & Portfolio'?'Search projects':'Global search · coming soon'} value={query} onChange={e => setQuery(e.target.value)} disabled={active!=='Projects & Portfolio'}/></label><button className="icon-button theme-toggle" aria-label="Switch theme" title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="profile-menu-wrap"><button className="top-avatar" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} onClick={()=>setProfileOpen(value=>!value)}>{initials(account.displayName)}</button>{profileOpen&&<div className="profile-popover"><strong>{account.displayName}</strong><span>{account.username}</span><small>{activeRole}</small><button type="button" onClick={onLogout}>Sign out</button></div>}</div></div></header>
 
         <div className="page-content">
-          {selected ? (
+          {visibleNavigation.length === 0 ? (
+            <section className="module-empty"><h2>No modules are enabled for this role</h2><p>Your current role has no module access. Contact your workspace Administrator or an authorised delegated administrator.</p></section>
+          ) : selected ? (
             <ProjectProfile project={selected} healthAssessment={healthAssessments[selected.id]} projectManager={projectRoleName(selected.id, 'Project Manager')} backupProjectManager={projectRoleName(selected.id, 'Backup PM')} onBack={() => setSelected(null)} onEdit={canEditProject(selected) ? () => openEdit(selected) : undefined} onArchive={canArchiveProject(selected) ? () => void archiveProject(selected) : undefined} onReviewSignal={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items'); setSelected(null) }} methodClass={methodClass} healthClass={healthClass} statusClass={statusClass}/>
           ) : active === 'Projects & Portfolio' ? (
             <>
