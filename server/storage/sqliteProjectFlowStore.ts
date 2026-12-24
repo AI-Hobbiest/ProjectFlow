@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { open, mkdir, readFile, rename, unlink } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js'
@@ -358,6 +358,7 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
       let committed = false
       try {
         const result = operation()
+        this.captureSyncSnapshotSync()
         this.database.run('COMMIT')
         committed = true
         await this.persistAtomically()
@@ -582,6 +583,197 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     })
   }
 
+  private syncMetadataValue<T>(key: string): T | undefined {
+    const rows = this.database.exec(
+      'SELECT metadata_value_json FROM projectflow_sync_metadata WHERE metadata_key = ?',
+      [key],
+    )[0]?.values ?? []
+    return rows.length ? JSON.parse(String(rows[0][0])) as T : undefined
+  }
+
+  private setSyncMetadataValue(key: string, value: unknown): void {
+    const json = JSON.stringify(value)
+    if (json === undefined) throw new Error('Sync metadata must be JSON serialisable.')
+    this.database.run(
+      'INSERT INTO projectflow_sync_metadata (metadata_key, metadata_value_json) VALUES (?, ?) '
+      + 'ON CONFLICT(metadata_key) DO UPDATE SET metadata_value_json = excluded.metadata_value_json',
+      [key, json],
+    )
+  }
+
+  /**
+   * Reconciles the local business collections against the last journalled
+   * snapshot. It is called before the same SQLite transaction commits, so
+   * business mutations and their outbox events become durable together.
+   */
+  private captureSyncSnapshotSync(): number {
+    const identity = this.syncMetadataValue<{
+      hubId?: string
+      deviceId?: string
+      actorId?: string
+    }>('identity')
+    if (!identity?.hubId?.trim() || !identity.deviceId?.trim() || !identity.actorId?.trim()) return 0
+
+    const sequenceKey = 'sequence:' + identity.deviceId
+    let sequence = Number(this.syncMetadataValue<number>(sequenceKey) ?? 0)
+    if (!Number.isSafeInteger(sequence) || sequence < 0) {
+      throw new Error('The local ProjectFlow sync sequence is invalid. Sync capture was stopped.')
+    }
+
+    const now = new Date().toISOString()
+    let created = 0
+
+    for (const collection of PROJECTFLOW_COLLECTIONS) {
+      const currentRows = this.database.exec(
+        'SELECT id, payload_json FROM projectflow_entities WHERE collection = ? ORDER BY id',
+        [collection],
+      )[0]?.values ?? []
+      const currentIds = new Set<string>()
+
+      for (const row of currentRows) {
+        const entityId = String(row[0])
+        const payloadJson = String(row[1])
+        const payload = JSON.parse(payloadJson) as Record<string, unknown>
+        currentIds.add(entityId)
+
+        const stateRows = this.database.exec(
+          'SELECT revision, deleted, payload_hash FROM projectflow_sync_record_state '
+          + 'WHERE collection = ? AND entity_id = ?',
+          [collection, entityId],
+        )[0]?.values ?? []
+        const previous = stateRows[0]
+        const previousRevision = previous ? Number(previous[0]) : 0
+        const previousDeleted = previous ? Number(previous[1]) === 1 : false
+        const hash = createHash('sha256').update(payloadJson).digest('hex')
+        const previousHash = previous ? String(previous[2]) : undefined
+
+        if (previous && !previousDeleted && previousHash === hash) continue
+
+        const revision = previousRevision + 1
+        sequence += 1
+        const event = {
+          eventId: randomUUID(),
+          hubId: identity.hubId,
+          sourceDeviceId: identity.deviceId,
+          sequence,
+          actorId: identity.actorId,
+          occurredAtUtc: now,
+          entity: collection,
+          entityId,
+          operation: 'upsert',
+          baseRevision: previousRevision,
+          revision,
+          record: payload,
+        }
+        this.assertSyncEvent(event)
+        this.database.run(
+          'INSERT INTO projectflow_sync_outbox '
+          + '(event_id, source_device_id, sequence, event_json, created_at_utc) '
+          + 'VALUES (?, ?, ?, ?, ?)',
+          [event.eventId, event.sourceDeviceId, event.sequence, JSON.stringify(event), now],
+        )
+        this.database.run(
+          'INSERT INTO projectflow_sync_record_state '
+          + '(collection, entity_id, revision, deleted, payload_hash, payload_json, updated_at_utc) '
+          + 'VALUES (?, ?, ?, 0, ?, ?, ?) '
+          + 'ON CONFLICT(collection, entity_id) DO UPDATE SET '
+          + 'revision = excluded.revision, deleted = 0, payload_hash = excluded.payload_hash, '
+          + 'payload_json = excluded.payload_json, updated_at_utc = excluded.updated_at_utc',
+          [collection, entityId, revision, hash, payloadJson, now],
+        )
+        created += 1
+      }
+
+      const knownRows = this.database.exec(
+        'SELECT entity_id, revision, payload_hash FROM projectflow_sync_record_state '
+        + 'WHERE collection = ? AND deleted = 0 ORDER BY entity_id',
+        [collection],
+      )[0]?.values ?? []
+
+      for (const stateRow of knownRows) {
+        const entityId = String(stateRow[0])
+        if (currentIds.has(entityId)) continue
+        const baseRevision = Number(stateRow[1])
+        const revision = baseRevision + 1
+        sequence += 1
+        const event = {
+          eventId: randomUUID(),
+          hubId: identity.hubId,
+          sourceDeviceId: identity.deviceId,
+          sequence,
+          actorId: identity.actorId,
+          occurredAtUtc: now,
+          entity: collection,
+          entityId,
+          operation: 'delete',
+          baseRevision,
+          revision,
+        }
+        this.assertSyncEvent(event)
+        this.database.run(
+          'INSERT INTO projectflow_sync_outbox '
+          + '(event_id, source_device_id, sequence, event_json, created_at_utc) '
+          + 'VALUES (?, ?, ?, ?, ?)',
+          [event.eventId, event.sourceDeviceId, event.sequence, JSON.stringify(event), now],
+        )
+        const tombstoneHash = createHash('sha256')
+          .update('deleted:' + collection + ':' + entityId + ':' + revision)
+          .digest('hex')
+        this.database.run(
+          'UPDATE projectflow_sync_record_state SET revision = ?, deleted = 1, payload_hash = ?, '
+          + 'payload_json = NULL, updated_at_utc = ? WHERE collection = ? AND entity_id = ?',
+          [revision, tombstoneHash, now, collection, entityId],
+        )
+        created += 1
+      }
+    }
+
+    if (created > 0) this.setSyncMetadataValue(sequenceKey, sequence)
+    return created
+  }
+
+  async configureSyncIdentity(identity: {
+    hubId: string
+    deviceId: string
+    actorId: string
+    deviceName?: string
+  }): Promise<number> {
+    if (![identity.hubId, identity.deviceId, identity.actorId].every(value => value.trim())) {
+      throw new Error('A sync identity requires a hub, device and actor ID.')
+    }
+    return this.withSyncWrite(() => {
+      const existing = this.syncMetadataValue<{ hubId?: string; deviceId?: string }>('identity')
+      if (existing && (existing.hubId !== identity.hubId || existing.deviceId !== identity.deviceId)) {
+        throw new Error('This SQLite database is already bound to a different sync hub or device. Use an explicit migration/reset process.')
+      }
+      this.setSyncMetadataValue('identity', {
+        hubId: identity.hubId,
+        deviceId: identity.deviceId,
+        actorId: identity.actorId,
+        deviceName: identity.deviceName ?? identity.deviceId,
+      })
+      return this.captureSyncSnapshotSync()
+    })
+  }
+
+  async getSyncIdentity(): Promise<{ hubId: string; deviceId: string; actorId: string; deviceName: string } | undefined> {
+    return this.withSyncRead(() => {
+      const identity = this.syncMetadataValue<{
+        hubId?: string
+        deviceId?: string
+        actorId?: string
+        deviceName?: string
+      }>('identity')
+      if (!identity?.hubId || !identity.deviceId || !identity.actorId) return undefined
+      return {
+        hubId: identity.hubId,
+        deviceId: identity.deviceId,
+        actorId: identity.actorId,
+        deviceName: identity.deviceName ?? identity.deviceId,
+      }
+    })
+  }
+
   private async withSyncRead<T>(operation: () => T): Promise<T> {
     return this.withLock(() => {
       this.ensureOpen()
@@ -719,6 +911,130 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
           [acknowledgedAtUtc, eventId],
         )
       }
+    })
+  }
+
+  async applyIncomingSyncEvent(
+    event: Record<string, unknown>,
+    packageId: string,
+    receivedAtUtc = new Date().toISOString(),
+  ): Promise<'applied' | 'conflict' | 'duplicate'> {
+    this.assertSyncEvent(event)
+    if (!packageId.trim()) throw new Error('An incoming sync event requires a package ID.')
+
+    return this.withSyncWrite(() => {
+      const eventId = String(event.eventId)
+      const sourceDeviceId = String(event.sourceDeviceId)
+      const sequence = Number(event.sequence)
+      const duplicate = this.database.exec(
+        'SELECT event_id, source_device_id, sequence FROM projectflow_sync_receipts '
+        + 'WHERE event_id = ? OR (source_device_id = ? AND sequence = ?)',
+        [eventId, sourceDeviceId, sequence],
+      )[0]?.values ?? []
+      if (duplicate.length) {
+        const row = duplicate[0]
+        if (String(row[0]) !== eventId || String(row[1]) !== sourceDeviceId || Number(row[2]) !== sequence) {
+          throw new Error('A device sequence has already been used by a different sync event.')
+        }
+        return 'duplicate'
+      }
+
+      const collection = event.entity as ProjectFlowCollectionName
+      const entityId = String(event.entityId)
+      const baseRevision = Number(event.baseRevision)
+      const incomingRevision = Number(event.revision)
+      const stateRows = this.database.exec(
+        'SELECT revision, deleted, payload_json FROM projectflow_sync_record_state '
+        + 'WHERE collection = ? AND entity_id = ?',
+        [collection, entityId],
+      )[0]?.values ?? []
+      const state = stateRows[0]
+      const localRevision = state ? Number(state[0]) : 0
+      const localDeleted = state ? Number(state[1]) === 1 : false
+      const localSnapshotJson = state && typeof state[2] === 'string' ? String(state[2]) : undefined
+      const localRows = this.database.exec(
+        'SELECT payload_json FROM projectflow_entities WHERE collection = ? AND id = ?',
+        [collection, entityId],
+      )[0]?.values ?? []
+      const currentPayloadJson = typeof localRows[0]?.[0] === 'string' ? String(localRows[0][0]) : undefined
+      const incomingPayload = event.operation === 'upsert'
+        ? event.record as Record<string, unknown>
+        : undefined
+      const incomingPayloadJson = incomingPayload === undefined ? undefined : JSON.stringify(incomingPayload)
+
+      const hasUnjournalledLocalChange = state
+        ? (localDeleted ? currentPayloadJson !== undefined : currentPayloadJson !== localSnapshotJson)
+        : currentPayloadJson !== undefined && currentPayloadJson !== incomingPayloadJson
+      const revisionMismatch = localRevision !== baseRevision
+
+      if (revisionMismatch || hasUnjournalledLocalChange) {
+        this.database.run(
+          'INSERT INTO projectflow_sync_conflicts '
+          + '(conflict_id, event_id, collection, entity_id, local_revision, incoming_base_revision, '
+          + 'incoming_revision, local_payload_json, incoming_payload_json, created_at_utc) '
+          + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            randomUUID(),
+            eventId,
+            collection,
+            entityId,
+            localRevision,
+            baseRevision,
+            incomingRevision,
+            currentPayloadJson ?? localSnapshotJson ?? null,
+            incomingPayloadJson ?? null,
+            receivedAtUtc,
+          ],
+        )
+        this.database.run(
+          'INSERT INTO projectflow_sync_receipts '
+          + '(event_id, source_device_id, sequence, package_id, result, received_at_utc) '
+          + 'VALUES (?, ?, ?, ?, \'conflict\', ?)',
+          [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
+        )
+        return 'conflict'
+      }
+
+      if (event.operation === 'upsert' && incomingPayload) {
+        this.database.run(
+          'INSERT INTO projectflow_entities (collection, id, payload_json) VALUES (?, ?, ?) '
+          + 'ON CONFLICT(collection, id) DO UPDATE SET payload_json = excluded.payload_json',
+          [collection, entityId, incomingPayloadJson],
+        )
+      } else {
+        this.database.run(
+          'DELETE FROM projectflow_entities WHERE collection = ? AND id = ?',
+          [collection, entityId],
+        )
+      }
+
+      const payloadHash = event.operation === 'upsert'
+        ? createHash('sha256').update(incomingPayloadJson ?? '').digest('hex')
+        : createHash('sha256').update('deleted:' + collection + ':' + entityId + ':' + incomingRevision).digest('hex')
+      this.database.run(
+        'INSERT INTO projectflow_sync_record_state '
+        + '(collection, entity_id, revision, deleted, payload_hash, payload_json, updated_at_utc) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?) '
+        + 'ON CONFLICT(collection, entity_id) DO UPDATE SET '
+        + 'revision = excluded.revision, deleted = excluded.deleted, payload_hash = excluded.payload_hash, '
+        + 'payload_json = excluded.payload_json, updated_at_utc = excluded.updated_at_utc',
+        [
+          collection,
+          entityId,
+          incomingRevision,
+          event.operation === 'delete' ? 1 : 0,
+          payloadHash,
+          incomingPayloadJson ?? null,
+          receivedAtUtc,
+        ],
+      )
+      this.database.run(
+        'INSERT INTO projectflow_sync_receipts '
+        + '(event_id, source_device_id, sequence, package_id, result, received_at_utc) '
+        + 'VALUES (?, ?, ?, ?, \'applied\', ?)',
+        [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
+      )
+      return 'applied'
     })
   }
 
@@ -1076,6 +1392,7 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
       }
       try {
         const result = await this.transactionContext.run(context, operation)
+        this.captureSyncSnapshotSync()
         this.database.run('COMMIT')
         committed = true
         await this.persistAtomically()
