@@ -81,8 +81,7 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'governance.read', 'governance.manage', 'approval.review', 'reports.read',
   ],
   PMO: [
-    'project.read', 'finance.read', 'finance.manage', 'pmo.manage',
-    'governance.read', 'reports.read',
+    'project.read', 'finance.read', 'finance.manage', 'resource.read', 'resource.assign', 'reports.read',
   ],
   'Project Manager': [
     'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
