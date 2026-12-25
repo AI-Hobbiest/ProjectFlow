@@ -128,6 +128,28 @@ describe('SqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('upserts a user profile and its local credential atomically while only syncing the profile', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    const user = {
+      id: 'user-atomic', displayName: 'Atomic User', email: 'atomic@example.com',
+      workspaceRole: 'Client Partner' as const, workspaceRoles: ['Client Partner' as const],
+      status: 'Active' as const, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+    }
+    const credential = {
+      userId: user.id, username: 'atomic.user', passwordSalt: '00112233445566778899aabbccddeeff',
+      passwordHash: 'c'.repeat(64), passwordAlgorithm: 'PBKDF2-SHA-256' as const,
+      passwordIterations: 600_000, createdAtUtc: user.createdAt, updatedAtUtc: user.updatedAt,
+    }
+    await store.upsertLocalUserAndCredential(user, credential)
+    await expect(store.users.getById(user.id)).resolves.toEqual(user)
+    await expect(store.getLocalCredentialByUserId(user.id)).resolves.toEqual(credential)
+    const events = await store.listPendingSyncEvents()
+    expect(events.some(item => item.event.entity === 'users' && item.event.entityId === user.id)).toBe(true)
+    expect(JSON.stringify(events)).not.toContain(credential.passwordHash)
+    await store.close()
+  })
+
   it('rejects a duplicate normalized username assigned to a different local user', async () => {
     const { store } = await createStore()
     const base = {
