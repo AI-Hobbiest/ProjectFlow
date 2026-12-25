@@ -76,10 +76,14 @@ describe('SqliteProjectFlowStore', () => {
   it('records schema migrations and keeps the migration ledger stable after reopen', async () => {
     const { store, databasePath } = await createStore()
     const applied = await store.listSchemaMigrations()
-    expect(applied.map(item => item.version)).toEqual([2, 3])
+    expect(applied.map(item => item.version)).toEqual([2, 3, 4])
     expect(applied[1]).toMatchObject({
       migrationKey: 'local-credentials-and-migration-ledger-v3',
       checksum: 'projectflow-local-credentials-v3-2026-12',
+    })
+    expect(applied[2]).toMatchObject({
+      migrationKey: 'transaction-level-delta-capture-v4',
+      checksum: 'projectflow-delta-capture-v4-2026-12',
     })
     await store.close()
 
