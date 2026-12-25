@@ -21,7 +21,9 @@ Requirements:
 - A Windows user account with permission to write under %LOCALAPPDATA%.
 - For multi-device exchange, a OneDrive/SharePoint shared folder that is synchronised locally on each participating PC.
 
-From a fresh ProjectFlow repository checkout:
+Download the ZIP named ProjectFlow-Local-<commit SHA> from the latest successful Build and deploy ProjectFlow workflow run on main (Actions → latest successful main run → Artifacts). Extract it to a local folder outside OneDrive/SharePoint. The ZIP already contains the browser build, local Node server and SQL.js runtime. No npm install or package-registry connection is needed after extraction. Node.js 22 LTS must still be installed once.
+
+From the extracted ZIP, open PowerShell in that folder:
 
     npm install
     npm run local:owner:keygen
@@ -56,7 +58,7 @@ On each PC, sign in as the Owner, then open **Administration → Data & Sync**.
 
 Enter the same hub ID, the local path of the same shared OneDrive/SharePoint folder, the same shared sync secret (at least 24 characters), and a device-key unlock secret unique to that PC (at least 24 characters). Copy the folder path from File Explorer after OneDrive/SharePoint has synchronised the folder.
 
-Then export the device invitation from each PC and import it on the other PC. The Owner explicitly trusts each signing key. Revoke a device from the local device-management screen if it must no longer be trusted.
+Then export the device invitation from each PC and import it on the other PC. The Owner explicitly trusts each signing key. Current revocation is local to the installation where it is performed; to fully stop a device, revoke it on every remaining trusted PC. Hub-wide signed revocation broadcast is a future protocol enhancement.
 
 The two-minute service exchanges encrypted change-event packages, tombstones and acknowledgements. It does **not** copy the active SQLite database into OneDrive/SharePoint. A successful local sync cycle does not prove that OneDrive has uploaded the package or that another PC has applied it; use the sync status and peer acknowledgement results to verify exchange.
 
