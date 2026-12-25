@@ -32,7 +32,11 @@ describe('ProjectFlow SQLite schema migrations', () => {
     database.run('INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?)', ['projects','p-1','{"id":"p-1","name":"One"}'])
     expect(database.exec('SELECT collection,entity_id,operation FROM projectflow_sync_change_queue')[0]?.values)
       .toEqual([['projects','p-1','upsert']])
-    database.run('UPDATE projectflow_entities SET payload_json=? WHERE collection=? AND id=?', ['{"id":"p-1","name":"Two"}','projects','p-1'])
+    database.run(
+      'INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?) '
+      + 'ON CONFLICT(collection,id) DO UPDATE SET payload_json=excluded.payload_json',
+      ['projects','p-1','{"id":"p-1","name":"Two"}'],
+    )
     expect(database.exec('SELECT collection,entity_id,operation FROM projectflow_sync_change_queue')[0]?.values)
       .toEqual([['projects','p-1','upsert']])
     database.run('DELETE FROM projectflow_entities WHERE collection=? AND id=?', ['projects','p-1'])
