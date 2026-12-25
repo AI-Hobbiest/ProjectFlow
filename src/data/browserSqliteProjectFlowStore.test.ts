@@ -124,6 +124,38 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('applies encrypted-package event batches atomically with rollback on a late receipt conflict', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.recordSyncReceipt({
+      eventId: 'occupied-event', sourceDeviceId: 'device-z', sequence: 9,
+      packageId: 'older-package', result: 'applied',
+    })
+    const first = {
+      eventId: 'package-event-1', hubId: 'hub-1', sourceDeviceId: 'device-x', sequence: 1,
+      actorId: 'user-x', occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      entity: 'projects', entityId: 'package-project', operation: 'upsert',
+      baseRevision: 0, revision: 1, record: sampleProject('package-project'),
+    }
+    const second = {
+      eventId: 'package-event-2', hubId: 'hub-1', sourceDeviceId: 'device-z', sequence: 9,
+      actorId: 'user-z', occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      entity: 'workItems', entityId: 'package-work', operation: 'upsert',
+      baseRevision: 0, revision: 1, record: { id: 'package-work', title: 'Package work' },
+    }
+    await expect(store.applyIncomingSyncPackage([first, second], 'atomic-package')).rejects.toThrow('already been used')
+    await expect(store.projects.getById('package-project')).resolves.toBeUndefined()
+    await expect(store.hasSyncReceipt('package-event-1')).resolves.toBe(false)
+
+    const validSecond = { ...second, sourceDeviceId: 'device-y', sequence: 2 }
+    await expect(store.applyIncomingSyncPackage([first, validSecond], 'valid-package')).resolves.toEqual({
+      applied: 2, conflict: 0, duplicate: 0,
+    })
+    await expect(store.projects.getById('package-project')).resolves.toMatchObject({ name: 'Browser SQLite project' })
+    await expect(store.workItems.getById('package-work')).resolves.toMatchObject({ title: 'Package work' })
+    await store.close()
+  })
+
   it('creates a conflict when an incoming event is based on a stale project revision', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
