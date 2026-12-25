@@ -77,39 +77,55 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
 
   async run(trigger: SyncTrigger): Promise<SyncCycleResult> {
     void trigger
-    const identity = await this.options.store.getSyncIdentity()
-    if (!identity || !identity.actorRole) throw new Error('Configure the SQLite sync hub, device, actor and active role before starting synchronisation.')
-    const hubId = await this.options.hub.getHubId()
-    if (identity.hubId !== hubId) throw new Error('The selected SharePoint/OneDrive sync folder belongs to a different ProjectFlow hub.')
+    const attemptedAt = this.now()
+    await this.options.store.setSyncMetadata('sync:last-attempt-at-utc', attemptedAt)
+    try {
+      const identity = await this.options.store.getSyncIdentity()
+      if (!identity || !identity.actorRole) throw new Error('Configure the SQLite sync hub, device, actor and active role before starting synchronisation.')
+      const hubId = await this.options.hub.getHubId()
+      if (identity.hubId !== hubId) throw new Error('The selected SharePoint/OneDrive sync folder belongs to a different ProjectFlow hub.')
 
-    const result: SyncCycleResult = {
-      outgoingPackagesPublished: 0,
-      incomingPackagesDiscovered: 0,
-      eventsApplied: 0,
-      eventsAlreadyApplied: 0,
-      conflictsCreated: 0,
-      pendingOutgoingPackages: 0,
-      pendingIncomingPackages: 0,
-    }
+      const result: SyncCycleResult = {
+        outgoingPackagesPublished: 0,
+        incomingPackagesDiscovered: 0,
+        eventsApplied: 0,
+        eventsAlreadyApplied: 0,
+        conflictsCreated: 0,
+        pendingOutgoingPackages: 0,
+        pendingIncomingPackages: 0,
+      }
 
-    await this.processAcknowledgements(identity.deviceId)
-    result.outgoingPackagesPublished = await this.publishOutgoing(identity)
-    const incoming = await this.options.hub.listPackages(identity.deviceId)
-    result.incomingPackagesDiscovered = incoming.length
-    for (const ref of incoming) {
-      const counts = await this.receiveIncomingPackage(ref, identity.deviceId)
-      result.eventsApplied += counts.applied
-      result.eventsAlreadyApplied += counts.duplicate
-      result.conflictsCreated += counts.conflict
+      await this.processAcknowledgements(identity.deviceId)
+      result.outgoingPackagesPublished = await this.publishOutgoing(identity)
+      const incoming = await this.options.hub.listPackages(identity.deviceId)
+      result.incomingPackagesDiscovered = incoming.length
+      for (const ref of incoming) {
+        const counts = await this.receiveIncomingPackage(ref, identity.deviceId)
+        result.eventsApplied += counts.applied
+        result.eventsAlreadyApplied += counts.duplicate
+        result.conflictsCreated += counts.conflict
+      }
+      result.pendingOutgoingPackages = (await this.options.store.listPendingSyncEvents()).length
+      const remainingIncoming = await this.options.hub.listPackages(identity.deviceId)
+      let pendingIncoming = 0
+      for (const ref of remainingIncoming) {
+        if (!await this.loadExistingAcknowledgement(ref.packageId)) pendingIncoming += 1
+      }
+      result.pendingIncomingPackages = pendingIncoming
+
+      const completedAt = this.now()
+      await this.options.store.setSyncMetadata('sync:last-successful-at-utc', completedAt)
+      await this.options.store.setSyncMetadata('sync:last-cycle-result', result)
+      await this.options.store.setSyncMetadata('sync:last-error', null)
+      return result
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Unknown synchronisation error.'
+      await this.options.store.setSyncMetadata('sync:last-error', {
+        atUtc: this.now(),
+        message,
+      }).catch(() => undefined)
+      throw cause
     }
-    result.pendingOutgoingPackages = (await this.options.store.listPendingSyncEvents()).length
-    const remainingIncoming = await this.options.hub.listPackages(identity.deviceId)
-    let pendingIncoming = 0
-    for (const ref of remainingIncoming) {
-      if (!await this.loadExistingAcknowledgement(ref.packageId)) pendingIncoming += 1
-    }
-    result.pendingIncomingPackages = pendingIncoming
-    return result
   }
 
 
