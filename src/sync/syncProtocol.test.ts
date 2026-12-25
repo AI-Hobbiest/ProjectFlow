@@ -36,7 +36,7 @@ function payload(): SyncPackagePayload {
       hubId: 'corporate-projectflow',
       sourceDeviceId: 'device-a',
       sequence: 1,
-      actorId: 'user-a',
+      actorId: 'user-a', actorRole: 'Administrator',
       occurredAtUtc: createdAtUtc,
       entity: 'projects',
       entityId: 'project-1',
