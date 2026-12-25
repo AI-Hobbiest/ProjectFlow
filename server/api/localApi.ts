@@ -269,6 +269,20 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         return
       }
 
+      if (method === 'GET' && url.pathname === '/api/v1/local-credentials') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const actor = await options.dataStore.users.getById(session.userId)
+        if (!actor || actor.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can view local enrolment status.')
+        const users = await options.dataStore.users.list()
+        const enrolled = await Promise.all(users.map(async user => {
+          const credential = await options.dataStore.getLocalCredentialByUserId(user.id)
+          return credential ? { userId:user.id, username:credential.username } : undefined
+        }))
+        sendJson(response, 200, enrolled.filter((item): item is {userId:string;username:string} => Boolean(item)))
+        return
+      }
+
       if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
         const body = await readJson(request)
         const username = typeof body.username === 'string' ? body.username.trim() : ''
@@ -581,8 +595,12 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         }
         const targetProfile = await options.dataStore.users.getById(credential.userId)
         if (!targetProfile || targetProfile.status !== 'Active') throw new HttpError(404, 'An active workspace user is required before enrolling local credentials.')
+        if (credential.userId === ownerUserId) throw new HttpError(400, 'The immutable Owner credential is managed separately.')
+        const ownerDuplicate = await options.credentialStore.getByUsername(credential.username)
         const existingUsername = await options.dataStore.getLocalCredentialByUsername(credential.username)
-        if (existingUsername && existingUsername.userId !== credential.userId) throw new HttpError(409, 'That username is already assigned to another local account.')
+        if (ownerDuplicate || (existingUsername && existingUsername.userId !== credential.userId)) {
+          throw new HttpError(409, 'That username is already assigned to another local account.')
+        }
         await options.dataStore.upsertLocalCredential(credential)
         sendJson(response, 200, { saved: true })
         return
