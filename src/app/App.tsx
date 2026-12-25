@@ -115,7 +115,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     return getAvailableRoles(assignedWorkspaceRoles, memberships, selectedUserId, selected?.id)
   }, [adminAccount, memberships, selectedUserId, assignedWorkspaceRoles.join('|'), selected?.id])
   useEffect(() => { if (availableRoles.length && !availableRoles.includes(activeRole)) setActiveRole(availableRoles[0]) }, [availableRoles.join('|')])
-  useEffect(() => { if (activeRole !== 'Administrator' && ['User Management','Workspace Settings'].includes(adminSection)) setAdminSection('Role & Module Management') }, [activeRole, adminSection])
+  useEffect(() => { if (activeRole !== 'Administrator' && ['User Management','Workspace Settings','Data & Sync'].includes(adminSection)) setAdminSection('Role & Module Management') }, [activeRole, adminSection])
   useEffect(() => { setResourceSection(['Administrator','Delivery Partner','Client Partner'].includes(activeRole) ? 'Employee Directory' : 'Project Allocations') }, [activeRole])
   const activeWorkspaceRole = (workspaceRoles as readonly string[]).includes(activeRole) ? activeRole as WorkspaceRole : undefined
   const activeProjectRole = (projectRoles as readonly string[]).includes(activeRole) ? activeRole as ProjectRole : undefined
@@ -309,7 +309,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : active === 'Project Health' ? (
             <ProjectHealthManagement projects={visibleProjects} assessments={healthAssessments} canManage={['Administrator','Delivery Partner','Client Partner','Project Manager','Backup PM'].includes(activeRole)} onOpenProject={setSelected} onReviewSource={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items') }} onReassess={() => void refresh()}/>
           ) : (
-            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh} searchTarget={searchTarget} adminSection={adminSection} resourceSection={resourceSection}/>
+            <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorId={account.userId} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh} searchTarget={searchTarget} adminSection={adminSection} resourceSection={resourceSection}/>
           )}
           <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
         </div>
