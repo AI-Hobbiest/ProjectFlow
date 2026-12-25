@@ -675,7 +675,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
       const existing=this.syncMetadataValue<{hubId?:string;deviceId?:string}>('identity')
       if(existing&&(existing.hubId!==identity.hubId||existing.deviceId!==identity.deviceId)) throw new Error('This SQLite database is already bound to a different sync hub or device.')
       this.setSyncMetadataValue('identity',{hubId:identity.hubId,deviceId:identity.deviceId,actorId:identity.actorId,deviceName:identity.deviceName??identity.deviceId})
-      return this.captureSyncSnapshot()
+      return existing?.deviceId ? 0 : this.captureSyncSnapshot()
     })
   }
 
