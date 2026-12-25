@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import type { ProjectFlowDataStore } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
-import { workspaceRoles } from '../../src/domain/accessControl'
+import { workspaceRoles, type WorkspaceRole } from '../../src/domain/accessControl'
 import type { LocalCredentialRecord } from '../../src/data/sqliteMigrations'
 import { PROJECTFLOW_COLLECTIONS } from '../../src/data/storageContracts'
 import { normalizeUsername, verifyLocalPassword } from '../auth/localPassword'
@@ -560,8 +560,8 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           displayName:String(user.displayName ?? '').trim(),
           email:String(user.email ?? '').trim().toLowerCase(),
           employeeId:typeof user.employeeId === 'string' ? user.employeeId : undefined,
-          workspaceRole:typeof user.workspaceRole === 'string' ? user.workspaceRole : null,
-          workspaceRoles:roles,
+          workspaceRole:typeof user.workspaceRole === 'string' ? user.workspaceRole as WorkspaceRole : null,
+          workspaceRoles:roles as WorkspaceRole[],
           status:'Active' as const,
           createdAt:String(user.createdAt ?? now),
           updatedAt:String(user.updatedAt ?? now),
