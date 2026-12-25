@@ -303,7 +303,7 @@ implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore, ProjectFlowSyn
       'sync:last-successful-at-utc':status.lastSuccessfulAtUtc,
       'sync:last-error':status.lastError,
       'sync:last-cycle-result':status.lastCycle,
-      'sync:running':status.serviceRunning ? {startedAtUtc:status.lastSuccessfulAtUtc ?? new Date().toISOString()} : null,
+      'sync:running':status.running,
     }
     return values[key] as T|undefined
   }
