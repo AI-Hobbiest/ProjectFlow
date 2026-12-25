@@ -1035,6 +1035,32 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
   }
 }
 
+
+/**
+ * Opens or creates the browser's origin-private ProjectFlow database.
+ * This is intended for the GitHub Pages development/test build: each browser
+ * profile keeps its own database, without exposing a file picker to users.
+ */
+export async function openOrCreateProjectFlowBrowserSqliteFile(
+  storageManager?: {
+    getDirectory(): Promise<{
+      getFileHandle(name: string, options: { create: boolean }): Promise<unknown>
+    }>
+  },
+): Promise<ProjectFlowBrowserFileHandle> {
+  const manager = storageManager ?? (navigator.storage as unknown as {
+    getDirectory?: () => Promise<{
+      getFileHandle(name: string, options: { create: boolean }): Promise<unknown>
+    }>
+  })
+  if (typeof manager.getDirectory !== 'function') {
+    throw new Error('This browser does not support persistent private workspace storage. Please use a current version of Chrome, Edge, Firefox or Safari.')
+  }
+  const root = await manager.getDirectory()
+  const handle = await root.getFileHandle('ProjectFlow.sqlite', { create: true })
+  return handle as ProjectFlowBrowserFileHandle
+}
+
 class BrowserSqliteEntityStore<K extends ProjectFlowCollectionName> implements EntityStore<ProjectFlowEntities[K]> {
   constructor(private readonly owner: BrowserSqliteProjectFlowStore, private readonly collection: K) {}
   getById(id: string): Promise<ProjectFlowEntities[K] | undefined> { return this.owner.getRecord(this.collection, id) }
