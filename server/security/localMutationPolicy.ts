@@ -1,6 +1,6 @@
 import { canPerform, type AccessContext, type Permission } from '../../src/domain/accessControl'
 import type { ProjectFlowCollectionName } from '../../src/data/storageContracts'
-import { workspaceRoles, type WorkspaceRole } from '../../src/domain/accessControl'
+import { projectRoles, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../../src/domain/accessControl'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { assertLocalOwnerCanBeManaged, RoleNotAssignedError, validateLocalWorkspaceRoles } from './localAccessPolicy'
 
@@ -95,11 +95,17 @@ export function authorizeLocalCollectionMutation(input: LocalMutationAuthorizati
   }
 
   if (collection === 'memberships') {
-    if (deleting) {
-      requirePermission(context, String(current.projectId ?? ''), 'project.manageMembers')
-    } else {
-      requirePermission(context, projectId, 'project.manageMembers')
+    const membership = deleting ? current : (record ?? existing) as Record<string,unknown>
+    const membershipProjectId = String(membership.projectId ?? '').trim()
+    const membershipUserId = String(membership.userId ?? '').trim()
+    if (!membershipProjectId || !membershipUserId) {
+      throw new RoleNotAssignedError('A project membership requires a project ID and user ID.')
     }
+    if (!deleting && (typeof membership.role !== 'string'
+      || !(projectRoles as readonly string[]).includes(membership.role))) {
+      throw new RoleNotAssignedError('A project membership must use a defined project role; workspace roles cannot be assigned here.')
+    }
+    requirePermission(context, membershipProjectId, 'project.manageMembers')
     return
   }
 
@@ -131,8 +137,10 @@ export function authorizeLocalCollectionMutation(input: LocalMutationAuthorizati
       if (deleting) throw new RoleNotAssignedError('Role and module configuration audit records cannot be deleted.')
       return
     }
+    if (action === 'update' || deleting) {
+      throw new RoleNotAssignedError('Audit history is append-only and cannot be edited or deleted.')
+    }
     requirePermission(context, projectId, 'project.read')
-    if (deleting) throw new RoleNotAssignedError('Audit history cannot be deleted.')
     return
   }
 
