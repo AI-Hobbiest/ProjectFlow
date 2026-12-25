@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import type { ProjectFlowDataStore } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
+import { workspaceRoles } from '../../src/domain/accessControl'
 import type { LocalCredentialRecord } from '../../src/data/sqliteMigrations'
 import { PROJECTFLOW_COLLECTIONS } from '../../src/data/storageContracts'
 import { normalizeUsername, verifyLocalPassword } from '../auth/localPassword'
@@ -476,6 +477,75 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           }
         })
         sendJson(response, 200, { applied: expanded.length })
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/local-users') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const actor = await options.dataStore.users.getById(session.userId)
+        if (!actor || actor.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can create workspace users.')
+        const user = rowRecord(body.user)
+        const credentialInput = rowRecord(body.credential)
+        const userId = String(user.id ?? '')
+        const username = String(credentialInput.username ?? '').trim()
+        const salt = String(credentialInput.passwordSalt ?? '')
+        const passwordHash = String(credentialInput.passwordHash ?? '')
+        const algorithm = credentialInput.passwordAlgorithm
+        const iterations = Number(credentialInput.passwordIterations)
+        if (!userId || userId === ownerUserId || !username
+          || String(user.status ?? '') !== 'Active'
+          || !/^[a-f0-9]{32}$/i.test(salt)
+          || !/^[a-f0-9]{64}$/i.test(passwordHash)
+          || algorithm !== 'PBKDF2-SHA-256'
+          || !Number.isSafeInteger(iterations) || iterations < 100_000 || iterations > 2_000_000) {
+          throw new HttpError(400, 'A valid new workspace profile and PBKDF2-SHA-256 local credential are required.')
+        }
+        const roles = Array.isArray(user.workspaceRoles)
+          ? user.workspaceRoles.filter((value): value is string => typeof value === 'string')
+          : typeof user.workspaceRole === 'string' ? [user.workspaceRole] : []
+        if (roles.some(role => !(workspaceRoles as readonly string[]).includes(role))) {
+          throw new HttpError(400, 'The new user contains an unsupported workspace role.')
+        }
+        validateLocalWorkspaceRoles(userId, roles as never[], ownerUserId)
+        if (await options.dataStore.users.getById(userId)) throw new HttpError(409, 'That workspace user ID already exists.')
+        if (await options.dataStore.users.findOne({ email: String(user.email ?? '').toLowerCase() })) {
+          throw new HttpError(409, 'A user with this email address already exists.')
+        }
+        const [ownerDuplicate, localDuplicate] = await Promise.all([
+          options.credentialStore.getByUsername(username),
+          options.dataStore.getLocalCredentialByUsername(username),
+        ])
+        if (ownerDuplicate || localDuplicate) throw new HttpError(409, 'That username is already assigned to another local account.')
+        const now = new Date().toISOString()
+        const profile = {
+          id:userId,
+          displayName:String(user.displayName ?? '').trim(),
+          email:String(user.email ?? '').trim().toLowerCase(),
+          employeeId:typeof user.employeeId === 'string' ? user.employeeId : undefined,
+          workspaceRole:typeof user.workspaceRole === 'string' ? user.workspaceRole : null,
+          workspaceRoles:roles,
+          status:'Active' as const,
+          createdAt:String(user.createdAt ?? now),
+          updatedAt:String(user.updatedAt ?? now),
+        }
+        if (!profile.displayName || !profile.email) throw new HttpError(400, 'A display name and email address are required.')
+        const credential:LocalCredentialRecord = {
+          userId,
+          username,
+          passwordSalt:salt,
+          passwordHash,
+          passwordAlgorithm:'PBKDF2-SHA-256',
+          passwordIterations:iterations,
+          createdAtUtc:String(credentialInput.createdAtUtc ?? now),
+          updatedAtUtc:String(credentialInput.updatedAtUtc ?? now),
+        }
+        await options.dataStore.upsertLocalUserAndCredential(profile, credential)
+        sendJson(response, 200, { created:true, userId })
         return
       }
 
