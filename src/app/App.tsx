@@ -129,12 +129,16 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
       const existing = await projectFlowStore.users.getById(account.userId)
+      const assignedWorkspaceRoles = [...new Set([
+        ...(existing?.workspaceRoles ?? (existing?.workspaceRole ? [existing.workspaceRole] : [])),
+        ...(account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : [])),
+      ])]
       await projectFlowStore.users.upsert({
         id: account.userId,
         displayName: account.displayName,
         email: account.email,
-        workspaceRole: account.workspaceRole ?? account.workspaceRoles?.[0] ?? null,
-        workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []),
+        workspaceRole: existing?.workspaceRole ?? account.workspaceRole ?? assignedWorkspaceRoles[0] ?? null,
+        workspaceRoles: assignedWorkspaceRoles,
         status: 'Active',
         createdAt: existing?.createdAt || now,
         updatedAt: now,
