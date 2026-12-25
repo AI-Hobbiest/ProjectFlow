@@ -1,0 +1,145 @@
+import { createInterface } from 'node:readline/promises'
+import { stdin, stdout } from 'node:process'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { openProjectFlowNodeRuntime } from './runtime/projectFlowRuntime'
+import { SqliteLocalCredentialStore } from './auth/sqliteLocalCredentialStore'
+import { startLocalApiServer } from './api/localApi'
+import type { NodeProjectFlowSyncConfig } from './sync/nodeProjectFlowSyncService'
+
+function defaultProjectFlowHome(): string {
+  return process.env.LOCALAPPDATA
+    ? join(process.env.LOCALAPPDATA, 'ProjectFlow')
+    : join(homedir(), '.local', 'share', 'ProjectFlow')
+}
+
+function promptSecret(label: string): Promise<string> {
+  return new Promise((resolveSecret, rejectSecret) => {
+    if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
+      rejectSecret(new Error('Sync secrets must be entered in an interactive terminal or supplied through environment variables.'))
+      return
+    }
+    stdout.write(label)
+    let value = ''
+    const onData = (chunk: Buffer) => {
+      for (const character of chunk.toString('utf8')) {
+        if (character === '\u0003') {
+          stdin.setRawMode(false)
+          stdin.pause()
+          stdin.removeListener('data', onData)
+          stdout.write('\n')
+          rejectSecret(new Error('Local startup cancelled.'))
+          return
+        }
+        if (character === '\r' || character === '\n') {
+          stdin.setRawMode(false)
+          stdin.pause()
+          stdin.removeListener('data', onData)
+          stdout.write('\n')
+          resolveSecret(value)
+          return
+        }
+        if (character === '\u007f' || character === '\b') value = value.slice(0, -1)
+        else if (character >= ' ') value += character
+      }
+    }
+    stdin.setRawMode(true)
+    stdin.resume()
+    stdin.on('data', onData)
+  })
+}
+
+async function main(): Promise<void> {
+  const home = resolve(process.env.PROJECTFLOW_HOME || defaultProjectFlowHome())
+  const dataDirectory = join(home, 'data')
+  const staticDirectory = resolve(process.cwd(), 'dist')
+  const staticInfo = await stat(staticDirectory).catch(() => undefined)
+  if (!staticInfo?.isDirectory()) {
+    throw new Error('The ProjectFlow web build is missing. Run "npm run build" before starting the local runtime.')
+  }
+
+  stdout.write('\nProjectFlow local runtime\n')
+  stdout.write('Private data folder: ' + dataDirectory + '\n')
+  stdout.write('The active SQLite file is kept outside OneDrive / SharePoint.\n')
+
+  const runtime = await openProjectFlowNodeRuntime(join(dataDirectory, 'projectflow.sqlite'))
+  const credentialStore = await SqliteLocalCredentialStore.open({
+    databasePath: join(dataDirectory, 'security.sqlite'),
+  })
+  let api: Awaited<ReturnType<typeof startLocalApiServer>> | undefined
+
+  try {
+    const owner = await credentialStore.getOwnerIdentity()
+    if (!owner) {
+      throw new Error(
+        'The single ProjectFlow Owner has not been provisioned. Run the one-time setup commands:\n'
+        + '  npm run local:owner:keygen\n'
+        + '  npm run local:owner:provision -- --data-dir "' + dataDirectory + '"\n'
+        + 'Then start ProjectFlow again. Administrator creation is deliberately disabled in the browser.',
+      )
+    }
+
+    const savedConfig = await runtime.store.getSyncMetadata<{
+      hubId:string; hubFolderPath:string; deviceName:string
+    }>('sync:local-config')
+    if (savedConfig) {
+      let sharedSecret = process.env.PROJECTFLOW_SYNC_SECRET ?? ''
+      let deviceKeySecret = process.env.PROJECTFLOW_DEVICE_KEY_SECRET ?? ''
+      if (!sharedSecret) sharedSecret = await promptSecret('Shared ProjectFlow sync secret (hidden): ')
+      if (!deviceKeySecret) deviceKeySecret = await promptSecret('This device-key unlock secret (hidden): ')
+      if (sharedSecret.length >= 24 && deviceKeySecret.length >= 24) {
+        const config: NodeProjectFlowSyncConfig = {
+          ...savedConfig,
+          sharedSecret,
+          deviceKeySecret,
+          actorId: owner.userId,
+          actorRole: 'Administrator',
+          onError: error => stdout.write('[ProjectFlow sync error] ' + error.message + '\n'),
+          onCycle: result => stdout.write('[ProjectFlow sync] sent ' + result.outgoingPackagesPublished
+            + ', applied ' + result.eventsApplied + ', conflicts ' + result.conflictsCreated + '\n'),
+        }
+        await runtime.configureSync(config)
+        sharedSecret = ''
+        deviceKeySecret = ''
+      } else {
+        stdout.write('Sync secrets were not supplied. Local workspace will open; configure sync in Administration → Data & Sync.\n')
+      }
+    }
+
+    const port = Number(process.env.PROJECTFLOW_PORT || 4173)
+    if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) {
+      throw new Error('PROJECTFLOW_PORT must be a valid TCP port between 1024 and 65535.')
+    }
+    api = await startLocalApiServer({
+      dataStore: runtime.store,
+      credentialStore,
+      lockPath: join(home, 'runtime.lock'),
+      staticDirectory,
+      syncService: runtime.sync,
+      port,
+    })
+
+    stdout.write('\nProjectFlow is ready.\n')
+    stdout.write('Open this address in any browser on this PC: ' + api.origin + '\n')
+    stdout.write('All browsers connect to the same local SQLite database.\n')
+    stdout.write('The local service owns the two-minute sync schedule while this process is running.\n')
+    stdout.write('Press Ctrl+C in this window to stop the local runtime.\n')
+
+    await new Promise<void>(resolveStop => {
+      const stop = () => resolveStop()
+      process.once('SIGINT', stop)
+      process.once('SIGTERM', stop)
+    })
+  } finally {
+    if (api) await api.close().catch(() => undefined)
+    await credentialStore.close().catch(() => undefined)
+    await runtime.close().catch(() => undefined)
+  }
+}
+
+void main().catch(error => {
+  stdout.write('\nProjectFlow local runtime could not start: '
+    + (error instanceof Error ? error.message : 'Unknown error') + '\n')
+  process.exitCode = 1
+})
