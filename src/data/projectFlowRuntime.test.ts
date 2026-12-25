@@ -52,7 +52,7 @@ describe('ProjectFlow active SQLite runtime provider', () => {
       await projectRepository.archive(created.id)
       await expect(projectRepository.list()).resolves.toHaveLength(0)
       await expect(projectRepository.list(true)).resolves.toHaveLength(1)
-      await expect(getActiveProjectFlowStore()).resolves.toBeDefined()
+      expect(getActiveProjectFlowStore()).toBe(store)
     } finally {
       clearActiveProjectFlowStore()
       await store.close()
@@ -62,6 +62,6 @@ describe('ProjectFlow active SQLite runtime provider', () => {
   it('fails closed when no SQLite database has been selected', async () => {
     clearActiveProjectFlowStore()
     expect(() => getActiveProjectFlowStore()).toThrow('Select your SQLite database')
-    await expect(projectFlowStore.projects.list()).rejects.toThrow('Select your SQLite database')
+    expect(() => projectFlowStore.projects.list()).toThrow('Select your SQLite database')
   })
 })

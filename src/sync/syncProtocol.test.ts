@@ -5,6 +5,7 @@ import {
   encryptSyncPackage,
   signSyncAcknowledgement,
   verifySyncAcknowledgement,
+  PROJECTFLOW_SYNC_VERSION,
   type SyncPackagePayload,
 } from './syncProtocol'
 
@@ -27,7 +28,7 @@ async function keys() {
 function payload(): SyncPackagePayload {
   const createdAtUtc = '2026-12-24T08:00:00.000Z'
   return {
-    formatVersion: 1,
+    formatVersion: PROJECTFLOW_SYNC_VERSION,
     hubId: 'corporate-projectflow',
     sourceDeviceId: 'device-a',
     createdAtUtc,
@@ -40,6 +41,7 @@ function payload(): SyncPackagePayload {
       occurredAtUtc: createdAtUtc,
       entity: 'projects',
       entityId: 'project-1',
+      projectId: 'project-1',
       operation: 'upsert',
       baseRevision: 0,
       revision: 1,

@@ -19,6 +19,7 @@ describe('NodeProjectFlowSyncService', () => {
         hubId:'local-hub',
         hubFolderPath:join(root,'SharePointSync'),
         sharedSecret:'a-long-random-secret-used-for-the-projectflow-hub',
+        deviceKeySecret:'a-different-long-local-device-key-unlock-secret',
         deviceName:'Work Laptop',
         actorId:'owner',
         actorRole:'Administrator',

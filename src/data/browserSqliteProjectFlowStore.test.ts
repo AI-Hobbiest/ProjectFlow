@@ -108,7 +108,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
     const event = {
       eventId: 'remote-event-1', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
       actorId: 'user-a', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
-      entity: 'projects', entityId: record.id, operation: 'upsert',
+      entity: 'projects', entityId: record.id, projectId: record.id, operation: 'upsert',
       baseRevision: 0, revision: 1, record,
     }
     await expect(store.applyIncomingSyncEvent(event, 'package-a')).resolves.toBe('applied')
@@ -134,14 +134,14 @@ describe('BrowserSqliteProjectFlowStore', () => {
     const first = {
       eventId: 'package-event-1', hubId: 'hub-1', sourceDeviceId: 'device-x', sequence: 1,
       actorId: 'user-x', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
-      entity: 'projects', entityId: 'package-project', operation: 'upsert',
+      entity: 'projects', entityId: 'package-project', projectId: 'package-project', operation: 'upsert',
       baseRevision: 0, revision: 1, record: sampleProject('package-project'),
     }
     const second = {
       eventId: 'package-event-2', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 9,
       actorId: 'user-z', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
-      entity: 'workItems', entityId: 'package-work', operation: 'upsert',
-      baseRevision: 0, revision: 1, record: { id: 'package-work', title: 'Package work' },
+      entity: 'workItems', entityId: 'package-work', projectId: 'package-project', operation: 'upsert',
+      baseRevision: 0, revision: 1, record: { id: 'package-work', projectId: 'package-project', title: 'Package work' },
     }
     await expect(store.applyIncomingSyncPackage([first, second], 'atomic-package')).rejects.toThrow('already been used')
     await expect(store.projects.getById('package-project')).resolves.toBeUndefined()
@@ -182,7 +182,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
       eventId:'incoming-conflict-event',hubId:'hub-conflict',sourceDeviceId:'remote-device',sequence:1,
       actorId:'remote-user',actorRole:'Administrator',projectId:local.id,
       occurredAtUtc:'2026-12-25T00:01:00.000Z',entity:'projects',entityId:local.id,operation:'upsert',
-      baseRevision:0,revision:2,record:{...local,name:'Remote resolution'},
+      baseRevision:0,revision:1,record:{...local,name:'Remote resolution'},
     }
     await expect(store.applyIncomingSyncEvent(incoming,'conflict-package')).resolves.toBe('conflict')
     const conflicts = await store.listOpenSyncConflicts()
@@ -202,7 +202,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
     const incoming = {
       eventId: 'remote-stale-event', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
       actorId: 'user-a', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:02:00.000Z',
-      entity: 'projects', entityId: 'conflict-project', operation: 'upsert',
+      entity: 'projects', entityId: 'conflict-project', projectId: 'conflict-project', operation: 'upsert',
       baseRevision: 0, revision: 1, record: { ...sampleProject('conflict-project'), name: 'Remote version' },
     }
     await expect(store.applyIncomingSyncEvent(incoming, 'package-stale')).resolves.toBe('conflict')

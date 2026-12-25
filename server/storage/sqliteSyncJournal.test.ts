@@ -24,6 +24,7 @@ function event(overrides: Record<string, unknown> = {}): Record<string, unknown>
     occurredAtUtc: '2026-12-24T10:00:00.000Z',
     entity: 'projects',
     entityId: 'project-1',
+    projectId: 'project-1',
     operation: 'upsert',
     baseRevision: 0,
     revision: 1,

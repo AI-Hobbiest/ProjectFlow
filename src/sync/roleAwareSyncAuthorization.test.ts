@@ -17,8 +17,8 @@ function event(actorRole: string, projectId: string, entity='workItems'): SyncCh
   return {
     eventId:'event-1', hubId:'hub-1', sourceDeviceId:'device-a', sequence:1,
     actorId:user.id, actorRole, occurredAtUtc:'2026-12-25T00:00:00.000Z',
-    entity, entityId:'record-1', operation:'upsert', baseRevision:0, revision:1,
-    record:{ id:'record-1', projectId },
+    entity, entityId:entity === 'projects' ? projectId : 'record-1', operation:'upsert', baseRevision:0, revision:1,
+    record:entity === 'projects' ? { id:projectId } : { id:'record-1', projectId },
   } as SyncChangeEvent
 }
 const device: ProjectFlowTrustedSyncDevice = {

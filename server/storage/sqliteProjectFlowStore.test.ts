@@ -114,6 +114,7 @@ describe('SqliteProjectFlowStore', () => {
       sourceDeviceId: 'device-a',
       sequence: 1,
       actorId: 'user-1',
+      actorRole: 'Administrator',
       occurredAtUtc: '2026-12-25T00:01:00.000Z',
       entity: 'localCredentials',
       entityId: 'user-1',
@@ -130,7 +131,7 @@ describe('SqliteProjectFlowStore', () => {
 
   it('upserts a user profile and its local credential atomically while only syncing the profile', async () => {
     const { store } = await createStore()
-    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a', actorRole: 'Administrator' })
     const user = {
       id: 'user-atomic', displayName: 'Atomic User', email: 'atomic@example.com',
       workspaceRole: 'Client Partner' as const, workspaceRoles: ['Client Partner' as const],

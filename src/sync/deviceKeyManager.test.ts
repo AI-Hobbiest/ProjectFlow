@@ -4,7 +4,7 @@ import {
   ProjectFlowDeviceKeyManager,
   type DeviceKeyRecordStorage,
   type ProjectFlowDeviceIdentity,
-} from './deviceKeyManager'
+} from './deviceKeyVault'
 
 class MemoryDeviceVault implements DeviceKeyRecordStorage {
   private records = new Map<string, ProjectFlowDeviceIdentity>()
@@ -22,7 +22,7 @@ class MemoryDeviceVault implements DeviceKeyRecordStorage {
 }
 
 describe('ProjectFlow device key manager', () => {
-  it('creates one stable per-installation signing identity with a non-extractable private key', async () => {
+  it('creates a stable signing identity with a non-extractable private key', async () => {
     const vault = new MemoryDeviceVault()
     const manager = new ProjectFlowDeviceKeyManager(vault)
     const first = await manager.getOrCreateIdentity('Work Laptop')
@@ -34,7 +34,7 @@ describe('ProjectFlow device key manager', () => {
     expect(reopened.signingPublicKeySpkiBase64.length).toBeGreaterThan(80)
   })
 
-  it('allows a user to rename the device without rotating its signing key', async () => {
+  it('renames a device without rotating its signing identity', async () => {
     const vault = new MemoryDeviceVault()
     const manager = new ProjectFlowDeviceKeyManager(vault)
     const first = await manager.getOrCreateIdentity('Laptop')
@@ -44,7 +44,7 @@ describe('ProjectFlow device key manager', () => {
     expect(renamed.deviceName).toBe('Work Laptop')
   })
 
-  it('derives the same AES-GCM hub key from the same hub secret but isolates different hubs', async () => {
+  it('derives hub keys consistently and isolates different hubs', async () => {
     const secret = 'a-long-random-shared-secret-used-only-for-sync'
     const a = await deriveProjectFlowHubEncryptionKey('hub-a', secret)
     const b = await deriveProjectFlowHubEncryptionKey('hub-a', secret)
@@ -56,8 +56,8 @@ describe('ProjectFlow device key manager', () => {
     await expect(crypto.subtle.decrypt({ name: 'AES-GCM', iv }, c, encrypted)).rejects.toBeDefined()
   })
 
-  it('rejects weak secrets and invalid KDF work factors', async () => {
+  it('rejects weak secrets and invalid derivation work factors', async () => {
     await expect(deriveProjectFlowHubEncryptionKey('hub', 'short')).rejects.toThrow('24 and 256')
-    await expect(deriveProjectFlowHubEncryptionKey('hub', 'a-secure-shared-sync-secret-please', { iterations: 1000 })).rejects.toThrow('work factor')
+    await expect(deriveProjectFlowHubEncryptionKey('hub', 'a-secure-shared-secret-used-for-test', { iterations: 1000 })).rejects.toThrow('work factor')
   })
 })

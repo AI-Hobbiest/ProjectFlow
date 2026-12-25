@@ -25,7 +25,7 @@ describe('ProjectFlow Node runtime SQLite foundation',()=>{
       })
       await expect(runtime.credentialStore.users.getById('runtime-user')).resolves.toMatchObject({email:'runtime@example.com'})
       await expect(runtime.store.getLocalCredentialByUsername('runtime.user')).resolves.toMatchObject({userId:'runtime-user'})
-      expect(await runtime.store.integrityCheck()).toBe('ok')
+      expect(await runtime.store.verifyIntegrity()).toEqual(['ok'])
     }finally{
       await runtime.close()
     }
