@@ -6,7 +6,6 @@ import {
   type ProjectFlowCollectionName,
   type ProjectFlowDataStore,
   type ProjectFlowEntities,
-  type ProjectFlowStores,
   type StoreListOptions,
 } from './storageContracts'
 import {
