@@ -9,7 +9,7 @@ import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority
 import { assessProjectHealth, type ProjectHealthAssessment } from '../domain/projectHealth'
 import type { FlowRecord } from '../domain/flowRecord'
 import { projectRepository } from '../data/projectFlowRuntime'
-import { projectFlowStore } from '../data/projectFlowRuntime'
+import { projectFlowStore, getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import { canAccessProject, canCreateProjects, canPerform, getAvailableRoles, roleCanReadModule, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { mergeWorkspaceRoleAssignments } from '../domain/workspaceRoleMerge'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
@@ -145,6 +145,30 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     }
     void syncCurrentUser()
   }, [account.userId])
+  // Keep the outbox actor context aligned with the live role switcher.
+  // This runs only after the user has configured a sync identity; it never creates one.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const store = getActiveProjectFlowStore()
+        const identity = await store.getSyncIdentity()
+        if (!identity || cancelled) return
+        if (identity.actorId === account.userId && identity.actorRole === activeRole) return
+        await store.configureSyncIdentity({
+          hubId: identity.hubId,
+          deviceId: identity.deviceId,
+          deviceName: identity.deviceName,
+          actorId: account.userId,
+          actorRole: activeRole,
+        })
+      } catch (error) {
+        console.error('Unable to update ProjectFlow SQLite sync actor context.', error)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [account.userId, activeRole])
+
   const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
   const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
   const projectRoleName = (projectId: string, role: ProjectAssignment['role']) => {
