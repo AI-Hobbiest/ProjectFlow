@@ -392,6 +392,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
     await this.withLock(async () => {
       this.ensureOpen()
       this.database.run('BEGIN IMMEDIATE')
+      let committed = false
       try {
         this.database.run(
           'INSERT INTO projectflow_local_credentials '
@@ -404,9 +405,11 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
             credential.passwordAlgorithm, credential.passwordIterations, credential.createdAtUtc, credential.updatedAtUtc],
         )
         this.database.run('COMMIT')
+        committed = true
         await this.persistAtomically()
       } catch (error) {
-        try { this.database.run('ROLLBACK') } catch { /* preserve first error */ }
+        if (committed) await this.restoreLastPersistedDatabase(error)
+        else { try { this.database.run('ROLLBACK') } catch { /* preserve first error */ } }
         throw error
       }
     })
