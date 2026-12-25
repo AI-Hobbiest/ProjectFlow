@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from '../domain/accessControl'
+import type { ProjectRole, WorkspaceRole } from '../domain/accessControl'
 import type { WorkspaceUser } from '../domain/workspaceUser'
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import type { LocalCredentialRecord } from '../data/sqliteMigrations'
@@ -12,6 +12,7 @@ export interface AuthAccount {
   email: string
   workspaceRole: WorkspaceRole | null
   workspaceRoles?: WorkspaceRole[]
+  projectRoles?: ProjectRole[]
   status: 'Active' | 'Inactive'
   createdAt: string
 }
@@ -140,7 +141,7 @@ export async function authenticate(username: string, password: string): Promise<
       body:JSON.stringify({username,password}),
     })
     setLocalProjectFlowCsrfToken(result.csrfToken)
-    const role = result.account.workspaceRoles?.[0] ?? result.account.workspaceRole ?? 'Viewer'
+    const role = result.account.workspaceRoles?.[0] ?? result.account.workspaceRole ?? result.account.projectRoles?.[0] ?? 'Viewer'
     setLocalProjectFlowRole(role)
     getSessionStorage()?.setItem(SESSION_KEY, JSON.stringify({ username:result.account.username, userId:result.account.userId }))
     return result.account
