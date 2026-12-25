@@ -111,11 +111,11 @@ export default function SyncHealthIndicator() {
       </div>
       <p>{health.message}</p>
       <dl>
-        <div><dt>Last confirmed sync</dt><dd>{dateLabel(health.lastSuccessfulAtUtc)}</dd></div>
+        <div><dt>Last successful sync cycle</dt><dd>{dateLabel(health.lastSuccessfulAtUtc)}</dd></div>
         <div><dt>Outgoing changes waiting</dt><dd>{health.pendingOutgoing >= 5000 ? '5,000+' : health.pendingOutgoing}</dd></div>
         <div><dt>Incoming packages waiting</dt><dd>{health.pendingIncoming}</dd></div>
       </dl>
-      <small>Your work is saved locally. ProjectFlow will retry synchronisation automatically when the connection is available.</small>
+      <small>Your work is saved locally. ProjectFlow will retry automatically when connectivity returns. A successful local folder exchange does not itself prove that OneDrive has uploaded the package or that another device has applied it.</small>
     </section>}
   </div>
 }
