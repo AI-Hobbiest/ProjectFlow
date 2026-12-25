@@ -4,12 +4,13 @@
 
 SQLite is the persistent data repository for every ProjectFlow installation. Each installation owns its own SQLite file:
 
-- **GitHub Pages browser installation:** the user selects a local `.sqlite` file through the File System Access API. GitHub Pages serves static application assets only; it is not a writable shared database server.
-- **Local / work-laptop installation:** the runtime uses its own SQLite database file in the ProjectFlow data directory, outside OneDrive/SharePoint.
+- **GitHub Pages development/test installation:** the browser automatically creates a private persistent SQLite database in the browser's Origin Private File System (OPFS). There is no user file picker. This database is isolated to that browser profile/device and is not a shared cloud database.
+- **Local / work-laptop installation:** the intended runtime uses one Node-managed SQLite database in the local ProjectFlow data directory, outside OneDrive/SharePoint. All supported browsers on that PC must connect to the same local runtime rather than creating separate browser databases.
+- **Shared workspace folder:** a one-time local setup wizard will ask the user to select a folder that is visibly inside their locally synced OneDrive/SharePoint location. The selected folder is only an immutable encrypted delta-package exchange hub, not the active SQLite database.
 
-The two databases are not the same file and must never be opened concurrently from a synchronised OneDrive path.
+The two active SQLite databases are installation-local and must never be opened concurrently from a synchronised OneDrive path.
 
-**Multi-device consistency** is provided by the file-based synchronisation protocol. OneDrive/SharePoint is an immutable encrypted package-exchange hub, not a live database file. ProjectFlow exchanges event packages and acknowledgements on a two-minute best-effort schedule while the app or Sync Manager process is running, with a manual package workflow as fallback.
+**Multi-device consistency** is provided by the file-based synchronisation protocol. Normal two-minute cycles exchange only queued change events, tombstones, acknowledgements and conflict records. A complete initial snapshot is permitted only when a new device joins or during controlled recovery. Manual package transfer remains a fallback.
 
 ## 2. Data boundary
 
@@ -48,14 +49,14 @@ Schema v3 adds the migration ledger and local credential table. Credentials use 
 ## 5. Storage adapters
 
 ### Browser SQLite
-`src/data/browserSqliteProjectFlowStore.ts` uses SQL.js / WebAssembly and a user-selected local SQLite file via the File System Access API.
+`src/data/browserSqliteProjectFlowStore.ts` uses SQL.js / WebAssembly and creates/opens `ProjectFlow.sqlite` automatically in OPFS for the GitHub Pages development/test build.
 
-- Database bytes are loaded from the selected file and exported back after committed transactions.
-- The adapter implements the same collection, credential and sync-journal contracts as the local store.
-- Failed transactions roll back. If the file persistence step fails after a commit, the in-memory database is restored to the last persisted snapshot or closed if recovery is not possible.
-- No business data is stored in IndexedDB or localStorage as the primary repository.
-- Browsers without the required file-access APIs do not silently fall back to Dexie; the manual package workflow is the intended compatibility route.
-- The user must reselect/authorise the SQLite file in a new browser session. Persisted file-handle convenience is not yet implemented.
+- No file picker, local path or SQLite terminology is exposed to the user. A preparation screen handles first-run creation, schema validation and legacy Dexie migration.
+- The adapter implements the same collection, credential and sync-journal contracts as the Node store.
+- Failed transactions roll back. If persistence fails after a commit, the in-memory database is restored to its last persisted snapshot or closed if recovery is not possible.
+- OPFS is persistent browser-private storage, not the browser's ordinary cache. It remains isolated per browser profile/device and is subject to browser storage quotas and user-cleared site data.
+- The current SQL.js adapter serializes its local database bytes when persisting a committed transaction. This is a local persistence implementation detail for the low-volume development/test build; it does not mean the two-minute sync uploads the database file. Routine sync packages contain deltas only.
+- GitHub Pages is not intended for extensive multi-user production use. A dedicated hosted backend is a separate future deployment target.
 
 ### Local SQLite
 `server/storage/sqliteProjectFlowStore.ts` provides the Node/local adapter with the same business, credential and sync contracts. It persists using a temporary file, flush and replacement, and exposes integrity checks, export, close/reopen and record counts.
@@ -64,12 +65,14 @@ Both adapters use the same SQLite schema migration runner.
 
 ## 6. First-run migration and rollback
 
-The SQLite startup gate:
-1. Requires the user to open or create a SQLite file.
+The GitHub Pages browser startup gate:
+1. Automatically opens or creates the origin-private SQLite database.
 2. Applies schema migrations and runs `PRAGMA integrity_check`.
 3. If the SQLite business store is empty, creates a versioned backup from the existing Dexie v5 database, validates it, and imports all 11 collections in one SQLite transaction.
 4. Verifies per-collection record counts and database integrity before activating the SQLite provider.
 5. Leaves the original Dexie database intact as a rollback source.
+
+The local runtime still requires its dedicated first-run folder-selection wizard and browser-to-loopback-service integration. It must create its active database outside OneDrive/SharePoint and persist the selected sync-folder configuration for the installation.
 
 Legacy account import is an explicit one-time file selection. It validates the old account directory, migrates existing workspace role assignments without replacing assigned roles, and stores password hashes only in SQLite's local credential table. An existing SQLite credential is never overwritten by an older import. New empty databases can bootstrap the first Administrator directly into SQLite.
 
@@ -90,15 +93,16 @@ The user and local credential are now imported atomically per account. Repeating
 
 Both SQLite adapters implement the shared sync-journal API.
 
-- First-time sync identity capture snapshots existing records into the outbox.
-- Every subsequent business collection write/transaction captures changed records and tombstones in the same SQLite transaction as the business data.
+- First-time sync identity capture snapshots existing records into the outbox once for each device/hub identity.
+- Schema v4 creates SQLite insert/update/delete triggers and a persistent changed-record queue.
+- Every subsequent business collection write/transaction captures only queued changed record IDs and tombstones into the outbox in the same SQLite transaction as the business data.
 - Per-device sequences and per-record revisions are maintained in SQLite.
 - Receipts provide idempotency/replay detection.
 - Incoming event application compares base revisions; stale/conflicting changes are retained as conflicts rather than silently overwritten.
 - Trusted devices and revocation state are persisted in SQLite.
 - Credentials are not part of the 11 collections and cannot enter the sync outbox.
 
-The encrypted package codec and 120-second scheduler already exist in `src/sync`. The sync journal is a low-level persistence foundation, not yet a fully activated hub workflow.
+The encrypted package codec and 120-second scheduler already exist in `src/sync`. The local Node service runs the same coordinator on its two-minute cycle. The coordinator records the last attempt, last successful cycle, active run and last error in SQLite. The UI derives offline, pending, delayed (5-minute) and overdue (15-minute) status from that durable metadata. A successful local folder operation is not proof that OneDrive has uploaded a package to the cloud or that another device has applied it; peer acknowledgements provide that additional evidence.
 
 ## 9. Still required before SQLite migration is considered complete
 
