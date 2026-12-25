@@ -29,7 +29,7 @@ describe('ProjectFlow sync health', () => {
     }).state).toBe('delayed')
     expect(deriveSyncHealth({
       configured: true, online: true, lastSuccessfulAtUtc: new Date(nowMs - SYNC_CRITICAL_AFTER_MS).toISOString(), nowMs,
-    }).state).toBe('delayed')
+    }).state).toBe('critical')
   })
 
   it('prioritises active sync and then reported failures over pending counts', () => {
