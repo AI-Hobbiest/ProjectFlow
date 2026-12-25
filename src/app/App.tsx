@@ -18,6 +18,7 @@ import GlobalSearch, { type GlobalSearchTarget } from './GlobalSearch'
 import ProjectHealthManagement from './ProjectHealthManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
+import DatabaseGate from './DatabaseGate'
 import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
 
 const navigation = [
@@ -413,11 +414,20 @@ function ProjectProfile({ project, healthAssessment, projectManager, backupProje
 }
 
 function App() {
+  const [databaseReady, setDatabaseReady] = useState(false)
   const [account, setAccount] = useState<AuthAccount | null>(null)
-  const [checkingSession, setCheckingSession] = useState(true)
-  useEffect(() => { void restoreSession().then(setAccount).finally(() => setCheckingSession(false)) }, [])
+  const [checkingSession, setCheckingSession] = useState(false)
+  useEffect(() => {
+    if (!databaseReady) return
+    let active = true
+    setCheckingSession(true)
+    void restoreSession().then(value => { if (active) setAccount(value) })
+      .finally(() => { if (active) setCheckingSession(false) })
+    return () => { active = false }
+  }, [databaseReady])
   const logout = () => { endSession(); setAccount(null) }
-  if (checkingSession) return <main className="app-shell theme-light" style={{minHeight:'100vh',display:'grid',placeItems:'center'}}>Loading workspace…</main>
+  if (!databaseReady) return <DatabaseGate onReady={() => setDatabaseReady(true)}/>
+  if (checkingSession) return <main className="app-shell theme-light" style={{minHeight:'100vh',display:'grid',placeItems:'center'}}>Opening SQLite workspace…</main>
   return account ? <WorkspaceApp account={account} onLogout={logout}/> : <Login onLogin={setAccount}/>
 }
 
