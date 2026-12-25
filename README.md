@@ -25,10 +25,9 @@ Download the ZIP named ProjectFlow-Local-<commit SHA> from the latest successful
 
 From the extracted ZIP, open PowerShell in that folder:
 
-    npm install
-    npm run local:owner:keygen
-    npm run local:owner:provision -- --data-dir "$env:LOCALAPPDATA\ProjectFlow\data"
-    npm run local
+    node scripts/projectflow-owner.mjs keygen
+    node scripts/projectflow-owner.mjs provision --data-dir "$env:LOCALAPPDATA\ProjectFlow\data"
+    .\Start-ProjectFlow.bat
 
 The Owner keypair is created under %LOCALAPPDATA%\ProjectFlow\Owner. The provisioning command asks for the Owner username, name, email and a password through the terminal (the password is hidden). The Owner is the one and only Administrator. Browser-based Administrator creation is disabled.
 
@@ -46,9 +45,8 @@ Use an encrypted removable drive or another separately secured offline transfer.
 
 On the second PC:
 
-    npm install
-    npm run local:owner:provision -- --data-dir "$env:LOCALAPPDATA\ProjectFlow\data"
-    npm run local
+    node scripts/projectflow-owner.mjs provision --data-dir "$env:LOCALAPPDATA\ProjectFlow\data"
+    .\Start-ProjectFlow.bat
 
 Provision a separate local password for that installation. Both PCs will now use the same immutable Owner user ID and Administrator profile, while each keeps its own password hash and SQLite file locally.
 
