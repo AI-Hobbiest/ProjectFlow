@@ -321,6 +321,28 @@ describe('ProjectFlow SQLite sync journal', () => {
     await store.close()
   })
 
+  it('does not re-snapshot all existing records when the active actor role changes', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId:'hub-role',deviceId:'device-role',actorId:'user-role',actorRole:'Administrator' })
+    await store.projects.insert({
+      id:'role-project',name:'Role project',code:'ROLE-001',objective:'Role switch event context',
+      sponsor:'',deliveryOwner:'Owner',methodology:'Hybrid',startDate:'2026-01-01',targetDate:'2026-12-31',
+      priority:'High',status:'Active',health:'Not Assessed',createdAt:'2026-12-25T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z',
+    })
+    const before = await store.listPendingSyncEvents()
+    await store.configureSyncIdentity({ hubId:'hub-role',deviceId:'device-role',actorId:'user-role',actorRole:'Project Manager' })
+    const after = await store.listPendingSyncEvents()
+    expect(after).toHaveLength(before.length)
+    await store.projects.insert({
+      id:'role-project-2',name:'Role project 2',code:'ROLE-002',objective:'Role switch context',
+      sponsor:'',deliveryOwner:'Owner',methodology:'Hybrid',startDate:'2026-01-01',targetDate:'2026-12-31',
+      priority:'High',status:'Active',health:'Not Assessed',createdAt:'2026-12-25T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z',
+    })
+    const pending = await store.listPendingSyncEvents()
+    expect(pending.some(item => item.event.entityId === 'role-project-2' && item.event.actorRole === 'Project Manager')).toBe(true)
+    await store.close()
+  })
+
   it('turns revision mismatches into conflicts without overwriting local data', async () => {
     const { store } = await createStore()
     await store.projects.insert(sampleProject())
