@@ -71,6 +71,7 @@ function publicAccount(user: WorkspaceUser, username: string) {
     workspaceRole: user.workspaceRole,
     workspaceRoles: getStoredWorkspaceRoles(user),
     isOwner: false,
+    createdAt:user.createdAt,
     status: user.status,
   }
 }
@@ -84,6 +85,7 @@ function publicOwnerAccount(user: WorkspaceUser, username: string) {
     workspaceRole: 'Administrator',
     workspaceRoles: ['Administrator'],
     isOwner: true,
+    createdAt:user.createdAt,
     status: user.status,
   }
 }
