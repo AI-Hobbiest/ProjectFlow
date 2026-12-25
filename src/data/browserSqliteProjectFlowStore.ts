@@ -7,7 +7,6 @@ import {
   type ProjectFlowDataStore,
   type ProjectFlowLocalCredentialStore,
   type ProjectFlowSyncStore,
-  type ProjectFlowSyncStore,
   type ProjectFlowEntities,
   type StoreListOptions,
 } from './storageContracts'
