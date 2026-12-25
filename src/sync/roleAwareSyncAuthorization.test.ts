@@ -48,6 +48,22 @@ describe('ProjectFlow role-aware sync authorisation', () => {
     expect(calls).toEqual(['Project Manager:project-a','Delivery Partner:project-c'])
   })
 
+  it('uses the explicit project scope on delete tombstones with no record payload', async () => {
+    const authorize = createRoleAwareSyncAuthorizer({
+      resolveActorState:async()=>({ user, memberships }),
+      authorizeCollectionOperation:async()=>true,
+    })
+    const tombstone = {
+      eventId:'delete-event', hubId:'hub-a', sourceDeviceId:'device-a', sequence:3,
+      actorId:user.id, actorRole:'Project Manager', projectId:'project-a',
+      occurredAtUtc:'2026-12-25T00:00:00.000Z',
+      entity:'workItems', entityId:'deleted-work', operation:'delete',
+      baseRevision:2, revision:3,
+    } as SyncChangeEvent
+    await expect(authorize(tombstone, device)).resolves.toBe(true)
+    await expect(authorize({...tombstone, projectId:'project-c'}, device)).resolves.toBe(false)
+  })
+
   it('requires PMO to have a current assignment to the project record', async () => {
     const pmo: WorkspaceUser = { ...user, workspaceRole:'PMO', workspaceRoles:['PMO'] }
     const authorize = createRoleAwareSyncAuthorizer({
