@@ -71,6 +71,29 @@ export async function isUsernameAvailable(username: string): Promise<boolean> {
   return !existing
 }
 
+export async function createLocalUserWithPassword(
+  user: WorkspaceUser,
+  username: string,
+  password: string,
+): Promise<void> {
+  const store = getActiveProjectFlowStore()
+  if (!user.id.trim() || user.status !== 'Active') throw new Error('An active workspace user is required.')
+  if (!username.trim()) throw new Error('A local login username is required.')
+  if (await isUsernameAvailable(username) === false) throw new Error('That username is already in use on this SQLite installation.')
+  const hashed = await hashPassword(password)
+  const now = new Date().toISOString()
+  await store.upsertLocalUserAndCredential(user, {
+    userId:user.id,
+    username:username.trim(),
+    passwordSalt:hashed.salt,
+    passwordHash:hashed.passwordHash,
+    passwordAlgorithm:'PBKDF2-SHA-256',
+    passwordIterations:hashed.iterations,
+    createdAtUtc:now,
+    updatedAtUtc:now,
+  })
+}
+
 export async function setLocalPassword(
   userId: string,
   username: string,
