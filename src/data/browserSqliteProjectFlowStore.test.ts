@@ -156,6 +156,21 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('does not create duplicate sync events when a browser role context is updated', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.configureSyncIdentity({ hubId:'hub-role',deviceId:'device-role',actorId:'user-role',actorRole:'Administrator' })
+    await store.projects.insert(sampleProject('role-project'))
+    const before = await store.listPendingSyncEvents()
+    await store.configureSyncIdentity({ hubId:'hub-role',deviceId:'device-role',actorId:'user-role',actorRole:'Project Manager' })
+    const after = await store.listPendingSyncEvents()
+    expect(after).toHaveLength(before.length)
+    await store.projects.insert(sampleProject('role-project-2'))
+    const pending = await store.listPendingSyncEvents()
+    expect(pending.some(item => item.event.entityId === 'role-project-2' && item.event.actorRole === 'Project Manager')).toBe(true)
+    await store.close()
+  })
+
   it('creates a conflict when an incoming event is based on a stale project revision', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
