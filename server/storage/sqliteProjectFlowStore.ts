@@ -694,11 +694,21 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
       || Number(event.revision) !== Number(event.baseRevision) + 1) {
       throw new Error('A sync event must advance exactly one record revision.')
     }
+    if (event.entity === 'projects' && event.projectId !== event.entityId) {
+      throw new Error('A project sync event must be scoped to its own project ID.')
+    }
+    if (event.entity !== 'projects' && event.projectId !== undefined && typeof event.projectId !== 'string') {
+      throw new Error('A sync event project ID must be a string when provided.')
+    }
     if (event.operation === 'upsert') {
       const record = event.record
       if (typeof record !== 'object' || record === null || Array.isArray(record)
         || (record as Record<string, unknown>).id !== event.entityId) {
         throw new Error('A sync upsert must contain a record whose ID matches entityId.')
+      }
+      const recordProjectId = (record as Record<string, unknown>).projectId
+      if (typeof recordProjectId === 'string' && event.projectId !== recordProjectId) {
+        throw new Error('A sync event project scope must match the projectId stored in its record.')
       }
     } else if (event.record !== undefined) {
       throw new Error('A sync delete event must not contain a record.')
