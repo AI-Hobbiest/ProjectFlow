@@ -1,7 +1,7 @@
 import { PROJECTFLOW_COLLECTIONS, type ProjectFlowCollectionName } from '../data/storageContracts'
 
 export const PROJECTFLOW_SYNC_FORMAT = 'projectflow-sync-package' as const
-export const PROJECTFLOW_SYNC_VERSION = 1 as const
+export const PROJECTFLOW_SYNC_VERSION = 2 as const
 export const MAX_SYNC_PACKAGE_BYTES = 10 * 1024 * 1024
 export const MAX_SYNC_EVENTS_PER_PACKAGE = 5_000
 
