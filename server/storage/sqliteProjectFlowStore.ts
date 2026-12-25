@@ -595,6 +595,27 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
     return created
   }
 
+  private ensureLocalDeviceKeyTable(): void {
+    this.database.exec('CREATE TABLE IF NOT EXISTS projectflow_local_device_keys (hub_id TEXT PRIMARY KEY,device_id TEXT NOT NULL,device_name TEXT NOT NULL,signer_key_id TEXT NOT NULL,signing_public_key_spki_base64 TEXT NOT NULL,encrypted_private_key_base64 TEXT NOT NULL,wrapping_salt_base64 TEXT NOT NULL,wrapping_iv_base64 TEXT NOT NULL,wrapping_iterations INTEGER NOT NULL,created_at_utc TEXT NOT NULL,updated_at_utc TEXT NOT NULL)')
+  }
+
+  async getLocalDeviceKeyRecord(hubId: string): Promise<ProjectFlowLocalDeviceKeyRecord | undefined> {
+    this.ensureLocalDeviceKeyTable()
+    const row = this.database.prepare('SELECT hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc FROM projectflow_local_device_keys WHERE hub_id=?').get(hubId) as Record<string,unknown> | undefined
+    if (!row) return undefined
+    return { hubId:String(row.hub_id),deviceId:String(row.device_id),deviceName:String(row.device_name),signerKeyId:String(row.signer_key_id),
+      signingPublicKeySpkiBase64:String(row.signing_public_key_spki_base64),encryptedPrivateKeyBase64:String(row.encrypted_private_key_base64),
+      wrappingSaltBase64:String(row.wrapping_salt_base64),wrappingIvBase64:String(row.wrapping_iv_base64),wrappingIterations:Number(row.wrapping_iterations),
+      createdAtUtc:String(row.created_at_utc),updatedAtUtc:String(row.updated_at_utc) }
+  }
+
+  async upsertLocalDeviceKeyRecord(record: ProjectFlowLocalDeviceKeyRecord): Promise<void> {
+    this.ensureLocalDeviceKeyTable()
+    this.database.prepare('INSERT INTO projectflow_local_device_keys(hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(hub_id) DO UPDATE SET device_id=excluded.device_id,device_name=excluded.device_name,signer_key_id=excluded.signer_key_id,signing_public_key_spki_base64=excluded.signing_public_key_spki_base64,encrypted_private_key_base64=excluded.encrypted_private_key_base64,wrapping_salt_base64=excluded.wrapping_salt_base64,wrapping_iv_base64=excluded.wrapping_iv_base64,wrapping_iterations=excluded.wrapping_iterations,updated_at_utc=excluded.updated_at_utc')
+      .run(record.hubId,record.deviceId,record.deviceName,record.signerKeyId,record.signingPublicKeySpkiBase64,record.encryptedPrivateKeyBase64,record.wrappingSaltBase64,record.wrappingIvBase64,record.wrappingIterations,record.createdAtUtc,record.updatedAtUtc)
+    await this.persist()
+  }
+
   async configureSyncIdentity(identity: {
     hubId: string
     deviceId: string
