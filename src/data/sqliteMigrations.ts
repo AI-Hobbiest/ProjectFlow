@@ -129,8 +129,9 @@ function migrateToVersion4(database: Database): void {
   database.run(
     "CREATE TRIGGER IF NOT EXISTS projectflow_entities_sync_insert "
     + "AFTER INSERT ON projectflow_entities BEGIN "
-    + "INSERT OR REPLACE INTO projectflow_sync_change_queue(collection, entity_id, operation) "
-    + "VALUES(NEW.collection, NEW.id, 'upsert'); END",
+    + "INSERT INTO projectflow_sync_change_queue(collection, entity_id, operation) "
+    + "VALUES(NEW.collection, NEW.id, 'upsert') "
+    + "ON CONFLICT(collection, entity_id) DO UPDATE SET operation=excluded.operation; END",
   )
   database.run(
     "CREATE TRIGGER IF NOT EXISTS projectflow_entities_sync_update "
@@ -141,8 +142,9 @@ function migrateToVersion4(database: Database): void {
   database.run(
     "CREATE TRIGGER IF NOT EXISTS projectflow_entities_sync_delete "
     + "AFTER DELETE ON projectflow_entities BEGIN "
-    + "INSERT OR REPLACE INTO projectflow_sync_change_queue(collection, entity_id, operation) "
-    + "VALUES(OLD.collection, OLD.id, 'delete'); END",
+    + "INSERT INTO projectflow_sync_change_queue(collection, entity_id, operation) "
+    + "VALUES(OLD.collection, OLD.id, 'delete') "
+    + "ON CONFLICT(collection, entity_id) DO UPDATE SET operation=excluded.operation; END",
   )
 }
 
