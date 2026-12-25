@@ -12,6 +12,8 @@ import UserRoleManagement from './UserRoleManagement'
 import RoleModuleManagement from './RoleModuleManagement'
 import EmployeeResourceManagement from './EmployeeResourceManagement'
 import SyncManagement from './SyncManagement'
+import LocalNodeSyncManagement from './LocalNodeSyncManagement'
+import { isLocalProjectFlowRuntime } from '../data/localApiProjectFlowStore'
 import { canAccessProject, canPerform, projectRoles, workspaceRoles, type AccessContext, type Permission, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 import type { GlobalSearchTarget } from './GlobalSearch'
@@ -255,7 +257,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
    {active==='Administration'?<>
     {adminSection==='Role & Module Management'?<RoleModuleManagement activeRole={activeRole} actorName={actorName} onChanged={onDirectoryChanged}/>:null}
     {adminSection==='User Management'&&activeRole==='Administrator'?<UserRoleManagement onDirectoryChanged={onDirectoryChanged}/>:null}
-    {adminSection==='Data & Sync'&&activeRole==='Administrator'?<SyncManagement actorId={actorId} activeRole={activeRole}/>:null}
+    {adminSection==='Data & Sync'&&activeRole==='Administrator'?(isLocalProjectFlowRuntime()?<LocalNodeSyncManagement actorId={actorId} activeRole={activeRole}/>:<SyncManagement actorId={actorId} activeRole={activeRole}/>):null}
     {adminSection==='Workspace Settings'?<section className="studio-panel module-section-card"><span className="panel-kicker">WORKSPACE CONFIGURATION</span><h2>Workspace settings</h2><p>Workspace-level options are grouped here. This release preserves the existing local-first storage, account directory and backup behaviour; no workspace configuration is changed automatically.</p><div className="governance-summary"><div className="governance-summary-card"><span>Storage mode</span><strong>Local-first</strong><small>Current browser-backed hosted mode</small></div><div className="governance-summary-card"><span>Identity model</span><strong>Account directory</strong><small>Local application sign-in foundation</small></div><div className="governance-summary-card"><span>Backups</span><strong>Manual export / restore</strong><small>Existing versioned backup safeguards</small></div></div></section>:null}
    </>:null}
    {active==='Resource Management'?<EmployeeResourceManagement selectedUserId={selectedUserId} activeRole={activeRole} accessContext={accessContext} initialEmployeeId={searchTarget?.kind==='employee'?searchTarget.recordId:undefined} section={resourceSection}/>:null}
