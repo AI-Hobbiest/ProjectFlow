@@ -227,7 +227,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'OVERVIEW',DELIVERY:'DELIVERY',CONTROL:'GOVERNANCE',INSIGHTS:'INSIGHTS',SETUP:'ADMINISTRATION'} as Record<string,string>)[group]}</div>}
             {visibleNavigation.filter(n => n.group === group).map(item => {
               const Icon = item.icon
-              const moduleHasSections = ['Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Reports & Analytics','Finance Management'].includes(item.label)
+              const moduleHasSections = ['Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Finance Management'].includes(item.label)
               const submenu = item.label === 'Administration'
                 ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings'] : ['Role & Module Management'])
                 : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning']
