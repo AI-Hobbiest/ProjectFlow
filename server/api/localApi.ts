@@ -249,6 +249,17 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         throw new HttpError(404, 'HTTP Administrator setup is disabled. Provision the single Owner locally.')
       }
 
+      if (method === 'GET' && url.pathname === '/api/v1/auth/username-available') {
+        const username = String(url.searchParams.get('username') ?? '').trim()
+        if (!username) throw new HttpError(400, 'A username is required.')
+        const [ownerCredential, localCredential] = await Promise.all([
+          options.credentialStore.getByUsername(username),
+          options.dataStore.getLocalCredentialByUsername(username),
+        ])
+        sendJson(response, 200, { available: !ownerCredential && !localCredential })
+        return
+      }
+
       if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
         const body = await readJson(request)
         const username = typeof body.username === 'string' ? body.username.trim() : ''
@@ -265,8 +276,18 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         attempt.count += 1
         loginAttempts.set(normalized, attempt)
 
-        const credential = await options.credentialStore.getByUsername(username)
-        if (!credential) {
+        const ownerCredential = await options.credentialStore.getByUsername(username)
+        const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUsername(username)
+        const credentialDigest = ownerCredential
+          ? ownerCredential
+          : localCredential
+            ? {
+                saltHex: localCredential.passwordSalt,
+                passwordHashHex: localCredential.passwordHash,
+                iterations: localCredential.passwordIterations,
+              }
+            : undefined
+        if (!credentialDigest) {
           // Perform a dummy KDF so an unknown username does not get a cheap timing path.
           await verifyLocalPassword(password, {
             saltHex: '00000000000000000000000000000000',
@@ -275,8 +296,10 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           })
           throw new HttpError(401, 'Username or password is incorrect.')
         }
-        const valid = await verifyLocalPassword(password, credential)
-        const user = valid ? await options.dataStore.users.getById(credential.userId) : undefined
+        const valid = await verifyLocalPassword(password, credentialDigest)
+        const credentialUserId = ownerCredential?.userId ?? localCredential?.userId
+        const usernameForSession = ownerCredential?.username ?? localCredential?.username
+        const user = valid && credentialUserId ? await options.dataStore.users.getById(credentialUserId) : undefined
         if (!user || user.status !== 'Active') throw new HttpError(401, 'Username or password is incorrect.')
         try {
           validateLocalWorkspaceRoles(user.id, getStoredWorkspaceRoles(user), ownerUserId)
@@ -288,8 +311,8 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         loginAttempts.delete(normalized)
         const session = sessions.create(user.id)
         const account = user.id === ownerUserId
-          ? publicOwnerAccount(user, credential.username)
-          : publicAccount(user, credential.username)
+          ? publicOwnerAccount(user, usernameForSession ?? username)
+          : publicAccount(user, usernameForSession ?? username)
         sendJson(response, 200, { account, csrfToken: session.csrfToken }, {
           'Set-Cookie': session.setCookie,
         })
@@ -310,11 +333,13 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
           throw error
         }
-        const credential = await options.credentialStore.getByUserId(user.id)
-        if (!credential) throw new HttpError(401, 'The local credential no longer exists.')
+        const ownerCredential = await options.credentialStore.getByUserId(user.id)
+        const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUserId(user.id)
+        const username = ownerCredential?.username ?? localCredential?.username
+        if (!username) throw new HttpError(401, 'The local credential no longer exists.')
         const account = user.id === ownerUserId
-          ? publicOwnerAccount(user, credential.username)
-          : publicAccount(user, credential.username)
+          ? publicOwnerAccount(user, username)
+          : publicAccount(user, username)
         sendJson(response, 200, { account, csrfToken: session.csrfToken })
         return
       }
@@ -504,6 +529,48 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           savedConfig: savedConfig ?? null,
           serviceRunning: Boolean(options.syncService && identity),
         })
+        return
+      }
+
+      if (method === 'DELETE' && url.pathname === '/api/v1/local-credentials') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const actor = await options.dataStore.users.getById(session.userId)
+        if (!actor || actor.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can remove local credentials.')
+        const targetId = String(body.userId ?? '')
+        if (!targetId || targetId === ownerUserId) throw new HttpError(400, 'The Owner credential cannot be removed.')
+        await options.dataStore.removeLocalCredential(targetId)
+        sendJson(response, 200, { removed: true })
+        return
+      }
+
+      if (method === 'GET' && url.pathname === '/api/v1/sync/devices') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user) throw new HttpError(401, 'The account is inactive or unavailable.')
+        const assignments = await options.dataStore.memberships.list()
+        const context = resolveServerAccessContext(user, assignments, ownerUserId, request.headers['x-projectflow-active-role'] as string|undefined)
+        if (context.workspaceRole !== 'Administrator') throw new HttpError(403, 'Only the ProjectFlow Owner can view trusted devices.')
+        sendJson(response, 200, await options.dataStore.listTrustedSyncDevices())
+        return
+      }
+
+      if (method === 'DELETE' && url.pathname.startsWith('/api/v1/sync/devices/')) {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can revoke a trusted device.')
+        const deviceId = decodeURIComponent(url.pathname.slice('/api/v1/sync/devices/'.length))
+        await options.dataStore.revokeSyncDevice(deviceId)
+        sendJson(response, 200, { revoked: true })
         return
       }
 
