@@ -18,10 +18,26 @@ describe('ProjectFlow SQLite schema migrations', () => {
 
     expect(database.exec('PRAGMA application_id')[0]?.values[0]?.[0]).toBe(PROJECTFLOW_SQLITE_APPLICATION_ID)
     expect(database.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(PROJECTFLOW_SQLITE_SCHEMA_VERSION)
-    expect(applied.map(item => item.version)).toEqual([2, 3])
-    expect(listAppliedProjectFlowMigrations(database).map(item => item.version)).toEqual([2, 3])
+    expect(applied.map(item => item.version)).toEqual([2, 3, 4])
+    expect(listAppliedProjectFlowMigrations(database).map(item => item.version)).toEqual([2, 3, 4])
     expect(database.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='projectflow_local_credentials'")[0]?.values).toHaveLength(1)
     expect(database.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='projectflow_sync_outbox'")[0]?.values).toHaveLength(1)
+    database.close()
+  })
+
+  it('tracks only changed entity IDs through transactional SQLite triggers', async () => {
+    const SQL = await initSqlJs()
+    const database = new SQL.Database()
+    migrateProjectFlowSqliteSchema(database, { isNewDatabase: true })
+    database.run('INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?)', ['projects','p-1','{"id":"p-1","name":"One"}'])
+    expect(database.exec('SELECT collection,entity_id,operation FROM projectflow_sync_change_queue')[0]?.values)
+      .toEqual([['projects','p-1','upsert']])
+    database.run('UPDATE projectflow_entities SET payload_json=? WHERE collection=? AND id=?', ['{"id":"p-1","name":"Two"}','projects','p-1'])
+    expect(database.exec('SELECT collection,entity_id,operation FROM projectflow_sync_change_queue')[0]?.values)
+      .toEqual([['projects','p-1','upsert']])
+    database.run('DELETE FROM projectflow_entities WHERE collection=? AND id=?', ['projects','p-1'])
+    expect(database.exec('SELECT collection,entity_id,operation FROM projectflow_sync_change_queue')[0]?.values)
+      .toEqual([['projects','p-1','delete']])
     database.close()
   })
 
@@ -41,7 +57,7 @@ describe('ProjectFlow SQLite schema migrations', () => {
     expect(applied.map(item => item.version)).toEqual([2, 3])
     expect(database.exec("SELECT payload_json FROM projectflow_entities WHERE collection='projects' AND id='p-1'")[0]?.values[0]?.[0])
       .toBe('{"id":"p-1","name":"Preserve"}')
-    expect(database.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(3)
+    expect(database.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(4)
     database.close()
   })
 
@@ -60,7 +76,7 @@ describe('ProjectFlow SQLite schema migrations', () => {
     database.run('CREATE TABLE projectflow_sync_metadata (metadata_key TEXT PRIMARY KEY, metadata_value_json TEXT NOT NULL) WITHOUT ROWID')
 
     const applied = migrateProjectFlowSqliteSchema(database, { isNewDatabase: false })
-    expect(applied.map(item => item.version)).toEqual([3])
+    expect(applied.map(item => item.version)).toEqual([3, 4])
     expect(listAppliedProjectFlowMigrations(database).map(item => item.version)).toEqual([2, 3])
     database.close()
   })
