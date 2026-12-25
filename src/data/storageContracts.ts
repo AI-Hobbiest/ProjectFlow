@@ -101,6 +101,7 @@ export interface ProjectFlowSyncIdentity {
   hubId: string
   deviceId: string
   actorId: string
+  actorRole: string
   deviceName: string
 }
 
