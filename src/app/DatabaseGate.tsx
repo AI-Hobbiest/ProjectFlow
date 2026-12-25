@@ -17,6 +17,26 @@ interface Props {
 
 const total = (counts: Record<string, number>) => Object.values(counts).reduce((sum, count) => sum + count, 0)
 
+const workspaceMessageListeners = new Set<(value: string) => void>()
+let browserWorkspaceInitialisation: Promise<void> | undefined
+
+function publishWorkspaceMessage(value: string): void {
+  for (const listener of workspaceMessageListeners) listener(value)
+}
+
+function initialiseBrowserWorkspaceOnce(): Promise<void> {
+  if (!browserWorkspaceInitialisation) {
+    browserWorkspaceInitialisation = (async () => {
+      const handle = await openOrCreateProjectFlowBrowserSqliteFile()
+      await prepareBrowserWorkspace(handle, publishWorkspaceMessage)
+    })().catch(error => {
+      browserWorkspaceInitialisation = undefined
+      throw error
+    })
+  }
+  return browserWorkspaceInitialisation
+}
+
 async function prepareBrowserWorkspace(handle: ProjectFlowBrowserFileHandle, setMessage: (value: string) => void) {
   setMessage('Opening your workspace…')
   const store = await BrowserSqliteProjectFlowStore.open(handle)
@@ -84,11 +104,11 @@ export default function DatabaseGate({ onReady }: Props) {
 
   useEffect(() => {
     let active = true
+    workspaceMessageListeners.add(setMessage)
     const initialise = async () => {
       try {
         setMessage('Preparing your workspace…')
-        const handle = await openOrCreateProjectFlowBrowserSqliteFile()
-        await prepareBrowserWorkspace(handle, setMessage)
+        await initialiseBrowserWorkspaceOnce()
         if (active) onReady()
       } catch (cause) {
         console.error('ProjectFlow workspace initialisation failed.', cause)
@@ -100,6 +120,7 @@ export default function DatabaseGate({ onReady }: Props) {
     void initialise()
     return () => {
       active = false
+      workspaceMessageListeners.delete(setMessage)
     }
   }, [onReady])
 
