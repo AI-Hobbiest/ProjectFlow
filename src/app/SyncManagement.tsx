@@ -3,7 +3,7 @@ import { Cloud, Download, FolderOpen, KeyRound, RefreshCw, ShieldCheck, Upload }
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import { BrowserDirectoryProjectFlowSyncHub } from '../sync/browserDirectorySyncHub'
 import { ProjectFlowDeviceKeyManager } from '../sync/deviceKeyVault'
-import { deriveProjectFlowHubEncryptionKey } from '../sync/deviceKeyVault'
+import { deriveProjectFlowHubEncryptionKey, deriveProjectFlowHubEncryptionKeyId } from '../sync/deviceKeyVault'
 import { trustProjectFlowDevice, exportProjectFlowDeviceInvitation } from '../sync/deviceTrust'
 import { SqliteSyncCoordinator } from '../sync/sqliteSyncCoordinator'
 import { createProjectFlowSyncAuthorizer } from '../sync/projectFlowSyncAuthorization'
@@ -48,6 +48,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
   const [hubId, setHubId] = useState('')
   const [deviceName, setDeviceName] = useState('ProjectFlow Browser')
   const [syncSecret, setSyncSecret] = useState('')
+  const [deviceKeySecret, setDeviceKeySecret] = useState('')
   const [hub, setHub] = useState<BrowserDirectoryProjectFlowSyncHub | null>(null)
   const [identity, setIdentity] = useState<Awaited<ReturnType<ProjectFlowDeviceKeyManager['getOrCreateIdentity']>> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -61,7 +62,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
   const keyManager = useMemo(() => new ProjectFlowDeviceKeyManager(), [])
 
   const refreshCoordinator = async () => {
-    if (!hub || !identity || !syncSecret || !actorId) {
+    if (!hub || !identity || !syncSecret || !deviceKeySecret || !actorId) {
       coordinatorRef.current = null
       return
     }
@@ -86,7 +87,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
       store,
       hub,
       encryptionKey: key,
-      encryptionKeyId: await store.getSyncMetadata<string>('sync:encryption-key-id') ?? 'projectflow-hub-key-v1',
+      encryptionKeyId: await deriveProjectFlowHubEncryptionKeyId(await hub.getHubId(), syncSecret),
       signingPrivateKey: identity.signingPrivateKey,
       signerKeyId: identity.signerKeyId,
       trustedSigningKeys: trustedKeys,
@@ -99,7 +100,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
       void refreshCoordinator().catch(cause => setError(cause instanceof Error ? cause.message : 'Unable to configure the sync coordinator.'))
     }
     // Role changes must stamp subsequent events using the newly selected context.
-  }, [hub, identity, syncSecret, actorId, activeRole])
+  }, [hub, identity, syncSecret, deviceKeySecret, actorId, activeRole])
 
   useEffect(() => {
     if (!coordinatorRef.current) return
@@ -107,7 +108,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
       void runSync('automatic')
     }, 120_000)
     return () => window.clearInterval(timer)
-  }, [hub, identity, syncSecret, actorId, activeRole])
+  }, [hub, identity, syncSecret, deviceKeySecret, actorId, activeRole])
 
   const runSync = async (trigger: 'manual' | 'automatic' = 'manual') => {
     if (runningRef.current || !coordinatorRef.current) return
@@ -131,11 +132,18 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
     try {
       if (!hubId.trim()) throw new Error('Enter the approved ProjectFlow sync hub ID.')
       if (syncSecret.length < 24) throw new Error('The shared sync secret must contain at least 24 characters.')
+      if (deviceKeySecret.length < 24) throw new Error('The local device-key unlock secret must contain at least 24 characters.')
       const selectedHub = await BrowserDirectoryProjectFlowSyncHub.pick(hubId.trim())
-      const currentIdentity = await keyManager.getOrCreateIdentity(getActiveProjectFlowStore(), hubId.trim(), deviceName, syncSecret)
+      const store = getActiveProjectFlowStore()
+      const nextKeyId = await deriveProjectFlowHubEncryptionKeyId(hubId.trim(), syncSecret)
+      const previousKeyId = await store.getSyncMetadata<string>('sync:encryption-key-id')
+      if (previousKeyId && previousKeyId !== nextKeyId && (await store.listPendingSyncEvents()).length > 0) {
+        throw new Error('Complete synchronisation and clear all unacknowledged outgoing events before rotating the hub secret.')
+      }
+      const currentIdentity = await keyManager.getOrCreateIdentity(store, hubId.trim(), deviceName, deviceKeySecret)
       setHub(selectedHub)
       setIdentity(currentIdentity)
-      await getActiveProjectFlowStore().configureSyncIdentity({
+      await store.configureSyncIdentity({
         hubId: await selectedHub.getHubId(),
         deviceId: currentIdentity.deviceId,
         actorId,
@@ -177,7 +185,8 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
       <p>Each ProjectFlow installation keeps its own SQLite database. This screen connects the current browser database to an immutable encrypted package folder in your locally synchronised SharePoint / OneDrive directory. Never select a live SQLite database from the shared folder.</p>
       <label>Sync hub ID<input value={hubId} onChange={event=>setHubId(event.target.value)} placeholder="e.g. projectflow-workspace"/></label>
       <label>Device name<input value={deviceName} onChange={event=>setDeviceName(event.target.value)} placeholder="e.g. Jai Browser"/></label>
-      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="At least 24 characters; keep it private"/></label>
+      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Same secret on every trusted device; at least 24 characters"/></label>
+      <label>Local device-key unlock secret<input type="password" autoComplete="new-password" value={deviceKeySecret} onChange={event=>setDeviceKeySecret(event.target.value)} placeholder="At least 24 characters; unique to this device"/></label>
       <button type="button" className="primary-button" disabled={busy || !actorId} onClick={()=>void configure()}><FolderOpen size={15}/> Select sync folder and configure device</button>
     </div>}
     {hub && identity && <div className="sqlite-sync-connected">
@@ -199,6 +208,6 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
     </div>}
     {message && <div className="database-gate-message success">{message}</div>}
     {error && <div className="database-gate-error">{error}</div>}
-    <div className="database-gate-note"><strong>Security and data boundaries</strong><span>Only encrypted business-data event packages, public device invitations and signed acknowledgements are placed in the hub folder. Password credentials and private signing keys never enter sync packages. The private signing key is stored encrypted in a local-only SQLite table and is excluded from sync. Incoming events are checked against the source device, active user, active role, project assignment and collection/action policy.</span><span>Browser folder permission may need to be re-authorised after a browser restart. The local runtime uses the Node folder adapter; this screen configures the browser adapter only.</span></div>
+    <div className="database-gate-note"><strong>Security and data boundaries</strong><span>Only encrypted business-data event packages, public device invitations and signed acknowledgements are placed in the hub folder. Password credentials and private signing keys never enter sync packages. The private signing key is stored encrypted in a local-only SQLite table and is excluded from sync. The local device-key unlock secret and the shared hub secret are separate. Incoming events are checked against the source device, active user, active role, project assignment and collection/action policy.</span><span>Browser folder permission may need to be re-authorised after a browser restart. The local runtime uses the Node folder adapter; this screen configures the browser adapter only.</span></div>
   </section>
 }
