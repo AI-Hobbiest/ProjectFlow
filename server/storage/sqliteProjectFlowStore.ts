@@ -474,8 +474,9 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
       hubId?: string
       deviceId?: string
       actorId?: string
+      actorRole?: string
     }>('identity')
-    if (!identity?.hubId?.trim() || !identity.deviceId?.trim() || !identity.actorId?.trim()) return 0
+    if (!identity?.hubId?.trim() || !identity.deviceId?.trim() || !identity.actorId?.trim() || !identity.actorRole?.trim()) return 0
 
     const sequenceKey = 'sequence:' + identity.deviceId
     let sequence = Number(this.syncMetadataValue<number>(sequenceKey) ?? 0)
@@ -520,9 +521,11 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
           sourceDeviceId: identity.deviceId,
           sequence,
           actorId: identity.actorId,
+          actorRole: identity.actorRole,
           occurredAtUtc: now,
           entity: collection,
           entityId,
+          projectId: collection === 'projects' ? entityId : payload.projectId,
           operation: 'upsert',
           baseRevision: previousRevision,
           revision,
@@ -548,7 +551,7 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
       }
 
       const knownRows = this.database.exec(
-        'SELECT entity_id, revision, payload_hash FROM projectflow_sync_record_state '
+        'SELECT entity_id, revision, payload_hash, payload_json FROM projectflow_sync_record_state '
         + 'WHERE collection = ? AND deleted = 0 ORDER BY entity_id',
         [collection],
       )[0]?.values ?? []
@@ -565,9 +568,11 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
           sourceDeviceId: identity.deviceId,
           sequence,
           actorId: identity.actorId,
+          actorRole: identity.actorRole,
           occurredAtUtc: now,
           entity: collection,
           entityId,
+          projectId: collection === 'projects' ? entityId : (typeof stateRow[3] === 'string' ? (JSON.parse(String(stateRow[3])) as Record<string, unknown>).projectId : undefined),
           operation: 'delete',
           baseRevision,
           revision,
@@ -623,10 +628,11 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
     hubId: string
     deviceId: string
     actorId: string
+    actorRole: string
     deviceName?: string
   }): Promise<number> {
-    if (![identity.hubId, identity.deviceId, identity.actorId].every(value => value.trim())) {
-      throw new Error('A sync identity requires a hub, device and actor ID.')
+    if (![identity.hubId, identity.deviceId, identity.actorId, identity.actorRole].every(value => value.trim())) {
+      throw new Error('A sync identity requires a hub, device, actor ID and active role.')
     }
     return this.withSyncWrite(() => {
       const existing = this.syncMetadataValue<{ hubId?: string; deviceId?: string }>('identity')
@@ -637,25 +643,28 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
         hubId: identity.hubId,
         deviceId: identity.deviceId,
         actorId: identity.actorId,
+        actorRole: identity.actorRole,
         deviceName: identity.deviceName ?? identity.deviceId,
       })
       return existing?.deviceId ? 0 : (existing?.hubId && existing?.deviceId ? 0 : this.captureSyncSnapshotSync())
     })
   }
 
-  async getSyncIdentity(): Promise<{ hubId: string; deviceId: string; actorId: string; deviceName: string } | undefined> {
+  async getSyncIdentity(): Promise<{ hubId: string; deviceId: string; actorId: string; actorRole: string; deviceName: string } | undefined> {
     return this.withSyncRead(() => {
       const identity = this.syncMetadataValue<{
         hubId?: string
         deviceId?: string
         actorId?: string
+        actorRole?: string
         deviceName?: string
       }>('identity')
-      if (!identity?.hubId || !identity.deviceId || !identity.actorId) return undefined
+      if (!identity?.hubId || !identity.deviceId || !identity.actorId || !identity.actorRole) return undefined
       return {
         hubId: identity.hubId,
         deviceId: identity.deviceId,
         actorId: identity.actorId,
+        actorRole: identity.actorRole,
         deviceName: identity.deviceName ?? identity.deviceId,
       }
     })
@@ -702,6 +711,7 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
     requiredString('hubId')
     requiredString('sourceDeviceId')
     requiredString('actorId')
+    requiredString('actorRole')
     requiredString('occurredAtUtc')
     requiredString('entityId')
     if (!PROJECTFLOW_COLLECTIONS.includes(event.entity as ProjectFlowCollectionName)) {

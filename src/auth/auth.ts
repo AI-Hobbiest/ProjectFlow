@@ -17,6 +17,13 @@ export interface AuthAccount {
 
 const SESSION_KEY = 'projectflow-auth-session'
 const DEFAULT_ITERATIONS = 600_000
+function getSessionStorage(): Storage | undefined {
+  try {
+    return typeof globalThis.sessionStorage === 'undefined' ? undefined : globalThis.sessionStorage
+  } catch {
+    return undefined
+  }
+}
 const hexToBytes = (hex: string) => Uint8Array.from(hex.match(/.{1,2}/g) || [], byte => parseInt(byte, 16))
 const bytesToHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
@@ -107,12 +114,14 @@ export async function authenticate(username: string, password: string): Promise<
   }
   const profile = await store.users.getById(credential.userId)
   if (!profile || profile.status !== 'Active') throw new Error('This ProjectFlow account is inactive or unavailable on this device.')
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ username: credential.username, userId: credential.userId }))
+  getSessionStorage()?.setItem(SESSION_KEY, JSON.stringify({ username: credential.username, userId: credential.userId }))
   return accountFromProfile(profile, credential.username)
 }
 
 export async function restoreSession(): Promise<AuthAccount | null> {
-  const raw = sessionStorage.getItem(SESSION_KEY)
+  const sessionStore = getSessionStorage()
+  if (!sessionStore) return null
+  const raw = sessionStore.getItem(SESSION_KEY)
   if (!raw) return null
   try {
     const session = JSON.parse(raw) as { username: string; userId: string }
@@ -124,7 +133,7 @@ export async function restoreSession(): Promise<AuthAccount | null> {
     ])
     if (!credential || !profile || profile.status !== 'Active'
       || normalizeProjectFlowUsername(credential.username) !== normalizeProjectFlowUsername(session.username)) {
-      sessionStorage.removeItem(SESSION_KEY)
+      sessionStore.removeItem(SESSION_KEY)
       return null
     }
     return accountFromProfile(profile, credential.username)
@@ -135,5 +144,5 @@ export async function restoreSession(): Promise<AuthAccount | null> {
 }
 
 export function endSession(): void {
-  sessionStorage.removeItem(SESSION_KEY)
+  getSessionStorage()?.removeItem(SESSION_KEY)
 }

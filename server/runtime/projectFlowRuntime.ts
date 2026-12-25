@@ -25,7 +25,10 @@ export class ProjectFlowNodeRuntime {
     await mkdir(dirname(options.databasePath), { recursive: true })
     const store = await SqliteProjectFlowStore.open({ databasePath: options.databasePath })
     try {
-      await store.integrityCheck()
+      const integrity = await store.verifyIntegrity()
+      if (integrity.length !== 1 || integrity[0] !== 'ok') {
+        throw new Error('Local ProjectFlow SQLite integrity check failed: ' + integrity.join('; '))
+      }
       return new ProjectFlowNodeRuntime(store)
     } catch (error) {
       await store.close().catch(() => undefined)

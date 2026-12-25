@@ -188,6 +188,7 @@ function validateEvent(value: unknown, index: number, payload: SyncPackagePayloa
   requireString(value.hubId, path + '.hubId')
   requireString(value.sourceDeviceId, path + '.sourceDeviceId')
   requireString(value.actorId, path + '.actorId')
+  requireString(value.actorRole, path + '.actorRole')
   requireString(value.entityId, path + '.entityId')
   requireUtcDate(value.occurredAtUtc, path + '.occurredAtUtc')
 
@@ -197,6 +198,9 @@ function validateEvent(value: unknown, index: number, payload: SyncPackagePayloa
     throw new Error(path + '.sequence must be a positive safe integer.')
   }
   if (!collectionNames.has(String(value.entity))) throw new Error(path + '.entity is unsupported.')
+  const projectScopedCollections = new Set(['lifecycle','milestones','workItems','risks','governance','audit','resourceAllocations'])
+  if (value.entity === 'projects' && value.projectId !== value.entityId) throw new Error(path + '.projectId must match the project ID.')
+  if (projectScopedCollections.has(String(value.entity))) requireString(value.projectId, path + '.projectId')
   if (value.operation !== 'upsert' && value.operation !== 'delete') {
     throw new Error(path + '.operation must be upsert or delete.')
   }
@@ -210,6 +214,9 @@ function validateEvent(value: unknown, index: number, payload: SyncPackagePayloa
   if (value.operation === 'upsert') {
     if (!isRecord(value.record)) throw new Error(path + '.record is required for an upsert.')
     if (value.record.id !== value.entityId) throw new Error(path + '.record.id must match entityId.')
+    if (typeof value.record.projectId === 'string' && value.record.projectId !== value.projectId) {
+      throw new Error(path + '.projectId must match the projectId in the record.')
+    }
   } else if (value.record !== undefined) {
     throw new Error(path + '.record must be omitted for a delete event.')
   }

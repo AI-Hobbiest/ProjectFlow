@@ -243,7 +243,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
         throw new Error('A sync event requires a non-empty ' + field + '.')
       }
     }
-    for (const field of ['eventId','hubId','sourceDeviceId','actorId','occurredAtUtc','entityId']) requiredString(field)
+    for (const field of ['eventId','hubId','sourceDeviceId','actorId','actorRole','occurredAtUtc','entityId']) requiredString(field)
     if (!PROJECTFLOW_COLLECTIONS.includes(event.entity as ProjectFlowCollectionName)) throw new Error('A sync event contains an unsupported collection.')
     if (event.operation !== 'upsert' && event.operation !== 'delete') throw new Error('A sync event operation must be upsert or delete.')
     if (!Number.isSafeInteger(event.sequence) || Number(event.sequence) < 1) throw new Error('A sync event sequence must be a positive safe integer.')
@@ -275,8 +275,8 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
   }
 
   private async captureSyncSnapshot(): Promise<number> {
-    const identity = this.syncMetadataValue<{hubId?:string;deviceId?:string;actorId?:string}>('identity')
-    if (!identity?.hubId || !identity.deviceId || !identity.actorId) return 0
+    const identity = this.syncMetadataValue<{hubId?:string;deviceId?:string;actorId?:string;actorRole?:string}>('identity')
+    if (!identity?.hubId || !identity.deviceId || !identity.actorId || !identity.actorRole) return 0
     const sequenceKey = 'device-sequence:' + identity.deviceId
     let sequence = Number(this.syncMetadataValue<number>(sequenceKey) ?? 0)
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error('The SQLite sync device sequence is invalid.')
@@ -305,7 +305,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
           sequence += 1
           const event: Record<string, unknown> = {
             eventId: crypto.randomUUID(), hubId: identity.hubId, sourceDeviceId: identity.deviceId,
-            sequence, actorId: identity.actorId, occurredAtUtc: now, entity: collection, entityId,
+            sequence, actorId: identity.actorId, actorRole: identity.actorRole, occurredAtUtc: now, entity: collection, entityId,
             operation: 'upsert', baseRevision, revision, projectId: collection === 'projects' ? entityId : (JSON.parse(payloadJson) as Record<string, unknown>).projectId as string | undefined, record: JSON.parse(payloadJson),
           }
           this.assertSyncEvent(event)
@@ -336,7 +336,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
         sequence += 1
         const event: Record<string, unknown> = {
           eventId: crypto.randomUUID(), hubId: identity.hubId, sourceDeviceId: identity.deviceId,
-          sequence, actorId: identity.actorId, occurredAtUtc: now, entity: collection, entityId,
+          sequence, actorId: identity.actorId, actorRole: identity.actorRole, occurredAtUtc: now, entity: collection, entityId,
           operation: 'delete', baseRevision, revision, projectId: collection === 'projects' ? entityId : (typeof stateRow[3] === 'string' ? (JSON.parse(String(stateRow[3])) as Record<string, unknown>).projectId as string | undefined : undefined),
         }
         this.assertSyncEvent(event)
@@ -669,20 +669,20 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
     }, false)
   }
 
-  async configureSyncIdentity(identity: {hubId:string;deviceId:string;actorId:string;deviceName?:string}): Promise<number> {
-    if (![identity.hubId,identity.deviceId,identity.actorId].every(value=>value.trim())) throw new Error('A sync identity requires a hub, device and actor ID.')
+  async configureSyncIdentity(identity: {hubId:string;deviceId:string;actorId:string;actorRole:string;deviceName?:string}): Promise<number> {
+    if (![identity.hubId,identity.deviceId,identity.actorId,identity.actorRole].every(value=>value.trim())) throw new Error('A sync identity requires a hub, device, actor and active role.')
     return this.withSyncWrite(async()=>{
       const existing=this.syncMetadataValue<{hubId?:string;deviceId?:string}>('identity')
       if(existing&&(existing.hubId!==identity.hubId||existing.deviceId!==identity.deviceId)) throw new Error('This SQLite database is already bound to a different sync hub or device.')
-      this.setSyncMetadataValue('identity',{hubId:identity.hubId,deviceId:identity.deviceId,actorId:identity.actorId,deviceName:identity.deviceName??identity.deviceId})
+      this.setSyncMetadataValue('identity',{hubId:identity.hubId,deviceId:identity.deviceId,actorId:identity.actorId,actorRole:identity.actorRole,deviceName:identity.deviceName??identity.deviceId})
       return existing?.deviceId ? 0 : (existing?.hubId && existing?.deviceId ? 0 : this.captureSyncSnapshot())
     })
   }
 
-  async getSyncIdentity(): Promise<{hubId:string;deviceId:string;actorId:string;deviceName:string}|undefined> {
+  async getSyncIdentity(): Promise<{hubId:string;deviceId:string;actorId:string;actorRole:string;deviceName:string}|undefined> {
     return this.withSyncRead(()=>{
-      const value=this.syncMetadataValue<{hubId?:string;deviceId?:string;actorId?:string;deviceName?:string}>('identity')
-      return value?.hubId&&value.deviceId&&value.actorId?{hubId:value.hubId,deviceId:value.deviceId,actorId:value.actorId,deviceName:value.deviceName??value.deviceId}:undefined
+      const value=this.syncMetadataValue<{hubId?:string;deviceId?:string;actorId?:string;actorRole?:string;deviceName?:string}>('identity')
+      return value?.hubId&&value.deviceId&&value.actorId&&value.actorRole?{hubId:value.hubId,deviceId:value.deviceId,actorId:value.actorId,actorRole:value.actorRole,deviceName:value.deviceName??value.deviceId}:undefined
     })
   }
 
