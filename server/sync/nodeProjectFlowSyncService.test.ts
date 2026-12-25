@@ -33,7 +33,7 @@ describe('NodeProjectFlowSyncService', () => {
       expect(key?.encryptedPrivateKeyBase64).toBeTruthy()
       expect(JSON.stringify(key)).not.toContain('a-long-random-secret-used-for-the-projectflow-hub')
     } finally {
-      service.stop()
+      await service.stop()
       await store.close()
     }
   })
