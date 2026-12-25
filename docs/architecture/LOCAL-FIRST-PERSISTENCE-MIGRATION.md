@@ -119,3 +119,8 @@ The encrypted package codec and 120-second scheduler already exist in `src/sync`
 - Do not publish database files, business records, backups, sync packages, credentials or private keys to GitHub.
 - Do not place the live SQLite file inside OneDrive/SharePoint. Only immutable encrypted packages and acknowledgement files use the shared sync folder.
 - Do not claim multi-device sync, secure device enrolment or migration completion until the remaining gates above pass.
+
+
+### Device signing-key storage
+
+The device signing private key is encrypted with a PBKDF2-derived AES-GCM wrapping key using a secret supplied separately by the installation administrator. Only ciphertext, salt, IV, KDF work factor and public key are stored in the local-only `projectflow_local_device_keys` SQLite table. This table is not included in sync snapshots, packages or backups intended for other devices. The wrapping secret is not persisted in SQLite or in the SharePoint/OneDrive hub. The same secret also derives the hub package-encryption key using a separate domain-separated salt.
