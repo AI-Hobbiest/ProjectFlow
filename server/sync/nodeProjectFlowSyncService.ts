@@ -91,6 +91,19 @@ export class NodeProjectFlowSyncService {
     void this.run('automatic', config)
   }
 
+  async setActorContext(actorId: string, actorRole: UserRole): Promise<void> {
+    if (!actorId.trim()) throw new Error('A signed-in ProjectFlow user is required for sync.')
+    const identity = await this.store.getSyncIdentity()
+    if (!identity) throw new Error('Configure the local ProjectFlow sync hub before changing its actor context.')
+    await this.store.configureSyncIdentity({
+      hubId: identity.hubId,
+      deviceId: identity.deviceId,
+      deviceName: identity.deviceName,
+      actorId,
+      actorRole,
+    })
+  }
+
   async runNow(): Promise<void> {
     await this.run('manual')
   }
