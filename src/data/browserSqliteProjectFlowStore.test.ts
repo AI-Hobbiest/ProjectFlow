@@ -171,6 +171,29 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('publishes an accepted browser conflict resolution as a new outgoing SQLite event', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.configureSyncIdentity({hubId:'hub-conflict',deviceId:'device-local',actorId:'local-user',actorRole:'Administrator'})
+    const local = sampleProject('conflict-project')
+    await store.projects.insert(local)
+    const before = await store.listPendingSyncEvents()
+    const incoming = {
+      eventId:'incoming-conflict-event',hubId:'hub-conflict',sourceDeviceId:'remote-device',sequence:1,
+      actorId:'remote-user',actorRole:'Administrator',projectId:local.id,
+      occurredAtUtc:'2026-12-25T00:01:00.000Z',entity:'projects',entityId:local.id,operation:'upsert',
+      baseRevision:0,revision:2,record:{...local,name:'Remote resolution'},
+    }
+    await expect(store.applyIncomingSyncEvent(incoming,'conflict-package')).resolves.toBe('conflict')
+    const conflicts = await store.listOpenSyncConflicts()
+    expect(conflicts).toHaveLength(1)
+    await store.resolveSyncConflict(conflicts[0].conflictId,'accept-incoming')
+    const after = await store.listPendingSyncEvents()
+    expect(after.length).toBeGreaterThan(before.length)
+    expect(after.some(item=>item.event.entityId===local.id && item.event.record?.name==='Remote resolution')).toBe(true)
+    await store.close()
+  })
+
   it('creates a conflict when an incoming event is based on a stale project revision', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
