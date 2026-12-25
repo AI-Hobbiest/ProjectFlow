@@ -132,7 +132,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
       if (!hubId.trim()) throw new Error('Enter the approved ProjectFlow sync hub ID.')
       if (syncSecret.length < 24) throw new Error('The shared sync secret must contain at least 24 characters.')
       const selectedHub = await BrowserDirectoryProjectFlowSyncHub.pick(hubId.trim())
-      const currentIdentity = await keyManager.getOrCreateIdentity(deviceName)
+      const currentIdentity = await keyManager.getOrCreateIdentity(getActiveProjectFlowStore(), hubId.trim(), deviceName, syncSecret)
       setHub(selectedHub)
       setIdentity(currentIdentity)
       await getActiveProjectFlowStore().configureSyncIdentity({
@@ -187,7 +187,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
         <label className="secondary-button sqlite-sync-import"><Upload size={14}/> Trust another device<input type="file" accept=".json,application/json" disabled={busy} onChange={event=>void importInvitation(event.target.files?.[0])}/></label>
         <button type="button" className="primary-button" disabled={syncing || busy} onClick={()=>void runSync('manual')}><RefreshCw size={14}/> {syncing ? 'Synchronising…' : 'Sync now'}</button>
       </div>
-      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Re-enter secret after reload"/></label>
+      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Enter hub secret to unlock local device key and derive sync key"/></label>
       <div className="sqlite-sync-metrics">
         <div><strong>{summary.pendingOutgoingPackages}</strong><span>Pending outgoing events</span></div>
         <div><strong>{summary.incomingPackagesDiscovered}</strong><span>Incoming packages found</span></div>
@@ -199,6 +199,6 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
     </div>}
     {message && <div className="database-gate-message success">{message}</div>}
     {error && <div className="database-gate-error">{error}</div>}
-    <div className="database-gate-note"><strong>Security and data boundaries</strong><span>Only encrypted business-data event packages, public device invitations and signed acknowledgements are placed in the hub folder. Password credentials and private signing keys never enter sync packages. Incoming events are checked against the source device, active user, active role, project assignment and collection/action policy.</span><span>Browser folder permission may need to be re-authorised after a browser restart. The local runtime uses the Node folder adapter; this screen configures the browser adapter only.</span></div>
+    <div className="database-gate-note"><strong>Security and data boundaries</strong><span>Only encrypted business-data event packages, public device invitations and signed acknowledgements are placed in the hub folder. Password credentials and private signing keys never enter sync packages. The private signing key is stored encrypted in a local-only SQLite table and is excluded from sync. Incoming events are checked against the source device, active user, active role, project assignment and collection/action policy.</span><span>Browser folder permission may need to be re-authorised after a browser restart. The local runtime uses the Node folder adapter; this screen configures the browser adapter only.</span></div>
   </section>
 }
