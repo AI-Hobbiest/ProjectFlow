@@ -1,7 +1,7 @@
 import type { Database } from 'sql.js'
 
 export const PROJECTFLOW_SQLITE_APPLICATION_ID = 0x50464c57
-export const PROJECTFLOW_SQLITE_SCHEMA_VERSION = 3
+export const PROJECTFLOW_SQLITE_SCHEMA_VERSION = 4
 
 export interface AppliedSchemaMigration {
   version: number
@@ -118,6 +118,34 @@ function migrateToVersion3(database: Database): void {
     + "(2, 'legacy-sync-journal-v2', 'pre-ledger-schema-v2', datetime('now'))",
   )
 }
+}
+
+function migrateToVersion4(database: Database): void {
+  database.run(
+    'CREATE TABLE IF NOT EXISTS projectflow_sync_change_queue ('
+    + 'collection TEXT NOT NULL, entity_id TEXT NOT NULL, '
+    + "operation TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')), "
+    + 'PRIMARY KEY (collection, entity_id)) WITHOUT ROWID',
+  )
+  database.run(
+    "CREATE TRIGGER IF NOT EXISTS projectflow_entities_sync_insert "
+    + "AFTER INSERT ON projectflow_entities BEGIN "
+    + "INSERT OR REPLACE INTO projectflow_sync_change_queue(collection, entity_id, operation) "
+    + "VALUES(NEW.collection, NEW.id, 'upsert'); END",
+  )
+  database.run(
+    "CREATE TRIGGER IF NOT EXISTS projectflow_entities_sync_update "
+    + "AFTER UPDATE OF payload_json ON projectflow_entities BEGIN "
+    + "INSERT OR REPLACE INTO projectflow_sync_change_queue(collection, entity_id, operation) "
+    + "VALUES(NEW.collection, NEW.id, 'upsert'); END",
+  )
+  database.run(
+    "CREATE TRIGGER IF NOT EXISTS projectflow_entities_sync_delete "
+    + "AFTER DELETE ON projectflow_entities BEGIN "
+    + "INSERT OR REPLACE INTO projectflow_sync_change_queue(collection, entity_id, operation) "
+    + "VALUES(OLD.collection, OLD.id, 'delete'); END",
+  )
+
 
 const MIGRATIONS: readonly Migration[] = [
   {
@@ -131,6 +159,12 @@ const MIGRATIONS: readonly Migration[] = [
     key: 'local-credentials-and-migration-ledger-v3',
     checksum: 'projectflow-local-credentials-v3-2026-12',
     apply: migrateToVersion3,
+  },
+  {
+    version: 4,
+    key: 'transaction-level-delta-capture-v4',
+    checksum: 'projectflow-delta-capture-v4-2026-12',
+    apply: migrateToVersion4,
   },
 ]
 
@@ -175,11 +209,12 @@ export function migrateProjectFlowSqliteSchema(
     try {
       migration.apply(database)
       database.run('PRAGMA user_version = ' + migration.version)
-      if (migration.version === 3) {
+      if (migration.version >= 3) {
         const appliedAtUtc = options.now?.() ?? new Date().toISOString()
         database.run(
           'INSERT OR REPLACE INTO projectflow_schema_migrations '
-          + '(version, migration_key, checksum, applied_at_utc) VALUES (3, '
+          + '(version, migration_key, checksum, applied_at_utc) VALUES ('
+          + migration.version + ', '
           + "'" + migration.key + "', '" + migration.checksum + "', '" + appliedAtUtc.replaceAll("'", "''") + "')",
         )
       }
@@ -211,9 +246,21 @@ export function migrateProjectFlowSqliteSchema(
     'projectflow_sync_metadata',
     'projectflow_schema_migrations',
     'projectflow_local_credentials',
+    'projectflow_sync_change_queue',
   ]
   if (required.some(table => !requiredTables.has(table))) {
     throw new Error('The ProjectFlow SQLite database is missing required tables. No repair was attempted.')
+  }
+  const requiredTriggers = new Set([
+    'projectflow_entities_sync_insert',
+    'projectflow_entities_sync_update',
+    'projectflow_entities_sync_delete',
+  ])
+  const installedTriggers = new Set(
+    database.exec("SELECT name FROM sqlite_master WHERE type = 'trigger'")[0]?.values.map(row => String(row[0])) ?? [],
+  )
+  if ([...requiredTriggers].some(trigger => !installedTriggers.has(trigger))) {
+    throw new Error('The ProjectFlow SQLite database is missing transaction-level delta tracking. No repair was attempted.')
   }
   if (pragmaNumber(database, 'application_id') !== PROJECTFLOW_SQLITE_APPLICATION_ID
     || pragmaNumber(database, 'user_version') !== PROJECTFLOW_SQLITE_SCHEMA_VERSION) {
