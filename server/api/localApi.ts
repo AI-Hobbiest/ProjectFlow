@@ -502,7 +502,10 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           || !Number.isSafeInteger(credential.passwordIterations) || credential.passwordIterations < 100000 || credential.passwordIterations > 2000000) {
           throw new HttpError(400, 'A valid PBKDF2-SHA-256 local credential is required.')
         }
-        if (!options.dataStore.upsertLocalCredential) throw new HttpError(501, 'This local runtime does not support local credential enrolment.')
+        const targetProfile = await options.dataStore.users.getById(credential.userId)
+        if (!targetProfile || targetProfile.status !== 'Active') throw new HttpError(404, 'An active workspace user is required before enrolling local credentials.')
+        const existingUsername = await options.dataStore.getLocalCredentialByUsername(credential.username)
+        if (existingUsername && existingUsername.userId !== credential.userId) throw new HttpError(409, 'That username is already assigned to another local account.')
         await options.dataStore.upsertLocalCredential(credential)
         sendJson(response, 200, { saved: true })
         return
@@ -512,10 +515,11 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const session = parseCookieSession(request, sessions)
         if (!session) throw new HttpError(401, 'Sign in is required.')
         const identity = await options.dataStore.getSyncIdentity()
-        const [lastSuccess, lastError, lastCycle, pending, savedConfig] = await Promise.all([
+        const [lastSuccess, lastError, lastCycle, running, pending, savedConfig] = await Promise.all([
           options.dataStore.getSyncMetadata('sync:last-successful-at-utc'),
           options.dataStore.getSyncMetadata('sync:last-error'),
           options.dataStore.getSyncMetadata('sync:last-cycle-result'),
+          options.dataStore.getSyncMetadata('sync:running'),
           options.dataStore.listPendingSyncEvents(5000),
           options.dataStore.getSyncMetadata('sync:local-config'),
         ])
@@ -525,6 +529,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           lastSuccessfulAtUtc: lastSuccess ?? null,
           lastError: lastError ?? null,
           lastCycle: lastCycle ?? null,
+          running: running ?? null,
           pendingOutgoing: pending.length,
           savedConfig: savedConfig ?? null,
           serviceRunning: Boolean(options.syncService && identity),
