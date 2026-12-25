@@ -163,17 +163,19 @@ export class BrowserDirectoryProjectFlowSyncHub implements ProjectFlowSyncHub {
     return {packageId,acknowledgingDeviceId,fileName}
   }
 
-  async listAcknowledgements(acknowledgingDeviceId:string):Promise<SyncHubAcknowledgementRef[]>{
-    safeSegment(acknowledgingDeviceId,'Acknowledging device ID')
-    let directory:SyncDirectoryHandle
-    try{directory=await this.root.getDirectoryHandle('acknowledgements')}catch(error){if(isNotFound(error))return [];throw error}
-    let deviceDirectory:SyncDirectoryHandle
-    try{deviceDirectory=await directory.getDirectoryHandle(acknowledgingDeviceId)}catch(error){if(isNotFound(error))return [];throw error}
-    const result:SyncHubAcknowledgementRef[]=[]
-    for await(const [fileName,file] of deviceDirectory.entries()){
-      if(file.kind!=='file'||!fileName.endsWith('.ack'))continue
-      const packageId=fileName.slice(0,-4)
-      if(/^[A-Za-z0-9_-]{1,100}$/.test(packageId))result.push({packageId,acknowledgingDeviceId,fileName})
+  async listAcknowledgements(): Promise<SyncHubAcknowledgementRef[]> {
+    let directory: SyncDirectoryHandle
+    try { directory = await this.root.getDirectoryHandle('acknowledgements') }
+    catch (error) { if (isNotFound(error)) return []; throw error }
+    const result: SyncHubAcknowledgementRef[] = []
+    for await (const [acknowledgingDeviceId, child] of directory.entries()) {
+      if (child.kind !== 'directory') continue
+      safeSegment(acknowledgingDeviceId, 'Acknowledging device ID')
+      for await (const [fileName, file] of child.entries()) {
+        if (file.kind !== 'file' || !fileName.endsWith('.ack')) continue
+        const packageId = fileName.slice(0, -4)
+        if (/^[A-Za-z0-9_-]{1,100}$/.test(packageId)) result.push({ packageId, acknowledgingDeviceId, fileName })
+      }
     }
     return result
   }
