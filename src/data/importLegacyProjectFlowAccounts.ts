@@ -80,8 +80,7 @@ export async function importLegacyProjectFlowAccounts(
     userProfilesCreated: 0, userProfilesUpdated: 0,
     inactiveAccounts: 0, warnings: [],
   }
-  await store.transaction(['users'], async () => {
-    for (const account of directory.accounts) {
+  for (const account of directory.accounts) {
       const existing = await store.users.getById(account.userId)
       const existingCredential = await store.getLocalCredentialByUserId(account.userId)
       const existingRoles = existing?.workspaceRoles ?? (existing?.workspaceRole ? [existing.workspaceRole] : [])
@@ -111,8 +110,7 @@ export async function importLegacyProjectFlowAccounts(
         report.importedCredentials += 1
       } else report.existingCredentialsPreserved += 1
       if (user.status === 'Inactive') report.inactiveAccounts += 1
-    }
-  })
+  }
   if (report.existingCredentialsPreserved) {
     report.warnings.push('Existing SQLite credentials were preserved; imported password hashes did not overwrite them.')
   }
