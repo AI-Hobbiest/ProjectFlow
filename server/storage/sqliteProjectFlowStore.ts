@@ -694,6 +694,10 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
       || Number(event.revision) !== Number(event.baseRevision) + 1) {
       throw new Error('A sync event must advance exactly one record revision.')
     }
+    const projectScopedCollections = new Set(['lifecycle','milestones','workItems','risks','governance','audit','resourceAllocations'])
+    if (projectScopedCollections.has(String(event.entity)) && (typeof event.projectId !== 'string' || !event.projectId.trim())) {
+      throw new Error('A project-scoped sync event must include its project ID.')
+    }
     if (event.entity === 'projects' && event.projectId !== event.entityId) {
       throw new Error('A project sync event must be scoped to its own project ID.')
     }
