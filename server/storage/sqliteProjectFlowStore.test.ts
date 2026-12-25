@@ -92,6 +92,27 @@ describe('SqliteProjectFlowStore', () => {
     await reopened.close()
   })
 
+  it('captures only the records changed in each local transaction', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId: 'hub-delta', deviceId: 'device-delta', actorId: 'owner-delta', actorRole: 'Administrator' })
+    await store.projects.insert(sampleProject('delta-a'))
+    await store.projects.insert(sampleProject('delta-b'))
+    const initial = await store.listPendingSyncEvents()
+    expect(initial).toHaveLength(2)
+    await store.acknowledgeSyncEvents(initial.map(item => String(item.event.eventId)))
+    await store.projects.update('delta-a', { name: 'Changed one record only' })
+    const changed = await store.listPendingSyncEvents()
+    expect(changed).toHaveLength(1)
+    expect(changed[0].event).toMatchObject({
+      entity: 'projects',
+      entityId: 'delta-a',
+      operation: 'upsert',
+      baseRevision: 1,
+      revision: 2,
+    })
+    await store.close()
+  })
+
   it('stores local credentials in SQLite without exposing them as syncable business collections', async () => {
     const { store } = await createStore()
     const credential = {
