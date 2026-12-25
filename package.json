@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "local:owner:keygen": "node scripts/projectflow-owner.mjs keygen",
-    "local:owner:provision": "node scripts/projectflow-owner.mjs provision"
+    "local:owner:provision": "node scripts/projectflow-owner.mjs provision",
+    "build:local": "npm run build && esbuild server/localServer.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-local/localServer.js",
+    "local": "npm run build:local && node dist-local/localServer.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
