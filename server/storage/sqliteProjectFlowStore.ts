@@ -1,3 +1,4 @@
+import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { open, mkdir, readFile, rename, unlink } from 'node:fs/promises'
