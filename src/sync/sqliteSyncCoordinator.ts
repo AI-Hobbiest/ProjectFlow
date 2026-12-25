@@ -41,7 +41,6 @@ interface PendingOutboundPackage {
 const OUTBOUND_INDEX_KEY = 'sync:outbound-package-index'
 const PENDING_OUTBOUND_KEY = 'sync:pending-outbound-package'
 const INCOMING_ACK_PREFIX = 'sync:incoming-ack:'
-const OUTBOUND_ENTRY_PREFIX = 'sync:outbound-package:'
 const MAX_PACKAGE_ESTIMATED_BYTES = 7 * 1024 * 1024
 
 function cryptoProviderOf(options: SqliteSyncCoordinatorOptions): Crypto {

@@ -27,7 +27,7 @@ describe('ProjectFlow trusted-device onboarding', () => {
     const pair = await crypto.subtle.generateKey({ name:'ECDSA', namedCurve:'P-256' }, true, ['sign','verify']) as CryptoKeyPair
     const publicKey = base64(await crypto.subtle.exportKey('spki', pair.publicKey))
     const identity: ProjectFlowDeviceIdentity = {
-      deviceId:'device-a', deviceName:'Work Laptop', signerKeyId:'device-a-key-v1',
+      hubId:'hub-a', deviceId:'device-a', deviceName:'Work Laptop', signerKeyId:'device-a-key-v1',
       signingPrivateKey:pair.privateKey, signingPublicKeySpkiBase64:publicKey,
       createdAtUtc:'2026-12-25T00:00:00.000Z',
     }
@@ -47,7 +47,7 @@ describe('ProjectFlow trusted-device onboarding', () => {
   it('rejects invitations for another hub or malformed public keys', async () => {
     const pair = await crypto.subtle.generateKey({ name:'ECDSA', namedCurve:'P-256' }, true, ['sign','verify']) as CryptoKeyPair
     const invitation = exportProjectFlowDeviceInvitation({
-      deviceId:'device-a', deviceName:'Laptop', signerKeyId:'device-key',
+      hubId:'hub-a', deviceId:'device-a', deviceName:'Laptop', signerKeyId:'device-key',
       signingPrivateKey:pair.privateKey,
       signingPublicKeySpkiBase64:base64(await crypto.subtle.exportKey('spki',pair.publicKey)),
       createdAtUtc:'2026-12-25T00:00:00.000Z',

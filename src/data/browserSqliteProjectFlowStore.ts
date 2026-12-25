@@ -7,6 +7,7 @@ import {
   type ProjectFlowCollectionName,
   type ProjectFlowDataStore,
   type ProjectFlowLocalCredentialStore,
+  type ProjectFlowLocalDeviceKeyRecord,
   type ProjectFlowSyncStore,
   type ProjectFlowEntities,
   type StoreListOptions,
@@ -311,7 +312,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
           this.assertSyncEvent(event)
           this.database.run(
             'INSERT INTO projectflow_sync_outbox(event_id,source_device_id,sequence,event_json,created_at_utc) VALUES(?,?,?,?,?)',
-            [event.eventId, event.sourceDeviceId, event.sequence, JSON.stringify(event), now],
+            [String(event.eventId), String(event.sourceDeviceId), Number(event.sequence), JSON.stringify(event), now],
           )
           this.database.run(
             'INSERT INTO projectflow_sync_record_state(collection,entity_id,revision,deleted,payload_hash,payload_json,updated_at_utc) '
@@ -342,7 +343,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
         this.assertSyncEvent(event)
         this.database.run(
           'INSERT INTO projectflow_sync_outbox(event_id,source_device_id,sequence,event_json,created_at_utc) VALUES(?,?,?,?,?)',
-          [event.eventId, event.sourceDeviceId, event.sequence, JSON.stringify(event), now],
+          [String(event.eventId), String(event.sourceDeviceId), Number(event.sequence), JSON.stringify(event), now],
         )
         this.database.run(
           'UPDATE projectflow_sync_record_state SET revision=?,deleted=1,payload_hash=?,payload_json=NULL,updated_at_utc=? '
@@ -884,7 +885,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
     await this.withSyncWrite(async()=>{
       const row=this.database.exec("SELECT collection,entity_id,local_revision,incoming_revision,local_payload_json,incoming_payload_json FROM projectflow_sync_conflicts WHERE conflict_id=? AND status='open'",[conflictId])[0]?.values[0]
       if(!row)throw new Error('The sync conflict is no longer open.')
-      const collection=String(row[0]) as ProjectFlowCollectionName, entityId=String(row[1]), localRevision=Number(row[2]), incomingRevision=Number(row[3])
+      const collection=String(row[0]) as ProjectFlowCollectionName, entityId=String(row[1]), localRevision=Number(row[2])
       const localPayloadJson=typeof row[4]==='string'?String(row[4]):undefined
       const payload=resolution==='accept-incoming'?(typeof row[5]==='string'?JSON.parse(String(row[5])) as Record<string,unknown>:undefined):resolution==='manual'?resolvedPayload:undefined
       if(resolution==='manual'&&!payload)throw new Error('A manual conflict resolution requires a replacement record.')

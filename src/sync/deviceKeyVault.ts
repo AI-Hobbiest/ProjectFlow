@@ -30,7 +30,7 @@ export class ProjectFlowDeviceKeyManager {
     requireCrypto(cryptoProvider)
   }
 
-  private async wrappingKey(hubId: string, secret: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+  private async wrappingKey(_hubId: string, secret: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
     const material = await this.cryptoProvider.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveKey'])
     return this.cryptoProvider.subtle.deriveKey(
       { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },

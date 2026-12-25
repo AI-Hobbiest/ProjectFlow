@@ -2,7 +2,6 @@ import { canAccessProject, canPerform, projectRoles, workspaceRoles, type Access
 import type { ProjectFlowDataStore } from '../data/storageContracts'
 import type { WorkspaceUser, ProjectAssignment } from '../domain/workspaceUser'
 import type { SyncChangeEvent } from './syncProtocol'
-import type { ProjectFlowTrustedSyncDevice } from '../data/storageContracts'
 import { createRoleAwareSyncAuthorizer } from './roleAwareSyncAuthorization'
 
 type SyncRoleState = { user: WorkspaceUser; memberships: ProjectAssignment[] }

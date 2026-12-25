@@ -10,6 +10,7 @@ import {
   type ProjectFlowCollectionName,
   type ProjectFlowDataStore,
   type ProjectFlowLocalCredentialStore,
+  type ProjectFlowLocalDeviceKeyRecord,
   type ProjectFlowSyncStore,
   type ProjectFlowEntities,
   type StoreListOptions,

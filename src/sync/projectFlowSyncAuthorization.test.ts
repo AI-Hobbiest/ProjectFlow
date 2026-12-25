@@ -10,8 +10,8 @@ const owner: WorkspaceUser = {
   status:'Active',createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z',
 }
 const memberships: ProjectAssignment[] = [
-  { id:'pm-a',userId:owner.id,projectId:'project-a',role:'Project Manager',active:true,updatedAt:'2026-12-25T00:00:00.000Z' },
-  { id:'backup-b',userId:owner.id,projectId:'project-b',role:'Backup PM',active:true,updatedAt:'2026-12-25T00:00:00.000Z' },
+  { id:'pm-a',userId:owner.id,projectId:'project-a',role:'Project Manager',active:true,createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z' },
+  { id:'backup-b',userId:owner.id,projectId:'project-b',role:'Backup PM',active:true,createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z' },
 ]
 const device: ProjectFlowTrustedSyncDevice = {
   deviceId:'device-a',deviceName:'Trusted device',signerKeyId:'key-a',

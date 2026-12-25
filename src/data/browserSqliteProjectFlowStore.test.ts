@@ -187,10 +187,10 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await expect(store.applyIncomingSyncEvent(incoming,'conflict-package')).resolves.toBe('conflict')
     const conflicts = await store.listOpenSyncConflicts()
     expect(conflicts).toHaveLength(1)
-    await store.resolveSyncConflict(conflicts[0].conflictId,'accept-incoming')
+    await store.resolveSyncConflict(String(conflicts[0].conflictId),'accept-incoming')
     const after = await store.listPendingSyncEvents()
     expect(after.length).toBeGreaterThan(before.length)
-    expect(after.some(item=>item.event.entityId===local.id && item.event.record?.name==='Remote resolution')).toBe(true)
+    expect(after.some(item=>item.event.entityId===local.id && (item.event.record as {name?:string}|undefined)?.name==='Remote resolution')).toBe(true)
     await store.close()
   })
 

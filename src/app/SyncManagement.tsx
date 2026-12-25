@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Cloud, Download, FolderOpen, KeyRound, RefreshCw, ShieldCheck, Upload } from 'lucide-react'
+import { Cloud, Download, FolderOpen, RefreshCw, ShieldCheck, Upload } from 'lucide-react'
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import { BrowserDirectoryProjectFlowSyncHub } from '../sync/browserDirectorySyncHub'
 import { ProjectFlowDeviceKeyManager } from '../sync/deviceKeyVault'
@@ -105,12 +105,12 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
   useEffect(() => {
     if (!coordinatorRef.current) return
     const timer = window.setInterval(() => {
-      void runSync('automatic')
+      void runSync('interval')
     }, 120_000)
     return () => window.clearInterval(timer)
   }, [hub, identity, syncSecret, deviceKeySecret, actorId, activeRole])
 
-  const runSync = async (trigger: 'manual' | 'automatic' = 'manual') => {
+  const runSync = async (trigger: 'manual' | 'interval' = 'manual') => {
     if (runningRef.current || !coordinatorRef.current) return
     runningRef.current = true
     setSyncing(true); setError('')

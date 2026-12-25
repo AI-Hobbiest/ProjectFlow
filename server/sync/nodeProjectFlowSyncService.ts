@@ -93,10 +93,10 @@ export class NodeProjectFlowSyncService {
       throw new Error('The local sync interval must be between 30 seconds and one hour.')
     }
     this.timer = setInterval(() => {
-      void this.run('automatic', config)
+      void this.run('interval', config)
     }, interval)
     // Do not block local application startup on the first network/file sync.
-    void this.run('automatic', config)
+    void this.run('interval', config)
   }
 
   async setActorContext(actorId: string, actorRole: UserRole): Promise<void> {
@@ -116,7 +116,7 @@ export class NodeProjectFlowSyncService {
     await this.run('manual')
   }
 
-  private async run(trigger: 'manual' | 'automatic', config?: NodeProjectFlowSyncConfig): Promise<void> {
+  private async run(trigger: 'manual' | 'interval', config?: NodeProjectFlowSyncConfig): Promise<void> {
     if (this.stopped || !this.coordinator) return
     if (this.running) return this.running
     this.running = (async () => {

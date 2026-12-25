@@ -10,8 +10,8 @@ const user: WorkspaceUser = {
   status:'Active', createdAt:'2026-01-01T00:00:00.000Z', updatedAt:'2026-12-25T00:00:00.000Z',
 }
 const memberships: ProjectAssignment[] = [
-  { id:'assignment-a', userId:user.id, projectId:'project-a', role:'Project Manager', active:true, updatedAt:'2026-12-25T00:00:00.000Z' },
-  { id:'assignment-b', userId:user.id, projectId:'project-b', role:'Backup PM', active:true, updatedAt:'2026-12-25T00:00:00.000Z' },
+  { id:'assignment-a', userId:user.id, projectId:'project-a', role:'Project Manager', active:true, createdAt:'2026-01-01T00:00:00.000Z', updatedAt:'2026-12-25T00:00:00.000Z' },
+  { id:'assignment-b', userId:user.id, projectId:'project-b', role:'Backup PM', active:true, createdAt:'2026-01-01T00:00:00.000Z', updatedAt:'2026-12-25T00:00:00.000Z' },
 ]
 function event(actorRole: string, projectId: string, entity='workItems'): SyncChangeEvent {
   return {
