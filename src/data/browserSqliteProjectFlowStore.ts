@@ -844,7 +844,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
 
   async resolveSyncConflict(conflictId:string,resolution:'accept-incoming'|'keep-local'|'manual',resolvedPayload?:Record<string,unknown>):Promise<void>{
     if(!conflictId.trim())throw new Error('A sync conflict ID cannot be empty.')
-    await this.withSyncWrite(()=>{
+    await this.withSyncWrite(async()=>{
       const row=this.database.exec("SELECT collection,entity_id,incoming_revision,incoming_payload_json FROM projectflow_sync_conflicts WHERE conflict_id=? AND status='open'",[conflictId])[0]?.values[0]
       if(!row)throw new Error('The sync conflict is no longer open.')
       const collection=String(row[0]) as ProjectFlowCollectionName, entityId=String(row[1]), revision=Number(row[2])
