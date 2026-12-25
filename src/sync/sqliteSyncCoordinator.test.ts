@@ -86,8 +86,8 @@ describe('SQLite sync coordinator across two independent databases', () => {
     const trustedA = await crypto.subtle.importKey('spki', Uint8Array.from(atob(signerAPublic), c=>c.charCodeAt(0)), {name:'ECDSA',namedCurve:'P-256'}, false, ['verify'])
     const trustedB = await crypto.subtle.importKey('spki', Uint8Array.from(atob(signerBPublic), c=>c.charCodeAt(0)), {name:'ECDSA',namedCurve:'P-256'}, false, ['verify'])
 
-    await storeA.configureSyncIdentity({ hubId:'projectflow-test-hub', deviceId:'device-a', actorId:'user-a' })
-    await storeB.configureSyncIdentity({ hubId:'projectflow-test-hub', deviceId:'device-b', actorId:'user-b' })
+    await storeA.configureSyncIdentity({ hubId:'projectflow-test-hub', deviceId:'device-a', actorId:'user-a', actorRole: 'Administrator' })
+    await storeB.configureSyncIdentity({ hubId:'projectflow-test-hub', deviceId:'device-b', actorId:'user-b', actorRole: 'Administrator' })
     await storeA.registerSyncDevice({ deviceId:'device-b', deviceName:'Device B', signerKeyId:'signer-b', signingPublicKeySpkiBase64:signerBPublic })
     await storeB.registerSyncDevice({ deviceId:'device-a', deviceName:'Device A', signerKeyId:'signer-a', signingPublicKeySpkiBase64:signerAPublic })
 
