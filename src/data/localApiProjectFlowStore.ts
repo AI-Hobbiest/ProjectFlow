@@ -72,6 +72,10 @@ export async function initialiseLocalProjectFlowRuntime(): Promise<boolean> {
   }
 }
 
+export async function listLocalCredentialSummaries(): Promise<Array<{userId:string;username:string}>> {
+  return localProjectFlowRequest('/api/v1/local-credentials')
+}
+
 function matches<T>(record: T, where?: Readonly<Partial<T>>): boolean {
   if (!where) return true
   return Object.entries(where).every(([key, value]) => (record as Record<string, unknown>)[key] === value)
