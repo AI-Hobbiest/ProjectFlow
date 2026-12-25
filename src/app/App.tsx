@@ -11,6 +11,7 @@ import type { FlowRecord } from '../domain/flowRecord'
 import { projectRepository } from '../data/projectFlowRuntime'
 import { projectFlowStore } from '../data/projectFlowRuntime'
 import { canAccessProject, canCreateProjects, canPerform, getAvailableRoles, roleCanReadModule, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
+import { mergeWorkspaceRoleAssignments } from '../domain/workspaceRoleMerge'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { defaultRoleModuleConfig } from './RoleModuleManagement'
@@ -129,16 +130,13 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
       const existing = await projectFlowStore.users.getById(account.userId)
-      const assignedWorkspaceRoles = [...new Set([
-        ...(existing?.workspaceRoles ?? (existing?.workspaceRole ? [existing.workspaceRole] : [])),
-        ...(account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : [])),
-      ])]
+      const mergedWorkspaceRoles = mergeWorkspaceRoleAssignments(existing, account)
       await projectFlowStore.users.upsert({
         id: account.userId,
         displayName: account.displayName,
         email: account.email,
-        workspaceRole: existing?.workspaceRole ?? account.workspaceRole ?? assignedWorkspaceRoles[0] ?? null,
-        workspaceRoles: assignedWorkspaceRoles,
+        workspaceRole: mergedWorkspaceRoles.workspaceRole,
+        workspaceRoles: mergedWorkspaceRoles.workspaceRoles,
         status: 'Active',
         createdAt: existing?.createdAt || now,
         updatedAt: now,
