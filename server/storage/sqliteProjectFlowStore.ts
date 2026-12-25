@@ -639,7 +639,7 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
         actorId: identity.actorId,
         deviceName: identity.deviceName ?? identity.deviceId,
       })
-      return existing?.deviceId ? 0 : this.captureSyncSnapshotSync()
+      return existing?.deviceId ? 0 : (existing?.hubId && existing?.deviceId ? 0 : this.captureSyncSnapshotSync())
     })
   }
 
