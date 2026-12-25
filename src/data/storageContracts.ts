@@ -2,6 +2,7 @@ import type { Employee, ResourceAllocation } from '../domain/resource'
 import type { FlowRecord } from '../domain/flowRecord'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
+import type { LocalCredentialRecord } from './sqliteMigrations'
 
 /**
  * Canonical collection inventory shared by browser and local persistence.
@@ -79,4 +80,17 @@ export type ProjectFlowDataStore = ProjectFlowStores & {
     collections: readonly ProjectFlowCollectionName[],
     operation: () => Promise<T>,
   ): Promise<T>
+}
+
+
+/**
+ * Device-local authentication credentials. This contract is intentionally
+ * separate from ProjectFlowDataStore business collections, backup exports
+ * and sync events.
+ */
+export interface ProjectFlowLocalCredentialStore {
+  getLocalCredentialByUsername(username: string): Promise<LocalCredentialRecord | undefined>
+  getLocalCredentialByUserId(userId: string): Promise<LocalCredentialRecord | undefined>
+  upsertLocalCredential(credential: LocalCredentialRecord): Promise<void>
+  removeLocalCredential(userId: string): Promise<void>
 }
