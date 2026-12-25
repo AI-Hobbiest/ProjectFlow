@@ -89,6 +89,7 @@ export type ProjectFlowDataStore = ProjectFlowStores & {
  * and sync events.
  */
 export interface ProjectFlowLocalCredentialStore {
+  upsertLocalUserAndCredential(user: WorkspaceUser, credential: LocalCredentialRecord): Promise<void>
   getLocalCredentialByUsername(username: string): Promise<LocalCredentialRecord | undefined>
   getLocalCredentialByUserId(userId: string): Promise<LocalCredentialRecord | undefined>
   upsertLocalCredential(credential: LocalCredentialRecord): Promise<void>
