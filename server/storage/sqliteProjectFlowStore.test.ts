@@ -113,6 +113,41 @@ describe('SqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('treats an identical initial snapshot from another trusted device as an idempotent duplicate', async () => {
+    const { store } = await createStore()
+    const owner = {
+      id:'same-owner-id',
+      displayName:'ProjectFlow Owner',
+      email:'owner@example.com',
+      workspaceRole:'Administrator' as const,
+      workspaceRoles:['Administrator' as const],
+      status:'Active' as const,
+      createdAt:'2026-01-01T00:00:00.000Z',
+      updatedAt:'2026-01-01T00:00:00.000Z',
+    }
+    await store.users.insert(owner)
+    await store.configureSyncIdentity({
+      hubId:'shared-hub',
+      deviceId:'receiving-device',
+      actorId:owner.id,
+      actorRole:'Administrator',
+    })
+    const localSnapshot = await store.listPendingSyncEvents()
+    expect(localSnapshot).toHaveLength(1)
+    const incoming = {
+      ...localSnapshot[0].event,
+      eventId:'same-owner-event-from-another-device',
+      sourceDeviceId:'sending-device',
+      sequence:1,
+      actorId:owner.id,
+      actorRole:'Administrator',
+    }
+    await expect(store.applyIncomingSyncEvent(incoming,'initial-owner-package')).resolves.toBe('duplicate')
+    await expect(store.listOpenSyncConflicts()).resolves.toHaveLength(0)
+    await expect(store.hasSyncReceipt('same-owner-event-from-another-device')).resolves.toBe(true)
+    await store.close()
+  })
+
   it('stores local credentials in SQLite without exposing them as syncable business collections', async () => {
     const { store } = await createStore()
     const credential = {
