@@ -1,0 +1,124 @@
+import { canPerform, type AccessContext, type Permission } from '../../src/domain/accessControl'
+import type { ProjectFlowCollectionName } from '../../src/data/storageContracts'
+import type { WorkspaceUser } from '../../src/domain/workspaceUser'
+import { assertLocalOwnerCanBeManaged, RoleNotAssignedError, validateLocalWorkspaceRoles } from './localAccessPolicy'
+
+export type LocalMutationAction = 'insert' | 'upsert' | 'update' | 'remove'
+
+export interface LocalMutationAuthorizationInput {
+  collection: ProjectFlowCollectionName
+  action: LocalMutationAction
+  record?: unknown
+  existing?: unknown
+  user: WorkspaceUser
+  ownerUserId: string
+  context: AccessContext
+}
+
+function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+}
+
+function projectIdFor(collection: ProjectFlowCollectionName, value: unknown): string {
+  const row = object(value)
+  const id = collection === 'projects' ? row.id : row.projectId
+  return typeof id === 'string' ? id.trim() : ''
+}
+
+function requirePermission(context: AccessContext, projectId: string, permission: Permission): void {
+  if (!projectId || !canPerform(context, projectId, permission)) {
+    throw new RoleNotAssignedError('The active role does not permit this change in the selected project.')
+  }
+}
+
+/** Server-side write authorization. Client-side UPDATE controls are never trusted. */
+export function authorizeLocalCollectionMutation(input: LocalMutationAuthorizationInput): void {
+  const { collection, action, record, existing, user, ownerUserId, context } = input
+  const next = object(record)
+  const current = object(existing)
+  const creating = action === 'insert' || ((action === 'upsert') && !existing)
+  const deleting = action === 'remove'
+  const candidate = deleting ? current : (record ?? existing)
+  const projectId = projectIdFor(collection, candidate)
+
+  if (collection === 'users') {
+    if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
+      throw new RoleNotAssignedError('Only the ProjectFlow Owner can manage workspace users and roles.')
+    }
+    const targetId = String((deleting ? current : (record ?? existing))?.id ?? '')
+    if (!targetId) throw new RoleNotAssignedError('A workspace user ID is required.')
+    assertLocalOwnerCanBeManaged(targetId, ownerUserId)
+    const roles = Array.isArray(next.workspaceRoles)
+      ? next.workspaceRoles.filter((value): value is string => typeof value === 'string')
+      : typeof next.workspaceRole === 'string' ? [next.workspaceRole] : []
+    validateLocalWorkspaceRoles(targetId, roles as never[], ownerUserId)
+    if (deleting) throw new RoleNotAssignedError('User records cannot be hard-deleted. Deactivate the account instead.')
+    return
+  }
+
+  if (collection === 'memberships') {
+    if (deleting) {
+      requirePermission(context, String(current.projectId ?? ''), 'project.manageMembers')
+    } else {
+      requirePermission(context, projectId, 'project.manageMembers')
+    }
+    return
+  }
+
+  if (collection === 'projects') {
+    if (creating) requirePermission(context, '__workspace__', 'project.create')
+    else if (deleting) requirePermission(context, projectId, 'project.archive')
+    else requirePermission(context, projectId, 'project.edit')
+    if (deleting) throw new RoleNotAssignedError('Projects must be archived, not hard-deleted.')
+    return
+  }
+
+  if (collection === 'employees' || collection === 'resourceAllocations') {
+    if (deleting) requirePermission(context, '__workspace__', 'resource.assign')
+    else requirePermission(context, '__workspace__', 'resource.assign')
+    return
+  }
+
+  if (collection === 'audit') {
+    const auditType = String(next.type ?? current.type ?? '')
+    if (auditType === 'role-module-config') {
+      if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
+        throw new RoleNotAssignedError('Only the ProjectFlow Owner can change role and module visibility.')
+      }
+      if (deleting) throw new RoleNotAssignedError('Role and module configuration audit records cannot be deleted.')
+      return
+    }
+    requirePermission(context, projectId, 'project.read')
+    if (deleting) throw new RoleNotAssignedError('Audit history cannot be deleted.')
+    return
+  }
+
+  const permission: Permission = collection === 'lifecycle'
+    ? 'project.manageLifecycle'
+    : collection === 'milestones' ? 'project.edit'
+    : collection === 'workItems'
+      ? deleting ? 'workItem.delete' : creating ? 'workItem.create' : 'workItem.edit'
+      : collection === 'risks' ? 'risk.manage'
+      : collection === 'governance' ? 'governance.manage'
+      : 'project.edit'
+
+  try {
+    requirePermission(context, deleting ? projectIdFor(collection, existing) : projectId, permission)
+  } catch (error) {
+    if (collection !== 'workItems' || deleting || creating || !(error instanceof RoleNotAssignedError)) throw error
+    const currentOwner = String(current.owner ?? '').trim()
+    const canEditAssigned = canPerform(context, projectId, 'workItem.editAssigned')
+      && currentOwner.length > 0
+      && currentOwner === user.displayName.trim()
+    if (!canEditAssigned) throw error
+  }
+
+  if (collection === 'workItems' && !creating && !deleting
+    && !canPerform(context, projectId, 'workItem.edit')
+    && !(canPerform(context, projectId, 'workItem.editAssigned')
+      && String(current.owner ?? '').trim() === user.displayName.trim())) {
+    throw new RoleNotAssignedError('The active role may edit only work items assigned to this user.')
+  }
+}
