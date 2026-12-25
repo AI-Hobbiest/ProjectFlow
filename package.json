@@ -11,7 +11,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "local:owner:keygen": "node scripts/projectflow-owner.mjs keygen",
-    "local:owner:provision": "node scripts/projectflow-owner.mjs provision"
+    "local:owner:provision": "node scripts/projectflow-owner.mjs provision",
+    "build:local": "esbuild server/localServer.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-local/localServer.js",
+    "local": "npm run build && npm run build:local && node dist-local/localServer.js",
+    "package:local": "node scripts/package-local-runtime.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -24,9 +27,8 @@
     "react-dom": "^19.0.0",
     "recharts": "^2.15.0",
     "sql.js": "1.17.0",
-    "zod": "^3.24.1",
     "zustand": "^5.0.2",
-    "xlsx": "^0.18.5"
+    "xlsx": "npm:@e965/xlsx@0.20.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
@@ -37,7 +39,8 @@
     "@vitejs/plugin-react": "^4.3.4",
     "tailwindcss": "^4.0.0",
     "typescript": "~5.7.2",
-    "vite": "^6.0.5",
-    "vitest": "^2.1.8"
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2",
+    "esbuild": "^0.25.0"
   }
 }

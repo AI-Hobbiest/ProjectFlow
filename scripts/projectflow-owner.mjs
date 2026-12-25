@@ -223,20 +223,57 @@ async function provision(keyDir, dataDir) {
   }
   const publicKeySha256 = createHash('sha256').update(publicPem).digest('hex')
 
-  const rl = createInterface({ input: stdin, output: stdout })
+  const ownerProfilePath = join(keyDir, 'owner-profile.json')
+  let importedOwnerProfile
+  try {
+    const profileFile = JSON.parse(await readFile(ownerProfilePath, 'utf8'))
+    const payload = profileFile?.payload
+    if (profileFile?.format !== 'projectflow-owner-profile' || profileFile.version !== 1
+      || !payload || payload.format !== 'projectflow-owner-profile' || payload.version !== 1
+      || payload.publicKeySha256 !== publicKeySha256
+      || typeof payload.userId !== 'string' || !payload.userId.trim()
+      || typeof payload.username !== 'string' || !payload.username.trim()
+      || typeof payload.displayName !== 'string' || !payload.displayName.trim()
+      || typeof payload.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)
+      || typeof payload.createdAt !== 'string' || Number.isNaN(Date.parse(payload.createdAt))
+      || typeof payload.updatedAt !== 'string' || Number.isNaN(Date.parse(payload.updatedAt))
+      || typeof profileFile.signatureBase64Url !== 'string') {
+      throw new Error('The copied Owner profile package is invalid or belongs to a different Owner keypair.')
+    }
+    const signature = Buffer.from(profileFile.signatureBase64Url, 'base64url')
+    if (!verify(null, Buffer.from(JSON.stringify(payload)), publicKey, signature)) {
+      throw new Error('The copied Owner profile package signature is invalid.')
+    }
+    importedOwnerProfile = payload
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      importedOwnerProfile = undefined
+    } else {
+      throw error
+    }
+  }
+
   let username
   let displayName
   let email
   let password
-  try {
-    stdout.write('\nProvision the one and only ProjectFlow Owner.\n')
-    username = (await promptText(rl, 'Owner username: ')).trim()
-    displayName = (await promptText(rl, 'Your display name: ')).trim()
-    email = (await promptText(rl, 'Your email: ')).trim().toLowerCase()
-  } finally {
-    rl.close()
+  if (importedOwnerProfile) {
+    username = importedOwnerProfile.username
+    displayName = importedOwnerProfile.displayName
+    email = importedOwnerProfile.email
+    stdout.write('Using the copied, signed ProjectFlow Owner identity. Only this installation password will be created here.\\n')
+  } else {
+    const rl = createInterface({ input: stdin, output: stdout })
+    try {
+      stdout.write('\\nProvision the one and only ProjectFlow Owner.\\n')
+      username = (await promptText(rl, 'Owner username: ')).trim()
+      displayName = (await promptText(rl, 'Your display name: ')).trim()
+      email = (await promptText(rl, 'Your email: ')).trim().toLowerCase()
+    } finally {
+      rl.close()
+    }
   }
-  password = await promptHidden('Choose a password (12+ characters): ')
+  password = await promptHidden('Choose this installation password (12+ characters): ')
   const confirmation = await promptHidden('Confirm password: ')
   if (password !== confirmation) throw new Error('Passwords do not match.')
   if (password.length < 12 || password.length > 256) throw new Error('Password must contain between 12 and 256 characters.')
@@ -268,11 +305,23 @@ async function provision(keyDir, dataDir) {
     if (duplicateUsername.length) throw new Error('That username is already registered.')
 
     const userRows = queryRows(businessDb, "SELECT id, payload_json FROM projectflow_entities WHERE collection = 'users'")
-    const matchingUser = userRows
-      .map(row => ({ id: String(row[0]), data: JSON.parse(String(row[1])) }))
-      .find(row => String(row.data.email ?? '').toLowerCase() === email)
-    const userId = matchingUser?.id ?? randomUUID()
+    const decodedUsers = userRows.map(row => ({ id:String(row[0]), data:JSON.parse(String(row[1])) }))
+    const matchingUser = importedOwnerProfile
+      ? decodedUsers.find(row => row.id === importedOwnerProfile.userId)
+      : decodedUsers.find(row => String(row.data.email ?? '').toLowerCase() === email)
+    if (importedOwnerProfile) {
+      const emailMatch = decodedUsers.find(row => String(row.data.email ?? '').toLowerCase() === email)
+      if (emailMatch && emailMatch.id !== importedOwnerProfile.userId) {
+        throw new Error('This local database already contains a different user with the Owner email address.')
+      }
+      if (matchingUser && String(matchingUser.data.email ?? '').toLowerCase() !== email) {
+        throw new Error('The copied Owner identity does not match the local business profile.')
+      }
+    }
+    const userId = importedOwnerProfile?.userId ?? matchingUser?.id ?? randomUUID()
     const now = new Date().toISOString()
+    const createdAt = importedOwnerProfile?.createdAt ?? matchingUser?.data?.createdAt ?? now
+    const updatedAt = importedOwnerProfile?.updatedAt ?? now
     const user = {
       ...(matchingUser?.data ?? {}),
       id: userId,
@@ -281,8 +330,28 @@ async function provision(keyDir, dataDir) {
       workspaceRole: 'Administrator',
       workspaceRoles: ['Administrator'],
       status: 'Active',
-      createdAt: matchingUser?.data?.createdAt ?? now,
-      updatedAt: now,
+      createdAt,
+      updatedAt,
+    }
+    if (!importedOwnerProfile) {
+      const payload = {
+        format:'projectflow-owner-profile',
+        version:1,
+        userId,
+        username,
+        displayName,
+        email,
+        createdAt,
+        updatedAt,
+        publicKeySha256,
+      }
+      const signatureBase64Url = sign(null, Buffer.from(JSON.stringify(payload)), privateKey).toString('base64url')
+      await writeNewPrivateFile(ownerProfilePath, JSON.stringify({
+        format:'projectflow-owner-profile',
+        version:1,
+        payload,
+        signatureBase64Url,
+      }, null, 2))
     }
 
     const salt = randomBytes(16)

@@ -3,6 +3,7 @@ import initSqlJs from 'sql.js'
 import type { SqlJsStatic } from 'sql.js'
 import {
   BrowserSqliteProjectFlowStore,
+  openOrCreateProjectFlowBrowserSqliteFile,
   type ProjectFlowBrowserFileHandle,
   type ProjectFlowBrowserWritable,
 } from './browserSqliteProjectFlowStore'
@@ -43,6 +44,21 @@ function sampleProject(id = 'browser-project'): Project {
 }
 
 describe('BrowserSqliteProjectFlowStore', () => {
+  it('automatically opens or creates one persistent private browser database without a picker', async () => {
+    const handle = new MemorySqliteFileHandle()
+    const calls: Array<{ name: string; create: boolean }> = []
+    const resolved = await openOrCreateProjectFlowBrowserSqliteFile({
+      getDirectory: async () => ({
+        getFileHandle: async (name, options) => {
+          calls.push({ name, create: options.create })
+          return handle
+        },
+      }),
+    })
+    expect(resolved).toBe(handle)
+    expect(calls).toEqual([{ name: 'ProjectFlow.sqlite', create: true }])
+  })
+
   it('persists business records to a user-selected SQLite file and reopens it', async () => {
     const SQL: SqlJsStatic = await initSqlJs()
     const handle = new MemorySqliteFileHandle()
@@ -52,7 +68,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
 
     const fileDatabase = new SQL.Database(handle.bytes)
-    expect(fileDatabase.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(3)
+    expect(fileDatabase.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(4)
     expect(fileDatabase.exec('SELECT COUNT(*) FROM projectflow_entities WHERE collection = ?', ['projects'])[0]?.values[0]?.[0]).toBe(1)
     fileDatabase.close()
 
@@ -121,6 +137,30 @@ describe('BrowserSqliteProjectFlowStore', () => {
       sourceDeviceId: 'device-b', entity: 'projects', entityId: 'remote-project',
       baseRevision: 1, revision: 2, operation: 'upsert',
     })
+    await store.close()
+  })
+
+  it('treats an identical local Owner bootstrap snapshot from another device as a duplicate', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    const owner = {
+      id:'shared-owner-id',displayName:'ProjectFlow Owner',email:'owner@example.com',
+      workspaceRole:'Administrator' as const,workspaceRoles:['Administrator' as const],
+      status:'Active' as const,createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-01-01T00:00:00.000Z',
+    }
+    await store.users.insert(owner)
+    await store.configureSyncIdentity({hubId:'shared-hub',deviceId:'receiving-device',actorId:owner.id,actorRole:'Administrator'})
+    const snapshot=await store.listPendingSyncEvents()
+    expect(snapshot).toHaveLength(1)
+    const incoming={
+      ...snapshot[0].event,
+      eventId:'same-owner-event-from-sender',
+      sourceDeviceId:'sending-device',
+      sequence:1,
+    }
+    await expect(store.applyIncomingSyncEvent(incoming,'initial-owner-package')).resolves.toBe('duplicate')
+    await expect(store.listOpenSyncConflicts()).resolves.toHaveLength(0)
+    await expect(store.hasSyncReceipt('same-owner-event-from-sender')).resolves.toBe(true)
     await store.close()
   })
 

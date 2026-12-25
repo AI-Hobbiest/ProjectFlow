@@ -76,16 +76,76 @@ describe('SqliteProjectFlowStore', () => {
   it('records schema migrations and keeps the migration ledger stable after reopen', async () => {
     const { store, databasePath } = await createStore()
     const applied = await store.listSchemaMigrations()
-    expect(applied.map(item => item.version)).toEqual([2, 3])
+    expect(applied.map(item => item.version)).toEqual([2, 3, 4])
     expect(applied[1]).toMatchObject({
       migrationKey: 'local-credentials-and-migration-ledger-v3',
       checksum: 'projectflow-local-credentials-v3-2026-12',
+    })
+    expect(applied[2]).toMatchObject({
+      migrationKey: 'transaction-level-delta-capture-v4',
+      checksum: 'projectflow-delta-capture-v4-2026-12',
     })
     await store.close()
 
     const reopened = await SqliteProjectFlowStore.open({ databasePath })
     await expect(reopened.listSchemaMigrations()).resolves.toEqual(applied)
     await reopened.close()
+  })
+
+  it('captures only the records changed in each local transaction', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId: 'hub-delta', deviceId: 'device-delta', actorId: 'owner-delta', actorRole: 'Administrator' })
+    await store.projects.insert(sampleProject('delta-a'))
+    await store.projects.insert(sampleProject('delta-b'))
+    const initial = await store.listPendingSyncEvents()
+    expect(initial).toHaveLength(2)
+    await store.acknowledgeSyncEvents(initial.map(item => String(item.event.eventId)))
+    await store.projects.update('delta-a', { name: 'Changed one record only' })
+    const changed = await store.listPendingSyncEvents()
+    expect(changed).toHaveLength(1)
+    expect(changed[0].event).toMatchObject({
+      entity: 'projects',
+      entityId: 'delta-a',
+      operation: 'upsert',
+      baseRevision: 1,
+      revision: 2,
+    })
+    await store.close()
+  })
+
+  it('treats an identical initial snapshot from another trusted device as an idempotent duplicate', async () => {
+    const { store } = await createStore()
+    const owner = {
+      id:'same-owner-id',
+      displayName:'ProjectFlow Owner',
+      email:'owner@example.com',
+      workspaceRole:'Administrator' as const,
+      workspaceRoles:['Administrator' as const],
+      status:'Active' as const,
+      createdAt:'2026-01-01T00:00:00.000Z',
+      updatedAt:'2026-01-01T00:00:00.000Z',
+    }
+    await store.users.insert(owner)
+    await store.configureSyncIdentity({
+      hubId:'shared-hub',
+      deviceId:'receiving-device',
+      actorId:owner.id,
+      actorRole:'Administrator',
+    })
+    const localSnapshot = await store.listPendingSyncEvents()
+    expect(localSnapshot).toHaveLength(1)
+    const incoming = {
+      ...localSnapshot[0].event,
+      eventId:'same-owner-event-from-another-device',
+      sourceDeviceId:'sending-device',
+      sequence:1,
+      actorId:owner.id,
+      actorRole:'Administrator',
+    }
+    await expect(store.applyIncomingSyncEvent(incoming,'initial-owner-package')).resolves.toBe('duplicate')
+    await expect(store.listOpenSyncConflicts()).resolves.toHaveLength(0)
+    await expect(store.hasSyncReceipt('same-owner-event-from-another-device')).resolves.toBe(true)
+    await store.close()
   })
 
   it('stores local credentials in SQLite without exposing them as syncable business collections', async () => {

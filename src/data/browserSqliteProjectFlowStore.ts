@@ -278,36 +278,55 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
   private async captureSyncSnapshot(): Promise<number> {
     const identity = this.syncMetadataValue<{hubId?:string;deviceId?:string;actorId?:string;actorRole?:string}>('identity')
     if (!identity?.hubId || !identity.deviceId || !identity.actorId || !identity.actorRole) return 0
+
+    // The only full-table pass is the one-time device bootstrap. Normal writes
+    // are captured by SQLite triggers into this indexed, transaction-local queue.
+    const bootstrapKey = 'sync:delta-bootstrap:' + identity.deviceId
+    if (!this.syncMetadataValue<boolean>(bootstrapKey)) {
+      this.database.run(
+        "INSERT OR IGNORE INTO projectflow_sync_change_queue(collection,entity_id,operation) "
+        + "SELECT collection,id,'upsert' FROM projectflow_entities",
+      )
+      this.setSyncMetadataValue(bootstrapKey, true)
+    }
+
     const sequenceKey = 'device-sequence:' + identity.deviceId
     let sequence = Number(this.syncMetadataValue<number>(sequenceKey) ?? 0)
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error('The SQLite sync device sequence is invalid.')
+    const changes = this.database.exec(
+      'SELECT collection,entity_id FROM projectflow_sync_change_queue ORDER BY collection,entity_id',
+    )[0]?.values ?? []
     const now = new Date().toISOString()
     let created = 0
 
-    for (const collection of PROJECTFLOW_COLLECTIONS) {
-      const currentRows = this.database.exec(
-        'SELECT id,payload_json FROM projectflow_entities WHERE collection = ? ORDER BY id',
-        [collection],
-      )[0]?.values ?? []
-      const currentIds = new Set<string>()
-      for (const row of currentRows) {
-        const entityId = String(row[0])
-        const payloadJson = String(row[1])
-        currentIds.add(entityId)
-        const stateRow = this.database.exec(
-          'SELECT revision,deleted,payload_json FROM projectflow_sync_record_state WHERE collection = ? AND entity_id = ?',
-          [collection, entityId],
-        )[0]?.values[0]
-        const baseRevision = stateRow ? Number(stateRow[0]) : 0
-        const deleted = stateRow ? Number(stateRow[1]) === 1 : false
-        const previousPayload = stateRow && typeof stateRow[2] === 'string' ? String(stateRow[2]) : undefined
-        if (!stateRow || deleted || previousPayload !== payloadJson) {
+    for (const change of changes) {
+      const collection = String(change[0]) as ProjectFlowCollectionName
+      const entityId = String(change[1])
+      if (!PROJECTFLOW_COLLECTIONS.includes(collection)) throw new Error('The SQLite delta queue contains an unsupported collection.')
+      const currentRow = this.database.exec(
+        'SELECT payload_json FROM projectflow_entities WHERE collection=? AND id=?',
+        [collection, entityId],
+      )[0]?.values[0]
+      const currentPayload = typeof currentRow?.[0] === 'string' ? String(currentRow[0]) : undefined
+      const stateRow = this.database.exec(
+        'SELECT revision,deleted,payload_json FROM projectflow_sync_record_state WHERE collection=? AND entity_id=?',
+        [collection, entityId],
+      )[0]?.values[0]
+      const baseRevision = stateRow ? Number(stateRow[0]) : 0
+      const wasDeleted = stateRow ? Number(stateRow[1]) === 1 : false
+      const previousPayload = stateRow && typeof stateRow[2] === 'string' ? String(stateRow[2]) : undefined
+
+      if (currentPayload !== undefined) {
+        if (!stateRow || wasDeleted || previousPayload !== currentPayload) {
           const revision = baseRevision + 1
+          const record = JSON.parse(currentPayload) as Record<string, unknown>
           sequence += 1
           const event: Record<string, unknown> = {
             eventId: crypto.randomUUID(), hubId: identity.hubId, sourceDeviceId: identity.deviceId,
-            sequence, actorId: identity.actorId, actorRole: identity.actorRole, occurredAtUtc: now, entity: collection, entityId,
-            operation: 'upsert', baseRevision, revision, projectId: collection === 'projects' ? entityId : (JSON.parse(payloadJson) as Record<string, unknown>).projectId as string | undefined, record: JSON.parse(payloadJson),
+            sequence, actorId: identity.actorId, actorRole: identity.actorRole, occurredAtUtc: now,
+            entity: collection, entityId, operation: 'upsert', baseRevision, revision,
+            projectId: collection === 'projects' ? entityId : record.projectId as string | undefined,
+            record,
           }
           this.assertSyncEvent(event)
           this.database.run(
@@ -318,27 +337,19 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
             'INSERT INTO projectflow_sync_record_state(collection,entity_id,revision,deleted,payload_hash,payload_json,updated_at_utc) '
             + 'VALUES(?,?,?,0,?,?,?) ON CONFLICT(collection,entity_id) DO UPDATE SET '
             + 'revision=excluded.revision,deleted=0,payload_hash=excluded.payload_hash,payload_json=excluded.payload_json,updated_at_utc=excluded.updated_at_utc',
-            [collection, entityId, revision, await this.sha256(payloadJson), payloadJson, now],
+            [collection, entityId, revision, await this.sha256(currentPayload), currentPayload, now],
           )
           created += 1
         }
-      }
-
-      const knownRows = this.database.exec(
-        'SELECT entity_id,revision,deleted,payload_json FROM projectflow_sync_record_state WHERE collection = ?',
-        [collection],
-      )[0]?.values ?? []
-      for (const stateRow of knownRows) {
-        const entityId = String(stateRow[0])
-        const deleted = Number(stateRow[2]) === 1
-        if (currentIds.has(entityId) || deleted) continue
-        const baseRevision = Number(stateRow[1])
+      } else if (stateRow && !wasDeleted) {
         const revision = baseRevision + 1
+        const previousRecord = previousPayload ? JSON.parse(previousPayload) as Record<string, unknown> : undefined
         sequence += 1
         const event: Record<string, unknown> = {
           eventId: crypto.randomUUID(), hubId: identity.hubId, sourceDeviceId: identity.deviceId,
-          sequence, actorId: identity.actorId, actorRole: identity.actorRole, occurredAtUtc: now, entity: collection, entityId,
-          operation: 'delete', baseRevision, revision, projectId: collection === 'projects' ? entityId : (typeof stateRow[3] === 'string' ? (JSON.parse(String(stateRow[3])) as Record<string, unknown>).projectId as string | undefined : undefined),
+          sequence, actorId: identity.actorId, actorRole: identity.actorRole, occurredAtUtc: now,
+          entity: collection, entityId, operation: 'delete', baseRevision, revision,
+          projectId: collection === 'projects' ? entityId : previousRecord?.projectId as string | undefined,
         }
         this.assertSyncEvent(event)
         this.database.run(
@@ -352,6 +363,11 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
         )
         created += 1
       }
+
+      this.database.run(
+        'DELETE FROM projectflow_sync_change_queue WHERE collection=? AND entity_id=?',
+        [collection, entityId],
+      )
     }
     if (created) this.setSyncMetadataValue(sequenceKey, sequence)
     return created
@@ -761,6 +777,30 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
       ? (localDeleted ? currentJson !== undefined : currentJson !== snapshot)
       : currentJson !== undefined && currentJson !== incomingJson
 
+    const identicalIncomingState = Boolean(state)
+      && !unjournalled
+      && (
+        (event.operation === 'upsert' && !localDeleted
+          && currentJson !== undefined && currentJson === incomingJson)
+        || (event.operation === 'delete' && localDeleted && currentJson === undefined)
+      )
+    if (identicalIncomingState) {
+      if (incomingRevision > localRevision) {
+        const payloadHash = event.operation === 'upsert'
+          ? await this.sha256(incomingJson ?? '')
+          : await this.sha256('deleted:' + collection + ':' + entityId + ':' + incomingRevision)
+        this.database.run(
+          'UPDATE projectflow_sync_record_state SET revision=?,payload_hash=?,updated_at_utc=? WHERE collection=? AND entity_id=?',
+          [incomingRevision, payloadHash, receivedAtUtc, collection, entityId],
+        )
+      }
+      this.database.run(
+        "INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) VALUES(?,?,?,?, 'applied',?)",
+        [eventId, source, sequence, packageId, receivedAtUtc],
+      )
+      return 'duplicate'
+    }
+
     if (localRevision !== baseRevision || unjournalled) {
       this.database.run(
         'INSERT INTO projectflow_sync_conflicts(conflict_id,event_id,collection,entity_id,local_revision,incoming_base_revision,incoming_revision,local_payload_json,incoming_payload_json,created_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?)',
@@ -784,6 +824,13 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
     } else {
       this.database.run('DELETE FROM projectflow_entities WHERE collection=? AND id=?', [collection, entityId])
     }
+
+    // Incoming remote changes are already represented by their source event;
+    // discard the local trigger entry so they are never echoed back as new edits.
+    this.database.run(
+      'DELETE FROM projectflow_sync_change_queue WHERE collection=? AND entity_id=?',
+      [collection, entityId],
+    )
 
     const hash = await this.sha256(event.operation === 'upsert'
       ? incomingJson ?? ''
@@ -1010,6 +1057,32 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
       this.closed = true
     })
   }
+}
+
+
+/**
+ * Opens or creates the browser's origin-private ProjectFlow database.
+ * This is intended for the GitHub Pages development/test build: each browser
+ * profile keeps its own database, without exposing a file picker to users.
+ */
+export async function openOrCreateProjectFlowBrowserSqliteFile(
+  storageManager?: {
+    getDirectory(): Promise<{
+      getFileHandle(name: string, options: { create: boolean }): Promise<unknown>
+    }>
+  },
+): Promise<ProjectFlowBrowserFileHandle> {
+  const manager = storageManager ?? (navigator.storage as unknown as {
+    getDirectory?: () => Promise<{
+      getFileHandle(name: string, options: { create: boolean }): Promise<unknown>
+    }>
+  })
+  if (typeof manager.getDirectory !== 'function') {
+    throw new Error('This browser does not support persistent private workspace storage. Please use a current version of Chrome, Edge, Firefox or Safari.')
+  }
+  const root = await manager.getDirectory()
+  const handle = await root.getFileHandle('ProjectFlow.sqlite', { create: true })
+  return handle as ProjectFlowBrowserFileHandle
 }
 
 class BrowserSqliteEntityStore<K extends ProjectFlowCollectionName> implements EntityStore<ProjectFlowEntities[K]> {

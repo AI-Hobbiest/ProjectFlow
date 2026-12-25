@@ -4,8 +4,9 @@ import { projectFlowStore } from '../data/projectFlowRuntime'
 import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
-import { isUsernameAvailable, setLocalPassword } from '../auth/auth'
+import { createLocalUserWithPassword, isUsernameAvailable, setLocalPassword } from '../auth/auth'
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
+import { isLocalProjectFlowRuntime, listLocalCredentialSummaries } from '../data/localApiProjectFlowStore'
 
 const timestamp = () => new Date().toISOString()
 
@@ -42,8 +43,13 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setProjects(projectRows)
     setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
     setEmployees(await projectFlowStore.employees.list())
-    const credentials = await Promise.all(userRows.map(async user => [user.id, await getActiveProjectFlowStore().getLocalCredentialByUserId(user.id)] as const))
-    setLocalCredentialUsernames(Object.fromEntries(credentials.flatMap(([id, credential]) => credential ? [[id, credential.username]] : [])))
+    if (isLocalProjectFlowRuntime()) {
+      const credentials = await listLocalCredentialSummaries()
+      setLocalCredentialUsernames(Object.fromEntries(credentials.map(item => [item.userId,item.username])))
+    } else {
+      const credentials = await Promise.all(userRows.map(async user => [user.id, await getActiveProjectFlowStore().getLocalCredentialByUserId(user.id)] as const))
+      setLocalCredentialUsernames(Object.fromEntries(credentials.flatMap(([id, credential]) => credential ? [[id, credential.username]] : [])))
+    }
     if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
       setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
     }
@@ -81,9 +87,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         createdAt: now,
         updatedAt: now,
       }
-      await projectFlowStore.users.insert(user)
-      try { await setLocalPassword(user.id, username.trim(), initialPassword) }
-      catch (credentialError) { await projectFlowStore.users.remove(user.id); throw credentialError }
+      await createLocalUserWithPassword(user, username.trim(), initialPassword)
       setUsername('')
       setInitialPassword('')
       setDisplayName('')

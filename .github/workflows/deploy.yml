@@ -28,15 +28,33 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Summarise dependency security advisories
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e "const r=require('./npm-audit.json'); for (const [n,v] of Object.entries(r.vulnerabilities||{})) console.log(n+' | '+v.severity+' | direct='+v.isDirect+' | range='+v.range+' | fix='+JSON.stringify(v.fixAvailable))"
       - name: Run unit tests
         run: npm test
       - name: Build application
         run: npm run build
+      - name: Build local Node runtime
+        run: npm run build:local
+      - name: Validate Owner provisioning utility syntax
+        run: node --check scripts/projectflow-owner.mjs
+      - name: Package offline local runtime
+        run: npm run package:local
       - name: Upload Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      - name: Upload portable local runtime ZIP
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Local-${{ github.sha }}
+          path: release/ProjectFlow-Local/
+          if-no-files-found: error
+          retention-days: 30
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

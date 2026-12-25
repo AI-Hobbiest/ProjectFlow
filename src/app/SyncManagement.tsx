@@ -97,7 +97,16 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
 
   useEffect(() => {
     if (hub && identity && syncSecret) {
-      void refreshCoordinator().catch(cause => setError(cause instanceof Error ? cause.message : 'Unable to configure the sync coordinator.'))
+      void refreshCoordinator()
+        .then(() => {
+          const store = getActiveProjectFlowStore()
+          return store.getSyncMetadata<string>('sync:last-successful-at-utc')
+        })
+        .then(last => {
+          if (last) setLastSyncAt(last)
+          return runSync('online')
+        })
+        .catch(cause => setError(cause instanceof Error ? cause.message : 'Unable to configure the sync coordinator.'))
     }
     // Role changes must stamp subsequent events using the newly selected context.
   }, [hub, identity, syncSecret, deviceKeySecret, actorId, activeRole])
@@ -105,12 +114,22 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
   useEffect(() => {
     if (!coordinatorRef.current) return
     const timer = window.setInterval(() => {
-      void runSync('interval')
+      if (navigator.onLine) void runSync('interval')
     }, 120_000)
-    return () => window.clearInterval(timer)
+    const onOnline = () => { void runSync('online') }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void runSync('online')
+    }
+    window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [hub, identity, syncSecret, deviceKeySecret, actorId, activeRole])
 
-  const runSync = async (trigger: 'manual' | 'interval' = 'manual') => {
+  const runSync = async (trigger: 'manual' | 'interval' | 'online' = 'manual') => {
     if (runningRef.current || !coordinatorRef.current) return
     runningRef.current = true
     setSyncing(true); setError('')

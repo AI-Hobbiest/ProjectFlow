@@ -1,7 +1,8 @@
 import type { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
 import { randomUUID, webcrypto } from 'node:crypto'
 import { NodeDirectoryProjectFlowSyncHub } from './nodeDirectorySyncHub'
-import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey, deriveProjectFlowHubEncryptionKeyId } from '../../src/sync/deviceKeyVault'
+import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey, deriveProjectFlowHubEncryptionKeyId, type ProjectFlowDeviceIdentity } from '../../src/sync/deviceKeyVault'
+import { exportProjectFlowDeviceInvitation, trustProjectFlowDevice } from '../../src/sync/deviceTrust'
 import { SqliteSyncCoordinator } from '../../src/sync/sqliteSyncCoordinator'
 import { createProjectFlowSyncAuthorizer } from '../../src/sync/projectFlowSyncAuthorization'
 import type { UserRole } from '../../src/domain/accessControl'
@@ -36,13 +37,22 @@ export class NodeProjectFlowSyncService {
   private coordinator?: SqliteSyncCoordinator
   private running?: Promise<void>
   private stopped = true
+  private currentConfig?: NodeProjectFlowSyncConfig
+  private currentIdentity?: ProjectFlowDeviceIdentity
 
   constructor(private readonly store: SqliteProjectFlowStore) {}
 
+  get isConfigured(): boolean {
+    return !this.stopped && this.coordinator !== undefined
+  }
+
   async configure(config: NodeProjectFlowSyncConfig): Promise<void> {
+    this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    await this.running?.catch(() => undefined)
     this.coordinator = undefined
+    this.currentConfig = { ...config, onError: undefined, onCycle: undefined }
     const hub = await NodeDirectoryProjectFlowSyncHub.open(config.hubFolderPath, config.hubId)
     const keyManager = new ProjectFlowDeviceKeyManager(nodeCrypto)
     const identity = await keyManager.getOrCreateIdentity(
@@ -51,6 +61,7 @@ export class NodeProjectFlowSyncService {
       config.deviceName,
       config.deviceKeySecret,
     )
+    this.currentIdentity = identity
     await this.store.configureSyncIdentity({
       hubId: config.hubId,
       deviceId: identity.deviceId,
@@ -99,6 +110,19 @@ export class NodeProjectFlowSyncService {
     void this.run('interval', config)
   }
 
+  exportInvitation(): ReturnType<typeof exportProjectFlowDeviceInvitation> {
+    if (!this.currentIdentity || !this.currentConfig) throw new Error('Configure the local sync hub before exporting a device invitation.')
+    return exportProjectFlowDeviceInvitation(this.currentIdentity, this.currentConfig.hubId)
+  }
+
+  async trustDevice(invitation: unknown): Promise<void> {
+    const config = this.currentConfig
+    if (!config) throw new Error('Configure the local sync hub before trusting another device.')
+    await trustProjectFlowDevice(invitation, config.hubId, this.store, nodeCrypto)
+    // Rebuild the coordinator so its trusted signing-key set includes this device.
+    await this.configure(config)
+  }
+
   async setActorContext(actorId: string, actorRole: UserRole): Promise<void> {
     if (!actorId.trim()) throw new Error('A signed-in ProjectFlow user is required for sync.')
     const identity = await this.store.getSyncIdentity()
@@ -124,16 +148,20 @@ export class NodeProjectFlowSyncService {
         const result = await this.coordinator!.run(trigger)
         config?.onCycle?.(result)
       } catch (cause) {
-        config?.onError?.(cause instanceof Error ? cause : new Error('ProjectFlow local synchronisation failed.'))
+        const error = cause instanceof Error ? cause : new Error('ProjectFlow local synchronisation failed.')
+        config?.onError?.(error)
+        if (trigger === 'manual') throw error
       }
     })()
     try { await this.running } finally { this.running = undefined }
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    await this.running?.catch(() => undefined)
     this.coordinator = undefined
+    this.currentIdentity = undefined
   }
 }
