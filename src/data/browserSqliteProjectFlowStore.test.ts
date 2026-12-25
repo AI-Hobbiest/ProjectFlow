@@ -140,6 +140,29 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('atomically imports a user profile with a local-only credential', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    const user = {
+      id: 'browser-atomic', displayName: 'Atomic Browser User', email: 'atomic-browser@example.com',
+      workspaceRole: 'PMO' as const, workspaceRoles: ['PMO' as const], status: 'Active' as const,
+      createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+    }
+    const credential = {
+      userId: user.id, username: 'atomic.browser', passwordSalt: 'salt',
+      passwordHash: 'd'.repeat(64), passwordAlgorithm: 'PBKDF2-SHA-256' as const,
+      passwordIterations: 600_000, createdAtUtc: user.createdAt, updatedAtUtc: user.updatedAt,
+    }
+    await store.upsertLocalUserAndCredential(user, credential)
+    await expect(store.users.getById(user.id)).resolves.toEqual(user)
+    await expect(store.getLocalCredentialByUserId(user.id)).resolves.toEqual(credential)
+    const events = await store.listPendingSyncEvents()
+    expect(events.some(item => item.event.entity === 'users' && item.event.entityId === user.id)).toBe(true)
+    expect(JSON.stringify(events)).not.toContain(credential.passwordHash)
+    await store.close()
+  })
+
   it('stores authentication credentials inside SQLite but never exposes them through business collections', async () => {
     const SQL = await initSqlJs()
     const handle = new MemorySqliteFileHandle()
