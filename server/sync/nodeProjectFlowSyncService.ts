@@ -110,10 +110,11 @@ export class NodeProjectFlowSyncService {
   }
 
   async trustDevice(invitation: unknown): Promise<void> {
-    if (!this.currentConfig) throw new Error('Configure the local sync hub before trusting another device.')
-    await trustProjectFlowDevice(invitation, this.currentConfig.hubId, this.store, nodeCrypto)
+    const config = this.currentConfig
+    if (!config) throw new Error('Configure the local sync hub before trusting another device.')
+    await trustProjectFlowDevice(invitation, config.hubId, this.store, nodeCrypto)
     // Rebuild the coordinator so its trusted signing-key set includes this device.
-    await this.configure(this.currentConfig)
+    await this.configure(config)
   }
 
   async setActorContext(actorId: string, actorRole: UserRole): Promise<void> {
