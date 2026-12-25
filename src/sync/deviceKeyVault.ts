@@ -123,6 +123,23 @@ export class ProjectFlowDeviceKeyManager {
  * Shared hub key and local device-key wrapping both use PBKDF2, but different
  * salts and authenticated context. Neither secret is stored in SQLite or hub.
  */
+export async function deriveProjectFlowHubEncryptionKeyId(
+  hubId: string,
+  syncSecret: string,
+  cryptoProvider: Crypto = globalThis.crypto,
+): Promise<string> {
+  requireCrypto(cryptoProvider)
+  if (!hubId.trim() || typeof syncSecret !== 'string' || syncSecret.length < 24) {
+    throw new Error('A valid hub ID and strong sync secret are required to derive the hub key ID.')
+  }
+  const digest = new Uint8Array(await cryptoProvider.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode('projectflow-sync-key-id-v1:' + hubId + ':' + syncSecret),
+  ))
+  const hex = [...digest].map(value=>value.toString(16).padStart(2,'0')).join('')
+  return 'pfhub-' + hex.slice(0,24)
+}
+
 export async function deriveProjectFlowHubEncryptionKey(
   hubId: string,
   syncSecret: string,
