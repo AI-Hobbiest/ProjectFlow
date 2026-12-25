@@ -85,8 +85,10 @@ async function main(): Promise<void> {
     if (savedConfig) {
       let sharedSecret = process.env.PROJECTFLOW_SYNC_SECRET ?? ''
       let deviceKeySecret = process.env.PROJECTFLOW_DEVICE_KEY_SECRET ?? ''
-      if (!sharedSecret) sharedSecret = await promptSecret('Shared ProjectFlow sync secret (hidden): ')
-      if (!deviceKeySecret) deviceKeySecret = await promptSecret('This device-key unlock secret (hidden): ')
+      if (stdin.isTTY) {
+        if (!sharedSecret) sharedSecret = await promptSecret('Shared ProjectFlow sync secret (hidden): ')
+        if (!deviceKeySecret) deviceKeySecret = await promptSecret('This device-key unlock secret (hidden): ')
+      }
       if (sharedSecret.length >= 24 && deviceKeySecret.length >= 24) {
         const config: NodeProjectFlowSyncConfig = {
           ...savedConfig,
@@ -102,7 +104,7 @@ async function main(): Promise<void> {
         sharedSecret = ''
         deviceKeySecret = ''
       } else {
-        stdout.write('Sync secrets were not supplied. Local workspace will open; configure sync in Administration → Data & Sync.\n')
+        stdout.write('Sync is not unlocked for this run. Local workspace will open without automatic cross-device exchange; use a secure interactive terminal or environment variables to unlock it.\n')
       }
     }
 
