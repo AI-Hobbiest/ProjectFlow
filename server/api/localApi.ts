@@ -261,6 +261,9 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
       }
 
       if (method === 'GET' && url.pathname === '/api/v1/auth/username-available') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        if (session.userId !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can check local username availability.')
         const username = String(url.searchParams.get('username') ?? '').trim()
         if (!username) throw new HttpError(400, 'A username is required.')
         const [ownerCredential, localCredential] = await Promise.all([
