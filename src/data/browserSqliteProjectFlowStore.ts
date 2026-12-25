@@ -647,7 +647,9 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
   }
 
   private ensureLocalDeviceKeyTable(): void {
+    this.database.run('CREATE TABLE IF NOT EXISTS projectflow_local_migrations (version INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at_utc TEXT NOT NULL)')
     this.database.run('CREATE TABLE IF NOT EXISTS projectflow_local_device_keys (hub_id TEXT PRIMARY KEY,device_id TEXT NOT NULL,device_name TEXT NOT NULL,signer_key_id TEXT NOT NULL,signing_public_key_spki_base64 TEXT NOT NULL,encrypted_private_key_base64 TEXT NOT NULL,wrapping_salt_base64 TEXT NOT NULL,wrapping_iv_base64 TEXT NOT NULL,wrapping_iterations INTEGER NOT NULL,created_at_utc TEXT NOT NULL,updated_at_utc TEXT NOT NULL)')
+    this.database.run("INSERT OR IGNORE INTO projectflow_local_migrations(version,name,applied_at_utc) VALUES(1,'encrypted-device-key-vault',datetime('now'))")
   }
 
   async getLocalDeviceKeyRecord(hubId: string): Promise<ProjectFlowLocalDeviceKeyRecord | undefined> {
