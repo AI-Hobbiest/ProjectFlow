@@ -1148,12 +1148,62 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
   ): Promise<void> {
     if (!conflictId.trim()) throw new Error('A sync conflict ID cannot be empty.')
     return this.withSyncWrite(() => {
+      const rows = this.database.exec(
+        'SELECT collection, entity_id, local_revision, local_payload_json, incoming_payload_json '
+        + 'FROM projectflow_sync_conflicts WHERE conflict_id = ? AND status = \'open\'',
+        [conflictId],
+      )[0]?.values ?? []
+      const row = rows[0]
+      if (!row) throw new Error('The sync conflict is no longer open.')
+
+      const collection = String(row[0]) as ProjectFlowCollectionName
+      const entityId = String(row[1])
+      const localRevision = Number(row[2])
+      const localPayloadJson = typeof row[3] === 'string' ? String(row[3]) : undefined
+      const incomingPayloadJson = typeof row[4] === 'string' ? String(row[4]) : undefined
+      const chosenPayload = resolution === 'accept-incoming'
+        ? (incomingPayloadJson ? JSON.parse(incomingPayloadJson) as Record<string, unknown> : undefined)
+        : resolution === 'manual' ? resolvedPayload : undefined
+
+      if (resolution === 'manual' && !chosenPayload) {
+        throw new Error('A manual conflict resolution requires a replacement record.')
+      }
+      if (chosenPayload && chosenPayload.id !== entityId) {
+        throw new Error('A resolved conflict record must retain the original entity ID.')
+      }
+
+      if (resolution === 'accept-incoming' || resolution === 'manual') {
+        if (chosenPayload) {
+          this.database.run(
+            'INSERT INTO projectflow_entities(collection, id, payload_json) VALUES(?, ?, ?) '
+            + 'ON CONFLICT(collection, id) DO UPDATE SET payload_json = excluded.payload_json',
+            [collection, entityId, JSON.stringify(chosenPayload)],
+          )
+        } else {
+          this.database.run('DELETE FROM projectflow_entities WHERE collection = ? AND id = ?', [collection, entityId])
+        }
+
+        const chosenPayloadJson = chosenPayload ? JSON.stringify(chosenPayload) : undefined
+        const payloadHash = chosenPayloadJson
+          ? createHash('sha256').update(chosenPayloadJson).digest('hex')
+          : createHash('sha256').update('deleted:' + collection + ':' + entityId + ':' + localRevision).digest('hex')
+        this.database.run(
+          'INSERT INTO projectflow_sync_record_state '
+          + '(collection, entity_id, revision, deleted, payload_hash, payload_json, updated_at_utc) '
+          + 'VALUES (?, ?, ?, ?, ?, ?, ?) '
+          + 'ON CONFLICT(collection, entity_id) DO UPDATE SET revision = excluded.revision, '
+          + 'deleted = excluded.deleted, payload_hash = excluded.payload_hash, '
+          + 'payload_json = excluded.payload_json, updated_at_utc = excluded.updated_at_utc',
+          [collection, entityId, localRevision, chosenPayload ? 0 : 1, payloadHash, chosenPayloadJson ?? null, new Date().toISOString()],
+        )
+      }
+
       this.database.run(
         'UPDATE projectflow_sync_conflicts SET status = \'resolved\', resolution_payload_json = ? '
         + 'WHERE conflict_id = ? AND status = \'open\'',
-        [resolvedPayload === undefined ? null : JSON.stringify({ resolution, payload: resolvedPayload }), conflictId],
+        [JSON.stringify({ resolution, payload: chosenPayload ?? (resolution === 'keep-local' && localPayloadJson ? JSON.parse(localPayloadJson) : null) }), conflictId],
       )
-    })
+    }, resolution !== 'keep-local')
   }
 
   async getSyncMetadata<T = unknown>(key: string): Promise<T | undefined> {

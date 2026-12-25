@@ -9,7 +9,7 @@ import type { UserRole } from '../../src/domain/accessControl'
 const nodeCrypto = {
   subtle: webcrypto.subtle,
   getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
-  randomUUID,
+  randomUUID: () => randomUUID(),
 } as unknown as Crypto
 
 export interface NodeProjectFlowSyncConfig {

@@ -9,7 +9,7 @@ import type { ProjectFlowSyncStore, ProjectFlowLocalDeviceKeyRecord } from '../d
 const cryptoProvider = {
   subtle: webcrypto.subtle,
   getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
-  randomUUID,
+  randomUUID: () => randomUUID(),
 } as unknown as Crypto
 
 function createMemoryStore() {
