@@ -292,7 +292,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
           const event: Record<string, unknown> = {
             eventId: crypto.randomUUID(), hubId: identity.hubId, sourceDeviceId: identity.deviceId,
             sequence, actorId: identity.actorId, occurredAtUtc: now, entity: collection, entityId,
-            operation: 'upsert', baseRevision, revision, record: JSON.parse(payloadJson),
+            operation: 'upsert', baseRevision, revision, projectId: collection === 'projects' ? entityId : (JSON.parse(payloadJson) as Record<string, unknown>).projectId as string | undefined, record: JSON.parse(payloadJson),
           }
           this.assertSyncEvent(event)
           this.database.run(
@@ -310,7 +310,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
       }
 
       const knownRows = this.database.exec(
-        'SELECT entity_id,revision,deleted FROM projectflow_sync_record_state WHERE collection = ?',
+        'SELECT entity_id,revision,deleted,payload_json FROM projectflow_sync_record_state WHERE collection = ?',
         [collection],
       )[0]?.values ?? []
       for (const stateRow of knownRows) {
@@ -323,7 +323,7 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
         const event: Record<string, unknown> = {
           eventId: crypto.randomUUID(), hubId: identity.hubId, sourceDeviceId: identity.deviceId,
           sequence, actorId: identity.actorId, occurredAtUtc: now, entity: collection, entityId,
-          operation: 'delete', baseRevision, revision,
+          operation: 'delete', baseRevision, revision, projectId: collection === 'projects' ? entityId : (typeof stateRow[3] === 'string' ? (JSON.parse(String(stateRow[3])) as Record<string, unknown>).projectId as string | undefined : undefined),
         }
         this.assertSyncEvent(event)
         this.database.run(
