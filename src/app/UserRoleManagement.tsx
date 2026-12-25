@@ -5,6 +5,7 @@ import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type Proje
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 import { isUsernameAvailable, setLocalPassword } from '../auth/auth'
+import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 
 const timestamp = () => new Date().toISOString()
 
@@ -22,6 +23,10 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [localCredentialUsernames, setLocalCredentialUsernames] = useState<Record<string, string>>({})
+  const [credentialEditUserId, setCredentialEditUserId] = useState('')
+  const [localUsername, setLocalUsername] = useState('')
+  const [localPassword, setLocalPasswordValue] = useState('')
   const [updateMode, setUpdateMode] = useState(false)
   const [username, setUsername] = useState('')
   const [initialPassword, setInitialPassword] = useState('')
@@ -37,6 +42,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setProjects(projectRows)
     setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
     setEmployees(await projectFlowStore.employees.list())
+    const credentials = await Promise.all(userRows.map(async user => [user.id, await getActiveProjectFlowStore().getLocalCredentialByUserId(user.id)] as const))
+    setLocalCredentialUsernames(Object.fromEntries(credentials.filter((item): item is readonly [string, NonNullable<typeof item[1]>] => Boolean(item[1])).map(([id, credential]) => [id, credential.username])))
     if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
       setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
     }
@@ -90,6 +97,22 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       setError(cause instanceof Error ? cause.message : 'Unable to add this user.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const saveLocalLogin = async (user: WorkspaceUser) => {
+    if (!updateMode) return
+    setError(''); setMessage('')
+    try {
+      if (!localUsername.trim()) throw new Error('Enter a local login username.')
+      if (localPassword.length < 12) throw new Error('Enter a local password of at least 12 characters.')
+      await setLocalPassword(user.id, localUsername.trim(), localPassword)
+      setLocalPasswordValue('')
+      setCredentialEditUserId('')
+      await refresh()
+      setMessage('Local login credentials saved in this SQLite database only. Enrol the same user separately on each additional device.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save the local login.')
     }
   }
 
@@ -218,13 +241,14 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <p className="page-subtitle" style={{marginTop:10}}>Select every workspace role the person is authorised to use. Project Manager and Backup PM remain project-level roles and are assigned per project in the Project Membership section below.</p>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
-          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
+          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>LOCAL LOGIN</th><th>ACTION</th></tr></thead>
           <tbody>{users.map(user => <tr key={user.id} id={'pf-record-'+user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
             <td><div className="workspace-role-checkboxes workspace-role-checkboxes-compact">{workspaceRoles.map(role=><label key={role} title={role}><input type="checkbox" disabled={!updateMode} aria-label={`${role} for ${user.displayName}`} checked={(user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes(role)} onChange={event=>{const current=user.workspaceRoles ?? (user.workspaceRole?[user.workspaceRole]:[]);void changeWorkspaceRole(user,event.target.checked?[...current,role]:current.filter(item=>item!==role))}}/><span>{role}</span></label>)}</div></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
+            <td>{credentialEditUserId === user.id ? <div className="local-login-enrol"><input aria-label="Local login username" value={localUsername} onChange={event=>setLocalUsername(event.target.value)} placeholder="Username"/><input aria-label="Local login password" type="password" autoComplete="new-password" value={localPassword} onChange={event=>setLocalPasswordValue(event.target.value)} placeholder="Password (12+ chars)"/><button type="button" className="text-button" onClick={()=>void saveLocalLogin(user)} disabled={!updateMode}>Save login</button><button type="button" className="text-button" onClick={()=>{setCredentialEditUserId('');setLocalPasswordValue('')}}>Cancel</button></div> : <div className="local-login-status">{localCredentialUsernames[user.id] ? <><span className="status-chip approved">On this device</span><small>{localCredentialUsernames[user.id]}</small></> : <><span className="status-chip on-hold">Not enrolled</span>{updateMode&&user.status==='Active'&&<button type="button" className="text-button" onClick={()=>{setCredentialEditUserId(user.id);setLocalUsername('');setLocalPasswordValue('')}}>Enrol login</button>}</>}</div>}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
           </tr>)}</tbody>
         </table>
