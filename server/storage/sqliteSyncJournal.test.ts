@@ -276,19 +276,19 @@ describe('ProjectFlow SQLite sync journal', () => {
   it('applies every event in a package atomically and rolls back the complete package on failure', async () => {
     const { store } = await createStore()
     await store.recordSyncReceipt({
-      eventId: 'occupied-event', sourceDeviceId: 'device-z', sequence: 9,
+      eventId: 'occupied-event', sourceDeviceId: 'device-a', sequence: 9,
       packageId: 'older-package', result: 'applied',
     })
     const first = event({ eventId: 'package-event-1', entityId: 'project-1', record: { id: 'project-1', name: 'Package project' } })
     const second = event({
-      eventId: 'package-event-2', sourceDeviceId: 'device-z', sequence: 9,
+      eventId: 'package-event-2', sourceDeviceId: 'device-a', sequence: 9,
       entity: 'workItems', entityId: 'work-1', record: { id: 'work-1', title: 'Package work item' },
     })
     await expect(store.applyIncomingSyncPackage([first, second], 'atomic-package')).rejects.toThrow('already been used')
     await expect(store.projects.getById('project-1')).resolves.toBeUndefined()
     await expect(store.hasSyncReceipt('package-event-1')).resolves.toBe(false)
 
-    const validSecond = { ...second, sourceDeviceId: 'device-y', sequence: 2 }
+    const validSecond = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
     await expect(store.applyIncomingSyncPackage([first, validSecond], 'valid-package')).resolves.toEqual({
       applied: 2, conflict: 0, duplicate: 0,
     })
@@ -305,14 +305,14 @@ describe('ProjectFlow SQLite sync journal', () => {
     })
     const first = event({ eventId: 'batch-event-1' })
     const second = event({
-      eventId: 'batch-event-2', sourceDeviceId: 'device-z', sequence: 9,
+      eventId: 'batch-event-2', sourceDeviceId: 'device-a', sequence: 9,
       entity: 'workItems', entityId: 'work-1', record: { id: 'work-1', title: 'Work' },
     })
     await expect(store.applyIncomingSyncPackage([first, second], 'batch-package')).rejects.toThrow('already been used')
     await expect(store.projects.getById('project-1')).resolves.toBeUndefined()
     await expect(store.hasSyncReceipt('batch-event-1')).resolves.toBe(false)
 
-    const valid = { ...second, sourceDeviceId: 'device-y', sequence: 2 }
+    const valid = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
     await expect(store.applyIncomingSyncPackage([first, valid], 'valid-batch')).resolves.toEqual({
       applied: 2, conflict: 0, duplicate: 0,
     })
