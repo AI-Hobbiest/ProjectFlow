@@ -128,7 +128,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
     await store.recordSyncReceipt({
-      eventId: 'occupied-event', sourceDeviceId: 'device-z', sequence: 9,
+      eventId: 'occupied-event', sourceDeviceId: 'device-a', sequence: 9,
       packageId: 'older-package', result: 'applied',
     })
     const first = {
@@ -138,7 +138,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
       baseRevision: 0, revision: 1, record: sampleProject('package-project'),
     }
     const second = {
-      eventId: 'package-event-2', hubId: 'hub-1', sourceDeviceId: 'device-z', sequence: 9,
+      eventId: 'package-event-2', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 9,
       actorId: 'user-z', occurredAtUtc: '2026-12-25T00:01:00.000Z',
       entity: 'workItems', entityId: 'package-work', operation: 'upsert',
       baseRevision: 0, revision: 1, record: { id: 'package-work', title: 'Package work' },
@@ -147,7 +147,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await expect(store.projects.getById('package-project')).resolves.toBeUndefined()
     await expect(store.hasSyncReceipt('package-event-1')).resolves.toBe(false)
 
-    const validSecond = { ...second, sourceDeviceId: 'device-y', sequence: 2 }
+    const validSecond = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
     await expect(store.applyIncomingSyncPackage([first, validSecond], 'valid-package')).resolves.toEqual({
       applied: 2, conflict: 0, duplicate: 0,
     })
