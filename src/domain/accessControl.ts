@@ -81,7 +81,8 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'governance.read', 'governance.manage', 'approval.review', 'reports.read',
   ],
   PMO: [
-    'project.read', 'finance.read', 'finance.manage', 'resource.read', 'resource.assign', 'reports.read',
+    'project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read',
+    'finance.read', 'finance.manage', 'resource.read', 'resource.assign',
   ],
   'Project Manager': [
     'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
@@ -128,7 +129,7 @@ export function roleCanReadModule(role: UserRole, module: string): boolean {
     'Administration': 'workspace.admin',
   }
   if (role === 'Administrator') return true
-  if (role === 'PMO' && !['Finance Management', 'Resource Management'].includes(module)) return false
+  if (role === 'PMO' && module === 'Lifecycle Management') return grants.PMO.includes('project.read')
   if (module === 'Administration' && ['Client Partner', 'Delivery Partner'].includes(role)) return true
   const required = permissionByModule[module]
   return required ? grants[role].includes(required) : false
@@ -151,7 +152,6 @@ export function getProjectRole(
   projectId: string,
 ): ProjectRole | undefined {
   if (context.activeProjectRole) {
-    if (context.previewAllProjects) return context.activeProjectRole
     return context.projectMemberships.some(membership =>
       membership.projectId === projectId
         && membership.userId === context.userId
@@ -167,9 +167,27 @@ export function getProjectRole(
   )?.role
 }
 
+/**
+ * Returns only roles actually held by the user. In a project profile, project
+ * role choices are restricted to active memberships on that exact project.
+ * Workspace roles and project roles remain separate operating contexts.
+ */
+export function getAvailableRoles(
+  assignedWorkspaceRoles: readonly WorkspaceRole[],
+  memberships: readonly ProjectMembership[],
+  userId: string,
+  projectId?: string,
+): UserRole[] {
+  const assignedProjectRoles = memberships
+    .filter(item => item.userId === userId
+      && item.active !== false
+      && (!projectId || item.projectId === projectId))
+    .map(item => item.role)
+  return [...new Set<UserRole>([...assignedWorkspaceRoles, ...assignedProjectRoles])]
+}
+
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
-  if (hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
-  if (context.activeProjectRole && context.previewAllProjects) return true
+  if (!context.activeProjectRole && hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
   return getProjectRole(context, projectId) !== undefined
 }
 
@@ -178,15 +196,31 @@ export function getProjectPermissions(
   projectId: string,
 ): ReadonlySet<Permission> {
   const result = new Set<Permission>()
+  const projectRole = getProjectRole(context, projectId)
+  if (context.activeProjectRole) {
+    if (projectRole) {
+      for (const permission of grants[projectRole]) result.add(permission)
+    }
+    return result
+  }
   if (context.workspaceRole) {
     for (const permission of grants[context.workspaceRole]) result.add(permission)
     return result
   }
-  const projectRole = getProjectRole(context, projectId)
   if (projectRole) {
     for (const permission of grants[projectRole]) result.add(permission)
   }
   return result
+}
+
+/** Search has the same project and permission boundary as opening the record directly. */
+export function canSearchProjectRecord(
+  context: AccessContext,
+  projectId: string,
+  permission: Permission,
+  moduleVisible: boolean,
+): boolean {
+  return moduleVisible && canAccessProject(context, projectId) && canPerform(context, projectId, permission)
 }
 
 export function canPerform(
@@ -194,7 +228,7 @@ export function canPerform(
   projectId: string,
   permission: Permission,
 ): boolean {
-  if (context.workspaceRole === 'Administrator') return allPermissions.has(permission)
+  if (!context.activeProjectRole && context.workspaceRole === 'Administrator') return allPermissions.has(permission)
   return canAccessProject(context, projectId)
     && getProjectPermissions(context, projectId).has(permission)
 }
