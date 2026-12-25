@@ -79,7 +79,7 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
   async run(trigger: SyncTrigger): Promise<SyncCycleResult> {
     void trigger
     const identity = await this.options.store.getSyncIdentity()
-    if (!identity) throw new Error('Configure the SQLite sync hub, device and actor identity before starting synchronisation.')
+    if (!identity || !identity.actorRole) throw new Error('Configure the SQLite sync hub, device, actor and active role before starting synchronisation.')
     const hubId = await this.options.hub.getHubId()
     if (identity.hubId !== hubId) throw new Error('The selected SharePoint/OneDrive sync folder belongs to a different ProjectFlow hub.')
 
