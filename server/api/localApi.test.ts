@@ -304,7 +304,9 @@ describe('loopback local API', () => {
     })
     expect(login.status).toBe(200)
     const cookie=(login.headers.get('set-cookie')??'').split(';')[0]
-    const loginPayload=await login.json() as {csrfToken:string}
+    const loginPayload=await login.json() as {csrfToken:string;account:{projectRoles:string[];workspaceRoles:string[]}}
+    expect(loginPayload.account.projectRoles).toContain('Project Manager')
+    expect(loginPayload.account.workspaceRoles).toEqual([])
     const denied=await request('/api/v1/transactions',{
       method:'POST',
       headers:{'Content-Type':'application/json',Origin:api.origin,Cookie:cookie,'x-projectflow-active-role':'Project Manager'},
