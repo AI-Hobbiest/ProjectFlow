@@ -45,7 +45,7 @@ export class ProjectFlowNodeRuntime {
   }
 
   async close(): Promise<void> {
-    this.sync.stop()
+    await this.sync.stop()
     await this.store.close()
   }
 }
