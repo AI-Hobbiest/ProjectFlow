@@ -273,6 +273,54 @@ describe('ProjectFlow SQLite sync journal', () => {
     await store.close()
   })
 
+  it('applies every event in a package atomically and rolls back the complete package on failure', async () => {
+    const { store } = await createStore()
+    await store.recordSyncReceipt({
+      eventId: 'occupied-event', sourceDeviceId: 'device-a', sequence: 9,
+      packageId: 'older-package', result: 'applied',
+    })
+    const first = event({ eventId: 'package-event-1', entityId: 'project-1', record: { id: 'project-1', name: 'Package project' } })
+    const second = event({
+      eventId: 'package-event-2', sourceDeviceId: 'device-a', sequence: 9,
+      entity: 'workItems', entityId: 'work-1', record: { id: 'work-1', title: 'Package work item' },
+    })
+    await expect(store.applyIncomingSyncPackage([first, second], 'atomic-package')).rejects.toThrow('already been used')
+    await expect(store.projects.getById('project-1')).resolves.toBeUndefined()
+    await expect(store.hasSyncReceipt('package-event-1')).resolves.toBe(false)
+
+    const validSecond = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
+    await expect(store.applyIncomingSyncPackage([first, validSecond], 'valid-package')).resolves.toEqual({
+      applied: 2, conflict: 0, duplicate: 0,
+    })
+    await expect(store.projects.getById('project-1')).resolves.toMatchObject({ name: 'Package project' })
+    await expect(store.workItems.getById('work-1')).resolves.toMatchObject({ title: 'Package work item' })
+    await store.close()
+  })
+
+  it('applies incoming packages atomically and rolls back every event if a later event is rejected', async () => {
+    const { store } = await createStore()
+    await store.recordSyncReceipt({
+      eventId: 'occupied-event', sourceDeviceId: 'device-z', sequence: 9,
+      packageId: 'prior-package', result: 'applied',
+    })
+    const first = event({ eventId: 'batch-event-1' })
+    const second = event({
+      eventId: 'batch-event-2', sourceDeviceId: 'device-a', sequence: 9,
+      entity: 'workItems', entityId: 'work-1', record: { id: 'work-1', title: 'Work' },
+    })
+    await expect(store.applyIncomingSyncPackage([first, second], 'batch-package')).rejects.toThrow('already been used')
+    await expect(store.projects.getById('project-1')).resolves.toBeUndefined()
+    await expect(store.hasSyncReceipt('batch-event-1')).resolves.toBe(false)
+
+    const valid = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
+    await expect(store.applyIncomingSyncPackage([first, valid], 'valid-batch')).resolves.toEqual({
+      applied: 2, conflict: 0, duplicate: 0,
+    })
+    await expect(store.projects.getById('project-1')).resolves.toMatchObject({ name: 'Project One' })
+    await expect(store.workItems.getById('work-1')).resolves.toMatchObject({ title: 'Work' })
+    await store.close()
+  })
+
   it('turns revision mismatches into conflicts without overwriting local data', async () => {
     const { store } = await createStore()
     await store.projects.insert(sampleProject())

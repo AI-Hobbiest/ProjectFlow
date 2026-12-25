@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, ClipboardList, Plus, RefreshCw } from 'luc
 import type { Project } from '../domain/project'
 import type { ProjectHealthAssessment, HealthSignal } from '../domain/projectHealth'
 import type { FlowRecord } from '../domain/flowRecord'
-import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
+import { projectFlowStore } from '../data/projectFlowRuntime'
 
 type RecoveryStatus = 'Open' | 'In Progress' | 'Completed' | 'Cancelled'
 type RecoveryAction = FlowRecord & {
@@ -44,7 +44,7 @@ export default function ProjectHealthManagement({
   const [saving, setSaving] = useState(false)
 
   const refresh = async () => {
-    const rows = await dexieProjectFlowStore.governance.list()
+    const rows = await projectFlowStore.governance.list()
     setActions(rows.filter(isRecoveryAction))
   }
   useEffect(() => { void refresh() }, [])
@@ -84,9 +84,9 @@ export default function ProjectHealthManagement({
       updatedAt: now,
     }
     try {
-      await dexieProjectFlowStore.transaction(['governance', 'audit'], async () => {
-        await dexieProjectFlowStore.governance.insert(action)
-        await dexieProjectFlowStore.audit.insert({ id: crypto.randomUUID(), projectId: action.projectId, title: 'Health recovery action created', type: 'Health Recovery Action', status: 'Created', owner: owner.trim(), dueDate: targetDate, priority: action.priority, description: action.title, entityId: action.id, createdAt: now, updatedAt: now })
+      await projectFlowStore.transaction(['governance', 'audit'], async () => {
+        await projectFlowStore.governance.insert(action)
+        await projectFlowStore.audit.insert({ id: crypto.randomUUID(), projectId: action.projectId, title: 'Health recovery action created', type: 'Health Recovery Action', status: 'Created', owner: owner.trim(), dueDate: targetDate, priority: action.priority, description: action.title, entityId: action.id, createdAt: now, updatedAt: now })
       })
       setSignal(null); setTitle(''); setOwner(''); setTargetDate(''); setOutcome('')
       await refresh()
@@ -100,14 +100,14 @@ export default function ProjectHealthManagement({
     const closureEvidence = status === 'Completed' ? window.prompt('Enter completion evidence before closing this recovery action:') : undefined
     if (status === 'Completed' && !closureEvidence?.trim()) return
     const now = new Date().toISOString()
-    await dexieProjectFlowStore.transaction(['governance', 'audit'], async () => {
-      await dexieProjectFlowStore.governance.update(action.id, {
+    await projectFlowStore.transaction(['governance', 'audit'], async () => {
+      await projectFlowStore.governance.update(action.id, {
         status,
         recoveryStatus: status,
         updatedAt: now,
         ...(status === 'Completed' ? { completedAt: now, closureEvidence: closureEvidence!.trim() } : {}),
       } as Partial<Omit<FlowRecord, 'id'>>)
-      await dexieProjectFlowStore.audit.insert({ id: crypto.randomUUID(), projectId: action.projectId, title: 'Health recovery action status changed', type: 'Health Recovery Action', status, owner: action.owner, dueDate: action.targetDate, priority: action.priority, description: closureEvidence || action.title, entityId: action.id, createdAt: now, updatedAt: now })
+      await projectFlowStore.audit.insert({ id: crypto.randomUUID(), projectId: action.projectId, title: 'Health recovery action status changed', type: 'Health Recovery Action', status, owner: action.owner, dueDate: action.targetDate, priority: action.priority, description: closureEvidence || action.title, entityId: action.id, createdAt: now, updatedAt: now })
     })
     await refresh()
   }

@@ -1,3 +1,4 @@
+import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { open, mkdir, readFile, rename, unlink } from 'node:fs/promises'
@@ -8,12 +9,14 @@ import {
   type EntityStore,
   type ProjectFlowCollectionName,
   type ProjectFlowDataStore,
+  type ProjectFlowLocalCredentialStore,
+  type ProjectFlowSyncStore,
   type ProjectFlowEntities,
   type StoreListOptions,
 } from '../../src/data/storageContracts'
 
-const APPLICATION_ID = 0x50464c57
-export const SQLITE_PROJECTFLOW_SCHEMA_VERSION = 2
+export { PROJECTFLOW_SQLITE_SCHEMA_VERSION as SQLITE_PROJECTFLOW_SCHEMA_VERSION } from '../../src/data/sqliteMigrations'
+import { listAppliedProjectFlowMigrations, migrateProjectFlowSqliteSchema, normalizeProjectFlowUsername, type AppliedSchemaMigration, type LocalCredentialRecord } from '../../src/data/sqliteMigrations'
 
 type TransactionContext = {
   owner: SqliteProjectFlowStore
@@ -64,10 +67,6 @@ function assertRecordId(id: string): void {
   }
 }
 
-function pragmaNumber(database: Database, pragma: string): number {
-  const value = database.exec('PRAGMA ' + pragma)[0]?.values[0]?.[0]
-  return typeof value === 'number' ? value : Number(value ?? 0)
-}
 
 /**
  * SQLite-backed implementation of the shared ProjectFlow data-store contract.
@@ -76,7 +75,7 @@ function pragmaNumber(database: Database, pragma: string): number {
  * this adapter exports the database and atomically replaces the local file.
  * The database is never placed in browser storage.
  */
-export class SqliteProjectFlowStore implements ProjectFlowDataStore {
+export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore, ProjectFlowSyncStore {
   readonly databasePath: string
   readonly projects: ProjectFlowDataStore['projects']
   readonly lifecycle: ProjectFlowDataStore['lifecycle']
@@ -169,145 +168,9 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     this.database.run('PRAGMA temp_store = MEMORY')
   }
 
-  private initializeSyncSchema(): void {
-    this.database.run(
-      'CREATE TABLE IF NOT EXISTS projectflow_sync_outbox ('
-      + 'event_id TEXT PRIMARY KEY, '
-      + 'source_device_id TEXT NOT NULL, '
-      + 'sequence INTEGER NOT NULL CHECK (sequence > 0), '
-      + 'event_json TEXT NOT NULL, '
-      + 'created_at_utc TEXT NOT NULL, '
-      + 'exported_at_utc TEXT, '
-      + 'acknowledged_at_utc TEXT, '
-      + 'UNIQUE (source_device_id, sequence)'
-      + ') WITHOUT ROWID',
-    )
-    this.database.run(
-      'CREATE TABLE IF NOT EXISTS projectflow_sync_receipts ('
-      + 'event_id TEXT PRIMARY KEY, '
-      + 'source_device_id TEXT NOT NULL, '
-      + 'sequence INTEGER NOT NULL CHECK (sequence > 0), '
-      + 'package_id TEXT NOT NULL, '
-      + 'result TEXT NOT NULL CHECK (result IN (\'applied\', \'conflict\', \'rejected\')), '
-      + 'received_at_utc TEXT NOT NULL, '
-      + 'UNIQUE (source_device_id, sequence)'
-      + ') WITHOUT ROWID',
-    )
-    this.database.run(
-      'CREATE TABLE IF NOT EXISTS projectflow_sync_record_state ('
-      + 'collection TEXT NOT NULL, '
-      + 'entity_id TEXT NOT NULL, '
-      + 'revision INTEGER NOT NULL CHECK (revision >= 0), '
-      + 'deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)), '
-      + 'payload_hash TEXT NOT NULL, '
-      + 'payload_json TEXT, '
-      + 'updated_at_utc TEXT NOT NULL, '
-      + 'PRIMARY KEY (collection, entity_id)'
-      + ') WITHOUT ROWID',
-    )
-    this.database.run(
-      'CREATE TABLE IF NOT EXISTS projectflow_sync_conflicts ('
-      + 'conflict_id TEXT PRIMARY KEY, '
-      + 'event_id TEXT NOT NULL UNIQUE, '
-      + 'collection TEXT NOT NULL, '
-      + 'entity_id TEXT NOT NULL, '
-      + 'local_revision INTEGER NOT NULL, '
-      + 'incoming_base_revision INTEGER NOT NULL, '
-      + 'incoming_revision INTEGER NOT NULL, '
-      + 'local_payload_json TEXT, '
-      + 'incoming_payload_json TEXT, '
-      + 'created_at_utc TEXT NOT NULL, '
-      + 'status TEXT NOT NULL DEFAULT \'open\' CHECK (status IN (\'open\', \'resolved\', \'dismissed\')), '
-      + 'resolution_payload_json TEXT'
-      + ') WITHOUT ROWID',
-    )
-    this.database.run(
-      'CREATE TABLE IF NOT EXISTS projectflow_sync_devices ('
-      + 'device_id TEXT PRIMARY KEY, '
-      + 'device_name TEXT NOT NULL, '
-      + 'signer_key_id TEXT NOT NULL UNIQUE, '
-      + 'signing_public_key_spki_base64 TEXT NOT NULL, '
-      + 'status TEXT NOT NULL CHECK (status IN (\'trusted\', \'revoked\')), '
-      + 'trusted_at_utc TEXT NOT NULL, '
-      + 'revoked_at_utc TEXT'
-      + ') WITHOUT ROWID',
-    )
-    this.database.run(
-      'CREATE TABLE IF NOT EXISTS projectflow_sync_metadata ('
-      + 'metadata_key TEXT PRIMARY KEY, '
-      + 'metadata_value_json TEXT NOT NULL'
-      + ') WITHOUT ROWID',
-    )
-  }
-
   private initializeSchema(isNewDatabase: boolean): void {
     this.configureConnection()
-
-    const applicationId = pragmaNumber(this.database, 'application_id')
-    if (isNewDatabase) {
-      if (applicationId !== 0) {
-        throw new Error('The target file is not an empty ProjectFlow database.')
-      }
-      this.database.run('PRAGMA application_id = ' + APPLICATION_ID)
-    } else if (applicationId !== APPLICATION_ID) {
-      throw new Error('The selected SQLite file is not a ProjectFlow database. It has been left unchanged.')
-    }
-
-    const schemaVersion = pragmaNumber(this.database, 'user_version')
-    if (schemaVersion > SQLITE_PROJECTFLOW_SCHEMA_VERSION) {
-      throw new Error(
-        'This database was created by a newer ProjectFlow schema (' + schemaVersion
-        + '). Update the application before opening it.',
-      )
-    }
-
-    if (schemaVersion === 0) {
-      const allowedCollections = PROJECTFLOW_COLLECTIONS.map(name => "'" + name + "'").join(', ')
-      this.database.run(
-        'CREATE TABLE IF NOT EXISTS projectflow_entities ('
-        + 'collection TEXT NOT NULL CHECK (collection IN (' + allowedCollections + ')), '
-        + 'id TEXT NOT NULL CHECK (length(id) > 0), '
-        + 'payload_json TEXT NOT NULL, '
-        + 'PRIMARY KEY (collection, id)'
-        + ') WITHOUT ROWID',
-      )
-      this.database.run(
-        'CREATE TABLE IF NOT EXISTS projectflow_metadata ('
-        + 'metadata_key TEXT PRIMARY KEY, '
-        + 'metadata_value TEXT NOT NULL'
-        + ') WITHOUT ROWID',
-      )
-      this.initializeSyncSchema()
-      this.database.run('PRAGMA user_version = ' + SQLITE_PROJECTFLOW_SCHEMA_VERSION)
-      return
-    }
-
-    if (schemaVersion === 1) {
-      // Version 1 databases contain business data only. The journal tables are
-      // additive and are created without rewriting or migrating existing rows.
-      this.initializeSyncSchema()
-      this.database.run('PRAGMA user_version = ' + SQLITE_PROJECTFLOW_SCHEMA_VERSION)
-    }
-
-    const requiredTables = this.database.exec(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN "
-      + "('projectflow_entities', 'projectflow_metadata', 'projectflow_sync_outbox', "
-      + "'projectflow_sync_receipts', 'projectflow_sync_record_state', "
-      + "'projectflow_sync_conflicts', 'projectflow_sync_devices', 'projectflow_sync_metadata')",
-    )[0]?.values.map(row => String(row[0])) ?? []
-    const required = [
-      'projectflow_entities',
-      'projectflow_metadata',
-      'projectflow_sync_outbox',
-      'projectflow_sync_receipts',
-      'projectflow_sync_record_state',
-      'projectflow_sync_conflicts',
-      'projectflow_sync_devices',
-      'projectflow_sync_metadata',
-    ]
-    if (required.some(table => !requiredTables.includes(table))) {
-      throw new Error('The ProjectFlow SQLite database is missing required tables. No repair was attempted.')
-    }
+    migrateProjectFlowSqliteSchema(this.database, { isNewDatabase })
   }
 
   private async withLock<T>(operation: () => Promise<T> | T): Promise<T> {
@@ -781,13 +644,14 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     })
   }
 
-  private async withSyncWrite<T>(operation: () => T): Promise<T> {
+  private async withSyncWrite<T>(operation: () => T | Promise<T>, captureChanges = false): Promise<T> {
     return this.withLock(async () => {
       this.ensureOpen()
       this.database.run('BEGIN IMMEDIATE')
       let committed = false
       try {
-        const result = operation()
+        const result = await operation()
+        if (captureChanges) this.captureSyncSnapshotSync()
         this.database.run('COMMIT')
         committed = true
         await this.persistAtomically()
@@ -914,6 +778,96 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
     })
   }
 
+  private applyIncomingSyncEventSync(
+    event: Record<string, unknown>,
+    packageId: string,
+    receivedAtUtc: string,
+  ): 'applied' | 'conflict' | 'duplicate' {
+    const eventId = String(event.eventId)
+    const sourceDeviceId = String(event.sourceDeviceId)
+    const sequence = Number(event.sequence)
+    const duplicate = this.database.exec(
+      'SELECT event_id, source_device_id, sequence FROM projectflow_sync_receipts '
+      + 'WHERE event_id = ? OR (source_device_id = ? AND sequence = ?)',
+      [eventId, sourceDeviceId, sequence],
+    )[0]?.values ?? []
+    if (duplicate.length) {
+      const row = duplicate[0]
+      if (String(row[0]) !== eventId || String(row[1]) !== sourceDeviceId || Number(row[2]) !== sequence) {
+        throw new Error('A device sequence has already been used by a different sync event.')
+      }
+      return 'duplicate'
+    }
+
+    const collection = event.entity as ProjectFlowCollectionName
+    const entityId = String(event.entityId)
+    const baseRevision = Number(event.baseRevision)
+    const incomingRevision = Number(event.revision)
+    const stateRows = this.database.exec(
+      'SELECT revision, deleted, payload_json FROM projectflow_sync_record_state WHERE collection = ? AND entity_id = ?',
+      [collection, entityId],
+    )[0]?.values ?? []
+    const state = stateRows[0]
+    const localRevision = state ? Number(state[0]) : 0
+    const localDeleted = state ? Number(state[1]) === 1 : false
+    const localSnapshotJson = state && typeof state[2] === 'string' ? String(state[2]) : undefined
+    const localRows = this.database.exec(
+      'SELECT payload_json FROM projectflow_entities WHERE collection = ? AND id = ?',
+      [collection, entityId],
+    )[0]?.values ?? []
+    const currentPayloadJson = typeof localRows[0]?.[0] === 'string' ? String(localRows[0][0]) : undefined
+    const incomingPayload = event.operation === 'upsert' ? event.record as Record<string, unknown> : undefined
+    const incomingPayloadJson = incomingPayload === undefined ? undefined : JSON.stringify(incomingPayload)
+    const hasUnjournalledLocalChange = state
+      ? (localDeleted ? currentPayloadJson !== undefined : currentPayloadJson !== localSnapshotJson)
+      : currentPayloadJson !== undefined && currentPayloadJson !== incomingPayloadJson
+
+    if (localRevision !== baseRevision || hasUnjournalledLocalChange) {
+      this.database.run(
+        'INSERT INTO projectflow_sync_conflicts '
+        + '(conflict_id,event_id,collection,entity_id,local_revision,incoming_base_revision,incoming_revision,local_payload_json,incoming_payload_json,created_at_utc) '
+        + 'VALUES(?,?,?,?,?,?,?,?,?,?)',
+        [randomUUID(), eventId, collection, entityId, localRevision, baseRevision, incomingRevision,
+          currentPayloadJson ?? localSnapshotJson ?? null, incomingPayloadJson ?? null, receivedAtUtc],
+      )
+      this.database.run(
+        'INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) '
+        + "VALUES(?,?,?,?, 'conflict',?)",
+        [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
+      )
+      return 'conflict'
+    }
+
+    if (event.operation === 'upsert') {
+      if (!incomingPayload || incomingPayloadJson === undefined) throw new Error('Incoming upsert event must contain a serializable record.')
+      this.database.run(
+        'INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?) '
+        + 'ON CONFLICT(collection,id) DO UPDATE SET payload_json=excluded.payload_json',
+        [collection, entityId, incomingPayloadJson],
+      )
+    } else {
+      this.database.run('DELETE FROM projectflow_entities WHERE collection=? AND id=?', [collection, entityId])
+    }
+
+    const payloadHash = event.operation === 'upsert'
+      ? createHash('sha256').update(incomingPayloadJson ?? '').digest('hex')
+      : createHash('sha256').update('deleted:' + collection + ':' + entityId + ':' + incomingRevision).digest('hex')
+    this.database.run(
+      'INSERT INTO projectflow_sync_record_state '
+      + '(collection,entity_id,revision,deleted,payload_hash,payload_json,updated_at_utc) VALUES(?,?,?,?,?,?,?) '
+      + 'ON CONFLICT(collection,entity_id) DO UPDATE SET revision=excluded.revision,deleted=excluded.deleted, '
+      + 'payload_hash=excluded.payload_hash,payload_json=excluded.payload_json,updated_at_utc=excluded.updated_at_utc',
+      [collection, entityId, incomingRevision, event.operation === 'delete' ? 1 : 0,
+        payloadHash, incomingPayloadJson ?? null, receivedAtUtc],
+    )
+    this.database.run(
+      'INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) '
+      + "VALUES(?,?,?,?, 'applied',?)",
+      [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
+    )
+    return 'applied'
+  }
+
   async applyIncomingSyncEvent(
     event: Record<string, unknown>,
     packageId: string,
@@ -921,123 +875,39 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
   ): Promise<'applied' | 'conflict' | 'duplicate'> {
     this.assertSyncEvent(event)
     if (!packageId.trim()) throw new Error('An incoming sync event requires a package ID.')
+    return this.withSyncWrite(() => this.applyIncomingSyncEventSync(event, packageId, receivedAtUtc))
+  }
 
+  async applyIncomingSyncPackage(
+    events: readonly Record<string, unknown>[],
+    packageId: string,
+    receivedAtUtc = new Date().toISOString(),
+  ): Promise<{ applied: number; conflict: number; duplicate: number }> {
+    if (!packageId.trim()) throw new Error('An incoming sync package requires a package ID.')
+    if (events.length > 5_000) throw new Error('An incoming sync package cannot contain more than 5,000 events.')
+    const eventIds = new Set<string>()
+    const sequences = new Set<number>()
+    let sourceDeviceId = ''
+    let hubId = ''
+    for (const event of events) {
+      this.assertSyncEvent(event)
+      if (eventIds.has(String(event.eventId)) || sequences.has(Number(event.sequence))) {
+        throw new Error('A sync package cannot contain duplicate event IDs or device sequences.')
+      }
+      if (sourceDeviceId && sourceDeviceId !== String(event.sourceDeviceId)) throw new Error('A sync package must contain events from one source device.')
+      if (hubId && hubId !== String(event.hubId)) throw new Error('A sync package must contain events from one hub.')
+      sourceDeviceId = String(event.sourceDeviceId)
+      hubId = String(event.hubId)
+      eventIds.add(String(event.eventId))
+      sequences.add(Number(event.sequence))
+    }
     return this.withSyncWrite(() => {
-      const eventId = String(event.eventId)
-      const sourceDeviceId = String(event.sourceDeviceId)
-      const sequence = Number(event.sequence)
-      const duplicate = this.database.exec(
-        'SELECT event_id, source_device_id, sequence FROM projectflow_sync_receipts '
-        + 'WHERE event_id = ? OR (source_device_id = ? AND sequence = ?)',
-        [eventId, sourceDeviceId, sequence],
-      )[0]?.values ?? []
-      if (duplicate.length) {
-        const row = duplicate[0]
-        if (String(row[0]) !== eventId || String(row[1]) !== sourceDeviceId || Number(row[2]) !== sequence) {
-          throw new Error('A device sequence has already been used by a different sync event.')
-        }
-        return 'duplicate'
+      const result = { applied: 0, conflict: 0, duplicate: 0 }
+      for (const event of events) {
+        const outcome = this.applyIncomingSyncEventSync(event, packageId, receivedAtUtc)
+        result[outcome] += 1
       }
-
-      const collection = event.entity as ProjectFlowCollectionName
-      const entityId = String(event.entityId)
-      const baseRevision = Number(event.baseRevision)
-      const incomingRevision = Number(event.revision)
-      const stateRows = this.database.exec(
-        'SELECT revision, deleted, payload_json FROM projectflow_sync_record_state '
-        + 'WHERE collection = ? AND entity_id = ?',
-        [collection, entityId],
-      )[0]?.values ?? []
-      const state = stateRows[0]
-      const localRevision = state ? Number(state[0]) : 0
-      const localDeleted = state ? Number(state[1]) === 1 : false
-      const localSnapshotJson = state && typeof state[2] === 'string' ? String(state[2]) : undefined
-      const localRows = this.database.exec(
-        'SELECT payload_json FROM projectflow_entities WHERE collection = ? AND id = ?',
-        [collection, entityId],
-      )[0]?.values ?? []
-      const currentPayloadJson = typeof localRows[0]?.[0] === 'string' ? String(localRows[0][0]) : undefined
-      const incomingPayload = event.operation === 'upsert'
-        ? event.record as Record<string, unknown>
-        : undefined
-      const incomingPayloadJson = incomingPayload === undefined ? undefined : JSON.stringify(incomingPayload)
-
-      const hasUnjournalledLocalChange = state
-        ? (localDeleted ? currentPayloadJson !== undefined : currentPayloadJson !== localSnapshotJson)
-        : currentPayloadJson !== undefined && currentPayloadJson !== incomingPayloadJson
-      const revisionMismatch = localRevision !== baseRevision
-
-      if (revisionMismatch || hasUnjournalledLocalChange) {
-        this.database.run(
-          'INSERT INTO projectflow_sync_conflicts '
-          + '(conflict_id, event_id, collection, entity_id, local_revision, incoming_base_revision, '
-          + 'incoming_revision, local_payload_json, incoming_payload_json, created_at_utc) '
-          + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            randomUUID(),
-            eventId,
-            collection,
-            entityId,
-            localRevision,
-            baseRevision,
-            incomingRevision,
-            currentPayloadJson ?? localSnapshotJson ?? null,
-            incomingPayloadJson ?? null,
-            receivedAtUtc,
-          ],
-        )
-        this.database.run(
-          'INSERT INTO projectflow_sync_receipts '
-          + '(event_id, source_device_id, sequence, package_id, result, received_at_utc) '
-          + 'VALUES (?, ?, ?, ?, \'conflict\', ?)',
-          [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
-        )
-        return 'conflict'
-      }
-
-      if (event.operation === 'upsert') {
-        if (!incomingPayload || incomingPayloadJson === undefined) {
-          throw new Error('Incoming upsert event must contain a serializable record.')
-        }
-        this.database.run(
-          'INSERT INTO projectflow_entities (collection, id, payload_json) VALUES (?, ?, ?) '
-          + 'ON CONFLICT(collection, id) DO UPDATE SET payload_json = excluded.payload_json',
-          [collection, entityId, incomingPayloadJson],
-        )
-      } else {
-        this.database.run(
-          'DELETE FROM projectflow_entities WHERE collection = ? AND id = ?',
-          [collection, entityId],
-        )
-      }
-
-      const payloadHash = event.operation === 'upsert'
-        ? createHash('sha256').update(incomingPayloadJson ?? '').digest('hex')
-        : createHash('sha256').update('deleted:' + collection + ':' + entityId + ':' + incomingRevision).digest('hex')
-      this.database.run(
-        'INSERT INTO projectflow_sync_record_state '
-        + '(collection, entity_id, revision, deleted, payload_hash, payload_json, updated_at_utc) '
-        + 'VALUES (?, ?, ?, ?, ?, ?, ?) '
-        + 'ON CONFLICT(collection, entity_id) DO UPDATE SET '
-        + 'revision = excluded.revision, deleted = excluded.deleted, payload_hash = excluded.payload_hash, '
-        + 'payload_json = excluded.payload_json, updated_at_utc = excluded.updated_at_utc',
-        [
-          collection,
-          entityId,
-          incomingRevision,
-          event.operation === 'delete' ? 1 : 0,
-          payloadHash,
-          incomingPayloadJson ?? null,
-          receivedAtUtc,
-        ],
-      )
-      this.database.run(
-        'INSERT INTO projectflow_sync_receipts '
-        + '(event_id, source_device_id, sequence, package_id, result, received_at_utc) '
-        + 'VALUES (?, ?, ?, ?, \'applied\', ?)',
-        [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
-      )
-      return 'applied'
+      return result
     })
   }
 
@@ -1313,6 +1183,124 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore {
         [revokedAtUtc, deviceId],
       )
     })
+  }
+
+  /**
+   * Local authentication credentials are stored in SQLite but deliberately
+   * excluded from PROJECTFLOW_COLLECTIONS and every sync event/package.
+   */
+  async upsertLocalUserAndCredential(user: WorkspaceUser, credential: LocalCredentialRecord): Promise<void> {
+    if (!user.id || user.id !== credential.userId) throw new Error('The local credential user ID must match the SQLite user profile.')
+    const normalized = normalizeProjectFlowUsername(credential.username)
+    if (!normalized || !credential.passwordSalt.trim() || !credential.passwordHash.trim()) throw new Error('A local credential requires a username, salt and password hash.')
+    if (credential.passwordAlgorithm !== 'PBKDF2-SHA-256' || !Number.isSafeInteger(credential.passwordIterations) || credential.passwordIterations < 100_000) {
+      throw new Error('The local credential KDF configuration is not supported.')
+    }
+    await this.withSyncWrite(async () => {
+      this.database.run(
+        'INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?) '
+        + 'ON CONFLICT(collection,id) DO UPDATE SET payload_json=excluded.payload_json',
+        ['users', user.id, JSON.stringify(user)],
+      )
+      this.database.run(
+        'INSERT INTO projectflow_local_credentials '
+        + '(user_id,username,username_normalized,password_salt,password_hash,password_algorithm,password_iterations,created_at_utc,updated_at_utc) '
+        + 'VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, '
+        + 'username_normalized=excluded.username_normalized,password_salt=excluded.password_salt, '
+        + 'password_hash=excluded.password_hash,password_algorithm=excluded.password_algorithm, '
+        + 'password_iterations=excluded.password_iterations,updated_at_utc=excluded.updated_at_utc',
+        [credential.userId, credential.username.trim(), normalized, credential.passwordSalt, credential.passwordHash,
+          credential.passwordAlgorithm, credential.passwordIterations, credential.createdAtUtc, credential.updatedAtUtc],
+      )
+    }, true)
+  }
+
+  async getLocalCredentialByUsername(username: string): Promise<LocalCredentialRecord | undefined> {
+    const normalized = normalizeProjectFlowUsername(username)
+    if (!normalized) return undefined
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT user_id, username, password_salt, password_hash, password_algorithm, '
+        + 'password_iterations, created_at_utc, updated_at_utc '
+        + 'FROM projectflow_local_credentials WHERE username_normalized = ? LIMIT 1',
+        [normalized],
+      )[0]?.values ?? []
+      const row = rows[0]
+      if (!row) return undefined
+      return {
+        userId: String(row[0]),
+        username: String(row[1]),
+        passwordSalt: String(row[2]),
+        passwordHash: String(row[3]),
+        passwordAlgorithm: String(row[4]) as LocalCredentialRecord['passwordAlgorithm'],
+        passwordIterations: Number(row[5]),
+        createdAtUtc: String(row[6]),
+        updatedAtUtc: String(row[7]),
+      }
+    })
+  }
+
+  async getLocalCredentialByUserId(userId: string): Promise<LocalCredentialRecord | undefined> {
+    if (!userId.trim()) return undefined
+    return this.withSyncRead(() => {
+      const rows = this.database.exec(
+        'SELECT user_id, username, password_salt, password_hash, password_algorithm, '
+        + 'password_iterations, created_at_utc, updated_at_utc '
+        + 'FROM projectflow_local_credentials WHERE user_id = ? LIMIT 1',
+        [userId],
+      )[0]?.values ?? []
+      const row = rows[0]
+      if (!row) return undefined
+      return {
+        userId: String(row[0]),
+        username: String(row[1]),
+        passwordSalt: String(row[2]),
+        passwordHash: String(row[3]),
+        passwordAlgorithm: String(row[4]) as LocalCredentialRecord['passwordAlgorithm'],
+        passwordIterations: Number(row[5]),
+        createdAtUtc: String(row[6]),
+        updatedAtUtc: String(row[7]),
+      }
+    })
+  }
+
+  async upsertLocalCredential(credential: LocalCredentialRecord): Promise<void> {
+    const normalized = normalizeProjectFlowUsername(credential.username)
+    if (!credential.userId.trim() || !normalized || !credential.passwordSalt.trim() || !credential.passwordHash.trim()) {
+      throw new Error('A local credential requires a user ID, username, salt and password hash.')
+    }
+    if (credential.passwordAlgorithm !== 'PBKDF2-SHA-256'
+      || !Number.isSafeInteger(credential.passwordIterations)
+      || credential.passwordIterations < 100_000) {
+      throw new Error('The local credential KDF configuration is not supported.')
+    }
+    await this.withSyncWrite(() => {
+      this.database.run(
+        'INSERT INTO projectflow_local_credentials '
+        + '(user_id, username, username_normalized, password_salt, password_hash, password_algorithm, '
+        + 'password_iterations, created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        + 'ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, '
+        + 'username_normalized = excluded.username_normalized, password_salt = excluded.password_salt, '
+        + 'password_hash = excluded.password_hash, password_algorithm = excluded.password_algorithm, '
+        + 'password_iterations = excluded.password_iterations, updated_at_utc = excluded.updated_at_utc',
+        [
+          credential.userId, credential.username.trim(), normalized, credential.passwordSalt,
+          credential.passwordHash, credential.passwordAlgorithm, credential.passwordIterations,
+          credential.createdAtUtc, credential.updatedAtUtc,
+        ],
+      )
+    })
+  }
+
+  async removeLocalCredential(userId: string): Promise<void> {
+    if (!userId.trim()) return
+    await this.withSyncWrite(() => {
+      this.database.run('DELETE FROM projectflow_local_credentials WHERE user_id = ?', [userId])
+    })
+  }
+
+  async listSchemaMigrations(): Promise<AppliedSchemaMigration[]> {
+    return this.withSyncRead(() => listAppliedProjectFlowMigrations(this.database))
   }
 
   async verifyIntegrity(): Promise<string[]> {

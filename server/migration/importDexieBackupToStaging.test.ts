@@ -112,6 +112,38 @@ describe('ProjectFlow backup validation and staging import', () => {
     await reopened.close()
   })
 
+  it('imports legacy account credentials into the staged SQLite file without dropping database roles', async () => {
+    const backup = await createProjectFlowBackup(memoryStore(dataSet()))
+    const legacyAccounts = {
+      version: 1,
+      kdf: 'PBKDF2-SHA-256',
+      iterations: 600_000,
+      accounts: [{
+        username: 'project.admin',
+        userId: 'u1',
+        displayName: 'Legacy Admin',
+        email: 'legacy@example.com',
+        workspaceRole: 'PMO',
+        workspaceRoles: ['PMO'],
+        status: 'Active',
+        salt: '00112233445566778899aabbccddeeff',
+        passwordHash: 'a'.repeat(64),
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
+    }
+    const path = join(temp, 'accounts-staged.sqlite')
+    const report = await importDexieBackupToStaging(backup, path, { legacyAccountDirectory: legacyAccounts })
+    expect(report.legacyAccountImport).toMatchObject({ importedCredentials: 1, userProfilesUpdated: 1 })
+    const reopened = await SqliteProjectFlowStore.open({ databasePath: path })
+    await expect(reopened.users.getById('u1')).resolves.toMatchObject({
+      workspaceRoles: ['Administrator', 'PMO'],
+    })
+    await expect(reopened.getLocalCredentialByUsername('project.admin')).resolves.toMatchObject({
+      userId: 'u1', passwordIterations: 600_000,
+    })
+    await reopened.close()
+  })
+
   it('stages legacy v3 exports into SQLite', async () => {
     const legacy = { version: 3, exportedAt: '2026-12-22T00:00:00.000Z', ...dataSet() }
     const path = join(temp, 'legacy.sqlite')
