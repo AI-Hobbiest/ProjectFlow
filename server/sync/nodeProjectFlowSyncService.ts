@@ -142,7 +142,9 @@ export class NodeProjectFlowSyncService {
         const result = await this.coordinator!.run(trigger)
         config?.onCycle?.(result)
       } catch (cause) {
-        config?.onError?.(cause instanceof Error ? cause : new Error('ProjectFlow local synchronisation failed.'))
+        const error = cause instanceof Error ? cause : new Error('ProjectFlow local synchronisation failed.')
+        config?.onError?.(error)
+        if (trigger === 'manual') throw error
       }
     })()
     try { await this.running } finally { this.running = undefined }
