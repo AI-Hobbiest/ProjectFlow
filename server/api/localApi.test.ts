@@ -9,11 +9,43 @@ import { startLocalApiServer } from './localApi'
 import { hashLocalPassword } from '../auth/localPassword'
 import { SqliteLocalCredentialStore } from '../auth/sqliteLocalCredentialStore'
 import { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
-import type { WorkspaceUser } from '../../src/domain/workspaceUser'
+import type { WorkspaceUser, ProjectAssignment } from '../../src/domain/workspaceUser'
+import type { Project } from '../../src/domain/project'
 
 const OWNER_USERNAME = 'jai.owner'
 const OWNER_PASSWORD = 'a sufficiently long password'
 let ownerUser: WorkspaceUser
+
+
+function sampleProject(id: string): Project {
+  return {
+    id,
+    name: 'Local API Project ' + id,
+    code: id.toUpperCase(),
+    objective: 'Exercise local API transaction permissions.',
+    sponsor: 'Test sponsor',
+    deliveryOwner: 'Test owner',
+    methodology: 'Hybrid',
+    startDate: '2026-01-01',
+    targetDate: '2026-12-31',
+    priority: 'Medium',
+    status: 'Active',
+    health: 'On Track',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }
+}
+
+async function authenticatedOwnerContext(request: (path:string,init?:RequestInit,host?:string)=>Promise<Response>, origin:string) {
+  const login=await request('/api/v1/auth/login',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Origin:origin},
+    body:JSON.stringify({username:OWNER_USERNAME,password:OWNER_PASSWORD}),
+  })
+  const cookie=(login.headers.get('set-cookie')??'').split(';')[0]
+  const payload=await login.json() as {csrfToken:string}
+  return {cookie,csrfToken:payload.csrfToken}
+}
 
 describe('loopback local API', () => {
   let directory: string
@@ -199,6 +231,101 @@ describe('loopback local API', () => {
     })
     expect(csrf.status).toBe(200)
     expect((await request('/api/v1/auth/me', { headers: { Cookie: cookie } })).status).toBe(401)
+  })
+
+  it('commits authorised multi-record writes atomically through the local API', async () => {
+    const {cookie,csrfToken}=await authenticatedOwnerContext(request,api.origin)
+    const project=sampleProject('local-api-atomic')
+    const save=await request('/api/v1/transactions',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        Origin:api.origin,
+        Cookie:cookie,
+        'x-projectflow-csrf':csrfToken,
+        'x-projectflow-active-role':'Administrator',
+      },
+      body:JSON.stringify({operations:[
+        {collection:'projects',action:'insert',record:project},
+        {collection:'workItems',action:'insert',record:{
+          id:'local-api-atomic-work',projectId:project.id,title:'Atomic work item',type:'Task',
+          status:'Not Started',owner:'',dueDate:'',priority:'Medium',description:'',
+          createdAt:project.createdAt,updatedAt:project.updatedAt,
+        }},
+      ]}),
+    })
+    expect(save.status).toBe(200)
+    await expect(dataStore.projects.getById(project.id)).resolves.toEqual(project)
+    await expect(dataStore.workItems.getById('local-api-atomic-work')).resolves.toMatchObject({projectId:project.id})
+
+    const duplicate=sampleProject('local-api-rollback')
+    const failed=await request('/api/v1/transactions',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        Origin:api.origin,
+        Cookie:cookie,
+        'x-projectflow-csrf':csrfToken,
+        'x-projectflow-active-role':'Administrator',
+      },
+      body:JSON.stringify({operations:[
+        {collection:'projects',action:'insert',record:duplicate},
+        {collection:'projects',action:'insert',record:duplicate},
+      ]}),
+    })
+    expect(failed.status).toBe(500)
+    await expect(dataStore.projects.getById(duplicate.id)).resolves.toBeUndefined()
+  })
+
+  it('rejects local transaction writes without CSRF and blocks access outside a project assignment', async () => {
+    const now=new Date().toISOString()
+    const member:WorkspaceUser={
+      id:'local-api-pm',displayName:'Assigned PM',email:'assigned.pm@example.com',
+      workspaceRole:null,workspaceRoles:[],status:'Active',createdAt:now,updatedAt:now,
+    }
+    await dataStore.users.insert(member)
+    const assignment:ProjectAssignment={
+      id:'local-api-pm-assignment',projectId:'local-api-pm-project',userId:member.id,
+      role:'Project Manager',active:true,createdAt:now,updatedAt:now,
+    }
+    await dataStore.memberships.insert(assignment)
+    await dataStore.projects.insert(sampleProject('local-api-pm-project'))
+    await dataStore.projects.insert(sampleProject('local-api-other-project'))
+    const digest=await hashLocalPassword('project manager test password')
+    await dataStore.upsertLocalCredential({
+      userId:member.id,username:'assigned.pm',passwordSalt:digest.saltHex,
+      passwordHash:digest.passwordHashHex,passwordAlgorithm:'PBKDF2-SHA-256',
+      passwordIterations:digest.iterations,createdAtUtc:now,updatedAtUtc:now,
+    })
+
+    const login=await request('/api/v1/auth/login',{
+      method:'POST',headers:{'Content-Type':'application/json',Origin:api.origin},
+      body:JSON.stringify({username:'assigned.pm',password:'project manager test password'}),
+    })
+    expect(login.status).toBe(200)
+    const cookie=(login.headers.get('set-cookie')??'').split(';')[0]
+    const loginPayload=await login.json() as {csrfToken:string}
+    const denied=await request('/api/v1/transactions',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',Origin:api.origin,Cookie:cookie,'x-projectflow-active-role':'Project Manager'},
+      body:JSON.stringify({operations:[{collection:'projects',action:'update',id:'local-api-pm-project',changes:{name:'No CSRF'}}]}),
+    })
+    expect(denied.status).toBe(403)
+
+    const assigned=await request('/api/v1/transactions',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',Origin:api.origin,Cookie:cookie,'x-projectflow-csrf':loginPayload.csrfToken,'x-projectflow-active-role':'Project Manager'},
+      body:JSON.stringify({operations:[{collection:'projects',action:'update',id:'local-api-pm-project',changes:{name:'Updated by assigned PM'}}]}),
+    })
+    expect(assigned.status).toBe(200)
+    const outside=await request('/api/v1/transactions',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',Origin:api.origin,Cookie:cookie,'x-projectflow-csrf':loginPayload.csrfToken,'x-projectflow-active-role':'Project Manager'},
+      body:JSON.stringify({operations:[{collection:'projects',action:'update',id:'local-api-other-project',changes:{name:'Should not change'}}]}),
+    })
+    expect(outside.status).toBe(404)
+    await expect(dataStore.projects.getById('local-api-pm-project')).resolves.toMatchObject({name:'Updated by assigned PM'})
+    await expect(dataStore.projects.getById('local-api-other-project')).resolves.toMatchObject({name:'Local API Project local-api-other-project'})
   })
 
   it('rejects logout without the session CSRF token', async () => {
