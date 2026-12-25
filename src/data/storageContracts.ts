@@ -94,3 +94,63 @@ export interface ProjectFlowLocalCredentialStore {
   upsertLocalCredential(credential: LocalCredentialRecord): Promise<void>
   removeLocalCredential(userId: string): Promise<void>
 }
+
+
+export interface ProjectFlowSyncIdentity {
+  hubId: string
+  deviceId: string
+  actorId: string
+  deviceName: string
+}
+
+export interface ProjectFlowPendingSyncEvent {
+  event: Record<string, unknown>
+  createdAtUtc: string
+  exportedAtUtc?: string
+}
+
+export interface ProjectFlowSyncRecordState {
+  revision: number
+  deleted: boolean
+  payloadHash: string
+  payload?: Record<string, unknown>
+  updatedAtUtc: string
+}
+
+export interface ProjectFlowTrustedSyncDevice {
+  deviceId: string
+  deviceName: string
+  signerKeyId: string
+  signingPublicKeySpkiBase64: string
+  trustedAtUtc: string
+}
+
+/** Shared sync-journal contract for browser SQLite and local SQLite stores. */
+export interface ProjectFlowSyncStore {
+  configureSyncIdentity(identity: ProjectFlowSyncIdentity): Promise<number>
+  getSyncIdentity(): Promise<ProjectFlowSyncIdentity | undefined>
+  enqueueSyncEvents(events: readonly Record<string, unknown>[]): Promise<void>
+  listPendingSyncEvents(limit?: number): Promise<ProjectFlowPendingSyncEvent[]>
+  markSyncEventsExported(eventIds: readonly string[], exportedAtUtc?: string): Promise<void>
+  acknowledgeSyncEvents(eventIds: readonly string[], acknowledgedAtUtc?: string): Promise<void>
+  applyIncomingSyncEvent(event: Record<string, unknown>, packageId: string, receivedAtUtc?: string): Promise<'applied' | 'conflict' | 'duplicate'>
+  hasSyncReceipt(eventId: string): Promise<boolean>
+  recordSyncReceipt(receipt: {
+    eventId: string; sourceDeviceId: string; sequence: number; packageId: string
+    result: 'applied' | 'conflict' | 'rejected'; receivedAtUtc?: string
+  }): Promise<boolean>
+  getSyncRecordState(collection: ProjectFlowCollectionName, entityId: string): Promise<ProjectFlowSyncRecordState | undefined>
+  setSyncRecordState(input: {
+    collection: ProjectFlowCollectionName; entityId: string; revision: number; deleted: boolean
+    payloadHash: string; payload?: Record<string, unknown>; updatedAtUtc?: string
+  }): Promise<void>
+  listOpenSyncConflicts(limit?: number): Promise<Array<Record<string, unknown>>>
+  resolveSyncConflict(conflictId: string, resolution: 'accept-incoming' | 'keep-local' | 'manual', resolvedPayload?: Record<string, unknown>): Promise<void>
+  getSyncMetadata<T = unknown>(key: string): Promise<T | undefined>
+  setSyncMetadata(key: string, value: unknown): Promise<void>
+  registerSyncDevice(input: {
+    deviceId: string; deviceName: string; signerKeyId: string; signingPublicKeySpkiBase64: string; trustedAtUtc?: string
+  }): Promise<void>
+  listTrustedSyncDevices(): Promise<ProjectFlowTrustedSyncDevice[]>
+  revokeSyncDevice(deviceId: string, revokedAtUtc?: string): Promise<void>
+}
