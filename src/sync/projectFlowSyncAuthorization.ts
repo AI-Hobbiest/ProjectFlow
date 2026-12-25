@@ -8,7 +8,7 @@ import { createRoleAwareSyncAuthorizer } from './roleAwareSyncAuthorization'
 type SyncRoleState = { user: WorkspaceUser; memberships: ProjectAssignment[] }
 
 function permissionForEvent(event: SyncChangeEvent): string | undefined {
-  if (event.entity === 'projects') return event.operation === 'delete' ? 'project.delete' : 'project.edit'
+  if (event.entity === 'projects') return event.operation === 'delete' ? 'project.archive' : 'project.edit'
   if (event.entity === 'lifecycle') return 'project.manageLifecycle'
   if (event.entity === 'milestones') return 'project.edit'
   if (event.entity === 'workItems') return event.operation === 'delete' ? 'workItem.delete' : 'workItem.update'
@@ -16,7 +16,7 @@ function permissionForEvent(event: SyncChangeEvent): string | undefined {
   if (event.entity === 'governance') return 'governance.manage'
   if (event.entity === 'resourceAllocations') return 'resource.assign'
   if (event.entity === 'employees') return 'resource.assign'
-  if (event.entity === 'audit') return 'governance.manage'
+  if (event.entity === 'audit') return 'project.read'
   return undefined
 }
 
@@ -56,13 +56,13 @@ export function createProjectFlowSyncAuthorizer(store: ProjectFlowDataStore) {
       } else if (projectRole || role === 'PMO') {
         return false
       }
+      if (event.entity === 'projects' && event.operation === 'upsert') {
+        const existing = await store.projects.getById(event.entityId)
+        const permission = existing ? 'project.edit' : 'project.create'
+        return canPerform(access, projectId ?? '', permission as never)
+      }
       const permission = permissionForEvent(event)
       if (!permission) return false
-      if (event.operation === 'upsert' && event.entity === 'projects' && role !== 'Administrator') {
-        // Workspace portfolio roles may edit visible projects but cannot create a new project via replay.
-        const existing = await store.projects.getById(event.entityId)
-        if (!existing && role !== 'Delivery Partner' && role !== 'Client Partner') return false
-      }
       return canPerform(access, projectId ?? '', permission as never)
     },
   })
