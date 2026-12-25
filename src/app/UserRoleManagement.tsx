@@ -4,7 +4,7 @@ import { projectFlowStore } from '../data/projectFlowRuntime'
 import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
-import { hashPassword, loadAccountDirectory, type AuthAccount } from '../auth/auth'
+import { isUsernameAvailable, setLocalPassword } from '../auth/auth'
 
 const timestamp = () => new Date().toISOString()
 
@@ -25,8 +25,6 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [updateMode, setUpdateMode] = useState(false)
   const [username, setUsername] = useState('')
   const [initialPassword, setInitialPassword] = useState('')
-  const [accountDirectory, setAccountDirectory] = useState<{version:number;kdf:'PBKDF2-SHA-256';iterations:number;accounts:AuthAccount[]}>({version:1,kdf:'PBKDF2-SHA-256',iterations:600000,accounts:[]})
-  const [accountsLoaded, setAccountsLoaded] = useState(false)
   const assignableProjectRoles = projectRoles.filter(role => !['Business Analyst','Developer','Tester'].includes(role))
 
   const refresh = async () => {
@@ -45,7 +43,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     if (!assignmentProjectId && projectRows[0]) setAssignmentProjectId(projectRows[0].id)
   }
 
-  useEffect(() => { void refresh(); void loadAccountDirectory().then(directory => { setAccountDirectory(directory); setAccountsLoaded(true) }).catch(() => setError('Account directory could not be loaded. Account changes cannot be exported until it is available.')) }, [])
+  useEffect(() => { void refresh() }, [])
 
   const activeUsers = useMemo(() => users.filter(user => user.status === 'Active'), [users])
   const assignmentCount = assignments.filter(assignment => assignment.active !== false).length
@@ -58,12 +56,11 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     const normalizedEmail = email.trim().toLowerCase()
     if (!displayName.trim() || !normalizedEmail) return
     if (!username.trim() || initialPassword.length < 12) { setError('Enter a username and an initial password of at least 12 characters.'); return }
-    if (!accountsLoaded) { setError('Wait for the account directory to load before adding users.'); return }
     setBusy(true)
     try {
       const duplicate = users.some(user => user.email.toLowerCase() === normalizedEmail)
       if (duplicate) throw new Error('A user with this email address already exists.')
-      if (accountDirectory.accounts.some(account => account.username.toLowerCase() === username.trim().toLowerCase())) throw new Error('That username is already in use.')
+      if (!await isUsernameAvailable(username)) throw new Error('That username is already in use on this SQLite installation.')
       const employee = await projectFlowStore.employees.findOne({ email: normalizedEmail })
       const now = timestamp()
       const user: WorkspaceUser = {
@@ -77,16 +74,15 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         createdAt: now,
         updatedAt: now,
       }
-      const credential = await hashPassword(initialPassword)
-      const nextAccount: AuthAccount = { username: username.trim(), userId: user.id, displayName: user.displayName, email: user.email, workspaceRole: user.workspaceRole, workspaceRoles: workspaceRolesForNewUser, status: 'Active', salt: credential.salt, passwordHash: credential.passwordHash, createdAt: now }
-      setAccountDirectory(current => ({...current, accounts:[...current.accounts,nextAccount]}))
       await projectFlowStore.users.insert(user)
+      try { await setLocalPassword(user.id, username.trim(), initialPassword) }
+      catch (credentialError) { await projectFlowStore.users.remove(user.id); throw credentialError }
       setUsername('')
       setInitialPassword('')
       setDisplayName('')
       setEmail('')
       setWorkspaceRolesForNewUser([])
-      setMessage('User added locally. Download the updated account JSON and publish it to GitHub for sign-in to become available.')
+      setMessage('User profile and local credential saved in this SQLite database. The user must be enrolled separately on each additional device; passwords are not synchronised.')
       await refresh()
       await onDirectoryChanged?.()
       setAssignmentUserId(user.id)
@@ -102,7 +98,6 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     const nextRoles = values.filter((value): value is WorkspaceRole => (workspaceRoles as readonly string[]).includes(value))
     const primaryRole = nextRoles[0] ?? null
     await projectFlowStore.users.update(user.id, { workspaceRole: primaryRole, workspaceRoles: nextRoles, updatedAt: timestamp() })
-    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,workspaceRole:primaryRole,workspaceRoles:nextRoles} : account)}))
     await refresh()
     await onDirectoryChanged?.()
   }
@@ -122,7 +117,6 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const toggleUserStatus = async (user: WorkspaceUser) => {
     if (!updateMode) return
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
-    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,status:nextStatus} : account)}))
     await projectFlowStore.transaction(['users', 'memberships'], async () => {
       await projectFlowStore.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
       if (nextStatus === 'Inactive') {
@@ -196,7 +190,6 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   }
 
   const userName = (id: string) => users.find(user => user.id === id)?.displayName || 'Unknown user'
-  const downloadAccountDirectory = () => { const blob = new Blob([JSON.stringify(accountDirectory,null,2)],{type:'application/json'}); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href=url; link.download='projectflow-accounts.json'; link.click(); URL.revokeObjectURL(url); setMessage('Account JSON downloaded. Publish it to public/data/projectflow-accounts.json through the approved GitHub workflow.') }
   const projectName = (id: string) => {
     const project = projects.find(item => item.id === id)
     return project ? `${project.code} · ${project.name}` : 'Project no longer available'
@@ -210,7 +203,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
           <h2>Application users & access</h2>
           <p>Manage application access separately from the employee master. A matching employee email links the records automatically; project roles are assigned to specific projects below.</p>
         </div>
-        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className="secondary-button" onClick={downloadAccountDirectory} disabled={!accountsLoaded}>Download account JSON</button><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'LOCK ACCESS' : 'UPDATE ACCESS'}</button></div>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'LOCK ACCESS' : 'UPDATE ACCESS'}</button></div>
         <div className="role-summary">
           <strong>{users.length}</strong><span>Users</span>
           <strong>{activeUsers.length}</strong><span>Active</span>
