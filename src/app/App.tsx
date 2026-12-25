@@ -225,7 +225,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             {visibleNavigation.filter(n => n.group === group).map(item => {
               const Icon = item.icon
               const submenu = item.label === 'Administration'
-                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings'] : ['Role & Module Management'])
+                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings','Data & Sync'] : ['Role & Module Management'])
                 : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning'] : []
               const expanded = expandedNav === item.label
               const sectionActive = item.label === 'Administration' ? active === item.label : item.label === 'Resource Management' ? active === item.label : false
