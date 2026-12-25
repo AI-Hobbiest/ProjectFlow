@@ -177,7 +177,7 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
       packageSequence += 1
       const packageId = this.crypto.randomUUID()
       const encrypted: EncryptedSyncPackage = await encryptSyncPackage({
-        formatVersion: 1,
+        formatVersion: 2,
         hubId: identity.hubId,
         sourceDeviceId: identity.deviceId,
         createdAtUtc: this.now(),
