@@ -20,7 +20,7 @@ function event(overrides: Record<string, unknown> = {}): Record<string, unknown>
     hubId: 'hub-a',
     sourceDeviceId: 'device-a',
     sequence: 1,
-    actorId: 'user-a',
+    actorId: 'user-a', actorRole: 'Administrator',
     occurredAtUtc: '2026-12-24T10:00:00.000Z',
     entity: 'projects',
     entityId: 'project-1',
@@ -188,7 +188,7 @@ describe('ProjectFlow SQLite sync journal', () => {
     await expect(store.configureSyncIdentity({
       hubId: 'hub-a',
       deviceId: 'device-a',
-      actorId: 'owner-a',
+      actorId: 'owner-a', actorRole: 'Administrator',
       deviceName: 'Laptop A',
     })).resolves.toBe(1)
 
@@ -197,7 +197,7 @@ describe('ProjectFlow SQLite sync journal', () => {
     expect(initial[0].event).toMatchObject({
       hubId: 'hub-a',
       sourceDeviceId: 'device-a',
-      actorId: 'owner-a',
+      actorId: 'owner-a', actorRole: 'Administrator',
       entity: 'projects',
       entityId: 'project-1',
       operation: 'upsert',
@@ -235,7 +235,7 @@ describe('ProjectFlow SQLite sync journal', () => {
 
   it('captures multi-collection transactions as one durable sync unit', async () => {
     const { store } = await createStore()
-    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a', actorRole: 'Administrator' })
     await store.transaction(['projects', 'workItems'], async () => {
       await store.projects.insert(sampleProject())
       await store.workItems.insert({
@@ -324,7 +324,7 @@ describe('ProjectFlow SQLite sync journal', () => {
   it('turns revision mismatches into conflicts without overwriting local data', async () => {
     const { store } = await createStore()
     await store.projects.insert(sampleProject())
-    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a', actorRole: 'Administrator' })
 
     const incoming = event({
       eventId: 'remote-event',
