@@ -8,6 +8,7 @@ import {
   type EntityStore,
   type ProjectFlowCollectionName,
   type ProjectFlowDataStore,
+  type ProjectFlowLocalCredentialStore,
   type ProjectFlowEntities,
   type StoreListOptions,
 } from '../../src/data/storageContracts'
@@ -72,7 +73,7 @@ function assertRecordId(id: string): void {
  * this adapter exports the database and atomically replaces the local file.
  * The database is never placed in browser storage.
  */
-export class SqliteProjectFlowStore implements ProjectFlowDataStore {
+export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore {
   readonly databasePath: string
   readonly projects: ProjectFlowDataStore['projects']
   readonly lifecycle: ProjectFlowDataStore['lifecycle']
