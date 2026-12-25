@@ -26,6 +26,6 @@ export interface ProjectFlowSyncHub {
     packageId: string
     signedAcknowledgement: string
   }): Promise<SyncHubAcknowledgementRef>
-  listAcknowledgements(acknowledgingDeviceId: string): Promise<SyncHubAcknowledgementRef[]>
+  listAcknowledgements(): Promise<SyncHubAcknowledgementRef[]>
   readAcknowledgement(ref: SyncHubAcknowledgementRef): Promise<string>
 }
