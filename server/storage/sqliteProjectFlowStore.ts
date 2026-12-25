@@ -871,6 +871,31 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
       ? (localDeleted ? currentPayloadJson !== undefined : currentPayloadJson !== localSnapshotJson)
       : currentPayloadJson !== undefined && currentPayloadJson !== incomingPayloadJson
 
+    const identicalIncomingState = Boolean(state)
+      && !hasUnjournalledLocalChange
+      && (
+        (event.operation === 'upsert' && !localDeleted
+          && currentPayloadJson !== undefined && currentPayloadJson === incomingPayloadJson)
+        || (event.operation === 'delete' && localDeleted && currentPayloadJson === undefined)
+      )
+    if (identicalIncomingState) {
+      if (incomingRevision > localRevision) {
+        const payloadHash = event.operation === 'upsert'
+          ? createHash('sha256').update(incomingPayloadJson ?? '').digest('hex')
+          : createHash('sha256').update('deleted:' + collection + ':' + entityId + ':' + incomingRevision).digest('hex')
+        this.database.run(
+          'UPDATE projectflow_sync_record_state SET revision=?,payload_hash=?,updated_at_utc=? WHERE collection=? AND entity_id=?',
+          [incomingRevision, payloadHash, receivedAtUtc, collection, entityId],
+        )
+      }
+      this.database.run(
+        'INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) '
+        + "VALUES(?,?,?,?, 'applied',?)",
+        [eventId, sourceDeviceId, sequence, packageId, receivedAtUtc],
+      )
+      return 'duplicate'
+    }
+
     if (localRevision !== baseRevision || hasUnjournalledLocalChange) {
       this.database.run(
         'INSERT INTO projectflow_sync_conflicts '
