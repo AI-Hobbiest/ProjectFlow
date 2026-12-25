@@ -3,6 +3,7 @@ import initSqlJs from 'sql.js'
 import type { SqlJsStatic } from 'sql.js'
 import {
   BrowserSqliteProjectFlowStore,
+  openOrCreateProjectFlowBrowserSqliteFile,
   type ProjectFlowBrowserFileHandle,
   type ProjectFlowBrowserWritable,
 } from './browserSqliteProjectFlowStore'
@@ -43,6 +44,21 @@ function sampleProject(id = 'browser-project'): Project {
 }
 
 describe('BrowserSqliteProjectFlowStore', () => {
+  it('automatically opens or creates one persistent private browser database without a picker', async () => {
+    const handle = new MemorySqliteFileHandle()
+    const calls: Array<{ name: string; create: boolean }> = []
+    const resolved = await openOrCreateProjectFlowBrowserSqliteFile({
+      getDirectory: async () => ({
+        getFileHandle: async (name, options) => {
+          calls.push({ name, create: options.create })
+          return handle
+        },
+      }),
+    })
+    expect(resolved).toBe(handle)
+    expect(calls).toEqual([{ name: 'ProjectFlow.sqlite', create: true }])
+  })
+
   it('persists business records to a user-selected SQLite file and reopens it', async () => {
     const SQL: SqlJsStatic = await initSqlJs()
     const handle = new MemorySqliteFileHandle()
