@@ -33,8 +33,8 @@ describe('Node SQLite multi-device sync integration', () => {
     const trustedA = await crypto.subtle.importKey('spki', Buffer.from(publicA, 'base64'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
     const trustedB = await crypto.subtle.importKey('spki', Buffer.from(publicB, 'base64'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
 
-    await storeA.configureSyncIdentity({ hubId: 'local-sync-hub', deviceId: 'local-device-a', actorId: 'user-a' })
-    await storeB.configureSyncIdentity({ hubId: 'local-sync-hub', deviceId: 'local-device-b', actorId: 'user-b' })
+    await storeA.configureSyncIdentity({ hubId: 'local-sync-hub', deviceId: 'local-device-a', actorId: 'user-a', actorRole: 'Administrator' })
+    await storeB.configureSyncIdentity({ hubId: 'local-sync-hub', deviceId: 'local-device-b', actorId: 'user-b', actorRole: 'Administrator' })
     await storeA.registerSyncDevice({ deviceId: 'local-device-b', deviceName: 'Local Device B', signerKeyId: 'key-b', signingPublicKeySpkiBase64: publicB, trustedAtUtc: now })
     await storeB.registerSyncDevice({ deviceId: 'local-device-a', deviceName: 'Local Device A', signerKeyId: 'key-a', signingPublicKeySpkiBase64: publicA, trustedAtUtc: now })
 
