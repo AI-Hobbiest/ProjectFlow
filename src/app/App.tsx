@@ -66,7 +66,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const [memberships, setMemberships] = useState<ProjectAssignment[]>([])
   const [moduleAccessConfig, setModuleAccessConfig] = useState(defaultRoleModuleConfig)
   const [selectedUserId] = useState(account.userId)
-  const [activeRole, setActiveRole] = useState<UserRole>(account.workspaceRole ?? account.workspaceRoles?.[0] ?? 'Viewer')
+  const [activeRole, setActiveRole] = useState<UserRole>(account.workspaceRole ?? account.workspaceRoles?.[0] ?? account.projectRoles?.[0] ?? 'Viewer')
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
