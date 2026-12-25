@@ -132,7 +132,9 @@ class LocalApiEntityStore<K extends ProjectFlowCollectionName> implements Entity
   }
 
   async insertMany(records: readonly ProjectFlowEntities[K][]): Promise<void> {
-    for (const record of records) await this.insert(record)
+    await this.owner.mutateMany(records.map(record=>({
+      collection:this.collection,action:'insert' as const,record:record as unknown as Record<string,unknown>,
+    })))
   }
 
   async upsert(record: ProjectFlowEntities[K]): Promise<void> {
@@ -140,7 +142,9 @@ class LocalApiEntityStore<K extends ProjectFlowCollectionName> implements Entity
   }
 
   async upsertMany(records: readonly ProjectFlowEntities[K][]): Promise<void> {
-    for (const record of records) await this.upsert(record)
+    await this.owner.mutateMany(records.map(record=>({
+      collection:this.collection,action:'upsert' as const,record:record as unknown as Record<string,unknown>,
+    })))
   }
 
   async update(id: string, changes: Partial<Omit<ProjectFlowEntities[K], 'id'>>): Promise<boolean> {
@@ -160,7 +164,7 @@ class LocalApiEntityStore<K extends ProjectFlowCollectionName> implements Entity
   }
 
   async removeMany(ids: readonly string[]): Promise<void> {
-    for (const id of ids) await this.remove(id)
+    await this.owner.mutateMany(ids.map(id=>({collection:this.collection,action:'remove' as const,id})))
   }
 
   async clear(): Promise<void> {
@@ -213,16 +217,24 @@ implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore, ProjectFlowSyn
   }
 
   async mutate(operation: Mutation): Promise<void> {
+    await this.mutateMany([operation])
+  }
+
+  async mutateMany(operations: Mutation[]): Promise<void> {
+    if (!operations.length) return
+    if (operations.length > 1000) throw new Error('A single local write batch cannot exceed 1,000 operations.')
     if (this.transactionState) {
-      if (!this.transactionState.collections.has(operation.collection)) {
-        throw new Error('The local API transaction attempted to write an undeclared collection.')
+      for (const operation of operations) {
+        if (!this.transactionState.collections.has(operation.collection)) {
+          throw new Error('The local API transaction attempted to write an undeclared collection.')
+        }
       }
-      this.transactionState.operations.push(operation)
+      this.transactionState.operations.push(...operations)
       return
     }
     await localProjectFlowRequest('/api/v1/transactions', {
       method:'POST',
-      body:JSON.stringify({operations:[operation]}),
+      body:JSON.stringify({operations}),
     })
   }
 
@@ -254,6 +266,7 @@ implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore, ProjectFlowSyn
     try {
       const result = await operation()
       if (state.operations.length) {
+        if (state.operations.length > 1000) throw new Error('A local API transaction cannot exceed 1,000 operations.')
         await localProjectFlowRequest('/api/v1/transactions', {
           method:'POST',
           body:JSON.stringify({operations:state.operations}),
