@@ -109,8 +109,12 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
       result.conflictsCreated += counts.conflict
     }
     result.pendingOutgoingPackages = (await this.options.store.listPendingSyncEvents()).length
-    result.pendingIncomingPackages = (await this.options.hub.listPackages(identity.deviceId)).length
-      - (await this.countPackagesAcknowledgedByDevice(identity.deviceId))
+    const remainingIncoming = await this.options.hub.listPackages(identity.deviceId)
+    let pendingIncoming = 0
+    for (const ref of remainingIncoming) {
+      if (!await this.loadExistingAcknowledgement(ref.packageId)) pendingIncoming += 1
+    }
+    result.pendingIncomingPackages = pendingIncoming
     return result
   }
 
@@ -132,6 +136,16 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
   private async publishPendingPackage(identity: {deviceId:string}): Promise<number> {
     const pending = await this.options.store.getSyncMetadata<PendingOutboundPackage>(PENDING_OUTBOUND_KEY)
     if (!pending) return 0
+    const index = await this.loadOutboundIndex()
+    if (!index.some(item => item.packageId === pending.ref.packageId)) {
+      index.push(pending.ref)
+      await this.saveOutboundIndex(index)
+    }
+    const currentSequence = Number(await this.options.store.getSyncMetadata<number>('sync:package-sequence') ?? 0)
+    if (!Number.isSafeInteger(currentSequence) || currentSequence < 0) throw new Error('The SQLite package sequence is invalid.')
+    if (pending.ref.packageSequence > currentSequence) {
+      await this.options.store.setSyncMetadata('sync:package-sequence', pending.ref.packageSequence)
+    }
     const published = await this.options.hub.publishPackage({
       sourceDeviceId: identity.deviceId,
       packageId: pending.ref.packageId,
@@ -230,8 +244,9 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
           throw new Error('A sync acknowledgement does not match the trusted device and outbound package.')
         }
         const allowed = new Set(entry.eventIds)
-        if (ack.eventIds.some(eventId => !allowed.has(eventId))) {
-          throw new Error('A sync acknowledgement contains event IDs not included in the original package.')
+        if (ack.eventIds.some(eventId => !allowed.has(eventId))
+          || ack.eventIds.length !== entry.eventIds.length) {
+          throw new Error('A sync acknowledgement must cover exactly the event IDs included in the original package.')
         }
         await this.options.store.acknowledgeSyncEvents(ack.eventIds, ack.acknowledgedAtUtc)
         await this.options.store.setSyncMetadata('sync:last-acknowledgement:' + ack.packageId, {
