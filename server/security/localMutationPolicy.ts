@@ -44,17 +44,33 @@ export function authorizeLocalCollectionMutation(input: LocalMutationAuthorizati
   const projectId = projectIdFor(collection, candidate)
 
   if (collection === 'users') {
-    if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
-      throw new RoleNotAssignedError('Only the ProjectFlow Owner can manage workspace users and roles.')
-    }
-    const targetId = String((deleting ? current : (record ?? existing))?.id ?? '')
+    const target = deleting ? current : (record ?? existing)
+    const targetId = String(object(target).id ?? '')
     if (!targetId) throw new RoleNotAssignedError('A workspace user ID is required.')
-    assertLocalOwnerCanBeManaged(targetId, ownerUserId)
+    if (deleting) throw new RoleNotAssignedError('User records cannot be hard-deleted. Deactivate the account instead.')
     const roles = Array.isArray(next.workspaceRoles)
       ? next.workspaceRoles.filter((value): value is string => typeof value === 'string')
       : typeof next.workspaceRole === 'string' ? [next.workspaceRole] : []
+    if (targetId === ownerUserId) {
+      if (action === 'insert' || (action === 'upsert' && !existing)) {
+        throw new RoleNotAssignedError('The ProjectFlow Owner already exists.')
+      }
+      validateLocalWorkspaceRoles(targetId, roles as never[], ownerUserId)
+      if (next.status !== 'Active') throw new RoleNotAssignedError('The ProjectFlow Owner cannot be deactivated.')
+      return
+    }
+    if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
+      const previousRoles = Array.isArray(current.workspaceRoles)
+        ? current.workspaceRoles.filter((value): value is string => typeof value === 'string')
+        : typeof current.workspaceRole === 'string' ? [current.workspaceRole] : []
+      const sameRoles = [...roles].sort().join('|') === [...previousRoles].sort().join('|')
+      if (targetId !== user.id || !existing || !sameRoles || next.status !== current.status) {
+        throw new RoleNotAssignedError('This role can update only its own basic profile; workspace roles and account status are controlled by the Owner.')
+      }
+      return
+    }
+    assertLocalOwnerCanBeManaged(targetId, ownerUserId)
     validateLocalWorkspaceRoles(targetId, roles as never[], ownerUserId)
-    if (deleting) throw new RoleNotAssignedError('User records cannot be hard-deleted. Deactivate the account instead.')
     return
   }
 
