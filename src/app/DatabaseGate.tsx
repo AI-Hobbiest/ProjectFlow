@@ -74,7 +74,7 @@ async function prepareBrowserWorkspace(handle: ProjectFlowBrowserFileHandle, set
       // GitHub Pages is the development/test environment. The current published
       // account directory is imported once into this browser's private SQLite DB.
       setMessage('Preparing your development workspace account…')
-      const accountUrl = new URL('data/projectflow-accounts.json', window.location.origin + import.meta.env.BASE_URL)
+      const accountUrl = new URL(`${import.meta.env.BASE_URL}data/projectflow-accounts.json`, window.location.href)
       const response = await fetch(accountUrl, { cache: 'no-cache' })
       if (!response.ok) throw new Error('The development account directory could not be loaded.')
       await importLegacyProjectFlowAccounts(await response.json() as unknown, store)
