@@ -6,13 +6,14 @@ import type {
   ProjectFlowDataStore,
   ProjectFlowEntities,
   ProjectFlowLocalCredentialStore,
+  ProjectFlowSyncStore,
   StoreListOptions,
 } from './storageContracts'
 
-let activeStore: ProjectFlowDataStore & ProjectFlowLocalCredentialStore | undefined
+let activeStore: ProjectFlowDataStore & ProjectFlowLocalCredentialStore & ProjectFlowSyncStore | undefined
 
 export function setActiveProjectFlowStore(
-  store: ProjectFlowDataStore & ProjectFlowLocalCredentialStore,
+  store: ProjectFlowDataStore & ProjectFlowLocalCredentialStore & ProjectFlowSyncStore,
 ): void {
   activeStore = store
 }
@@ -21,7 +22,7 @@ export function clearActiveProjectFlowStore(): void {
   activeStore = undefined
 }
 
-export function getActiveProjectFlowStore(): ProjectFlowDataStore & ProjectFlowLocalCredentialStore {
+export function getActiveProjectFlowStore(): ProjectFlowDataStore & ProjectFlowLocalCredentialStore & ProjectFlowSyncStore {
   if (!activeStore) throw new Error('ProjectFlow SQLite has not been opened. Select your SQLite database before using the workspace.')
   return activeStore
 }
