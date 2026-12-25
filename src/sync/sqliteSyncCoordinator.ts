@@ -79,6 +79,7 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
     void trigger
     const attemptedAt = this.now()
     await this.options.store.setSyncMetadata('sync:last-attempt-at-utc', attemptedAt)
+    await this.options.store.setSyncMetadata('sync:running', { startedAtUtc: attemptedAt })
     try {
       const identity = await this.options.store.getSyncIdentity()
       if (!identity || !identity.actorRole) throw new Error('Configure the SQLite sync hub, device, actor and active role before starting synchronisation.')
@@ -117,6 +118,7 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
       await this.options.store.setSyncMetadata('sync:last-successful-at-utc', completedAt)
       await this.options.store.setSyncMetadata('sync:last-cycle-result', result)
       await this.options.store.setSyncMetadata('sync:last-error', null)
+      await this.options.store.setSyncMetadata('sync:running', null)
       return result
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Unknown synchronisation error.'
@@ -124,6 +126,7 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
         atUtc: this.now(),
         message,
       }).catch(() => undefined)
+      await this.options.store.setSyncMetadata('sync:running', null).catch(() => undefined)
       throw cause
     }
   }
