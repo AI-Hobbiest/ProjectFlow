@@ -97,6 +97,20 @@ export interface ProjectFlowLocalCredentialStore {
 }
 
 
+export interface ProjectFlowLocalDeviceKeyRecord {
+  hubId: string
+  deviceId: string
+  deviceName: string
+  signerKeyId: string
+  signingPublicKeySpkiBase64: string
+  encryptedPrivateKeyBase64: string
+  wrappingSaltBase64: string
+  wrappingIvBase64: string
+  wrappingIterations: number
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+
 export interface ProjectFlowSyncIdentity {
   hubId: string
   deviceId: string
@@ -156,4 +170,6 @@ export interface ProjectFlowSyncStore {
   }): Promise<void>
   listTrustedSyncDevices(): Promise<ProjectFlowTrustedSyncDevice[]>
   revokeSyncDevice(deviceId: string, revokedAtUtc?: string): Promise<void>
+  getLocalDeviceKeyRecord(hubId: string): Promise<ProjectFlowLocalDeviceKeyRecord | undefined>
+  upsertLocalDeviceKeyRecord(record: ProjectFlowLocalDeviceKeyRecord): Promise<void>
 }
