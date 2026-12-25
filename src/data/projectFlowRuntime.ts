@@ -38,7 +38,7 @@ function entityProxy<K extends ProjectFlowCollectionName>(collection: K): Entity
       return store[method as string](...args)
     },
   ]))
-  return proxy as EntityStore<ProjectFlowEntities[K]>
+  return proxy as unknown as EntityStore<ProjectFlowEntities[K]>
 }
 
 const collections = [
