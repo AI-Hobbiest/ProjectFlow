@@ -118,7 +118,6 @@ function migrateToVersion3(database: Database): void {
     + "(2, 'legacy-sync-journal-v2', 'pre-ledger-schema-v2', datetime('now'))",
   )
 }
-}
 
 function migrateToVersion4(database: Database): void {
   database.run(
@@ -145,7 +144,7 @@ function migrateToVersion4(database: Database): void {
     + "INSERT OR REPLACE INTO projectflow_sync_change_queue(collection, entity_id, operation) "
     + "VALUES(OLD.collection, OLD.id, 'delete'); END",
   )
-
+}
 
 const MIGRATIONS: readonly Migration[] = [
   {
