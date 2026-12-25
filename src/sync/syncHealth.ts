@@ -10,6 +10,7 @@ export type SyncHealthState =
   | 'up-to-date'
   | 'delayed'
   | 'attention'
+  | 'critical'
 
 export interface SyncHealthInput {
   configured: boolean
@@ -61,7 +62,7 @@ export function deriveSyncHealth(input: SyncHealthInput): SyncHealthSnapshot {
     return { state: 'waiting', pendingOutgoing, pendingIncoming, message: 'The first successful synchronisation has not yet been confirmed.' }
   }
   if (ageMs >= SYNC_WARNING_AFTER_MS) {
-    return { state: 'delayed', ageMs, pendingOutgoing, pendingIncoming, lastSuccessfulAtUtc, message: ageMs >= SYNC_CRITICAL_AFTER_MS
+    return { state: ageMs >= SYNC_CRITICAL_AFTER_MS ? 'critical' : 'delayed', ageMs, pendingOutgoing, pendingIncoming, lastSuccessfulAtUtc, message: ageMs >= SYNC_CRITICAL_AFTER_MS
       ? 'ProjectFlow has not confirmed a successful sync for 15 minutes or more. Other users may not have your latest changes.'
       : 'ProjectFlow has not confirmed a successful sync for more than 5 minutes. Your local changes remain saved.' }
   }
