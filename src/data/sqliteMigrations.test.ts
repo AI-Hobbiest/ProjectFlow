@@ -32,7 +32,7 @@ describe('ProjectFlow SQLite schema migrations', () => {
     database.run('PRAGMA user_version = 1')
     database.run('CREATE TABLE projectflow_entities (collection TEXT NOT NULL, id TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(collection,id)) WITHOUT ROWID')
     database.run('CREATE TABLE projectflow_metadata (metadata_key TEXT PRIMARY KEY, metadata_value TEXT NOT NULL) WITHOUT ROWID')
-    database.run("INSERT INTO projectflow_entities(collection,id,payload_json) VALUES ('projects','p-1','{""id"":""p-1"",""name"":""Preserve""}')")
+    database.run('INSERT INTO projectflow_entities(collection,id,payload_json) VALUES (?, ?, ?)', ['projects', 'p-1', JSON.stringify({ id: 'p-1', name: 'Preserve' })])
 
     const applied = migrateProjectFlowSqliteSchema(database, {
       isNewDatabase: false,
@@ -90,7 +90,7 @@ describe('ProjectFlow SQLite schema migrations', () => {
     const SQL = await initSqlJs()
     const database = new SQL.Database()
     database.run('PRAGMA application_id = ' + PROJECTFLOW_SQLITE_APPLICATION_ID)
-    database.run('PRAGMA user_version = 99)
+    database.run('PRAGMA user_version = 99')
     expect(() => migrateProjectFlowSqliteSchema(database, { isNewDatabase: false })).toThrow('newer ProjectFlow schema')
     database.close()
   })
