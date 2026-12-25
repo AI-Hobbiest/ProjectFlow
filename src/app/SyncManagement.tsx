@@ -137,9 +137,7 @@ export default function SyncManagement({ actorId, activeRole }: Props) {
       const store = getActiveProjectFlowStore()
       const nextKeyId = await deriveProjectFlowHubEncryptionKeyId(hubId.trim(), syncSecret)
       const previousKeyId = await store.getSyncMetadata<string>('sync:encryption-key-id')
-      if (previousKeyId && previousKeyId !== nextKeyId && (await store.listPendingSyncEvents()).length > 0) {
-        throw new Error('Complete synchronisation and clear all unacknowledged outgoing events before rotating the hub secret.')
-      }
+      if (previousKeyId && previousKeyId !== nextKeyId) throw new Error('This hub already has packages encrypted with another key. Do not change its secret in place; hub-key rotation must create a new hub ID and empty sync folder, then re-enrol every remaining device.')
       const currentIdentity = await keyManager.getOrCreateIdentity(store, hubId.trim(), deviceName, deviceKeySecret)
       setHub(selectedHub)
       setIdentity(currentIdentity)
