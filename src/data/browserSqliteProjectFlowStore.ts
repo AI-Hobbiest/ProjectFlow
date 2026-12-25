@@ -5,6 +5,7 @@ import {
   type EntityStore,
   type ProjectFlowCollectionName,
   type ProjectFlowDataStore,
+  type ProjectFlowLocalCredentialStore,
   type ProjectFlowEntities,
   type StoreListOptions,
 } from './storageContracts'
@@ -81,7 +82,7 @@ function assertId(id: string): void {
  * transaction. It is intentionally separate from the Node file adapter so no
  * Node-only module can enter the GitHub Pages browser bundle.
  */
-export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore {
+export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore {
   readonly databaseName: string
   readonly projects: ProjectFlowDataStore['projects']
   readonly lifecycle: ProjectFlowDataStore['lifecycle']
