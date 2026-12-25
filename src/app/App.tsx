@@ -8,8 +8,8 @@ import {
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { assessProjectHealth, type ProjectHealthAssessment } from '../domain/projectHealth'
 import type { FlowRecord } from '../domain/flowRecord'
-import { projectRepository } from '../data/dexieProjectRepository'
-import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
+import { projectRepository } from '../data/projectFlowRuntime'
+import { projectFlowStore } from '../data/projectFlowRuntime'
 import { canAccessProject, canCreateProjects, canPerform, getAvailableRoles, roleCanReadModule, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
@@ -81,9 +81,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     setLoading(true)
     try {
       const [projectRows, userRows, membershipRows, workItems, milestones, risks, accessRows] = await Promise.all([
-        projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list(),
-        dexieProjectFlowStore.workItems.list(), dexieProjectFlowStore.milestones.list(), dexieProjectFlowStore.risks.list(),
-        dexieProjectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' }),
+        projectRepository.list(), projectFlowStore.users.list(), projectFlowStore.memberships.list(),
+        projectFlowStore.workItems.list(), projectFlowStore.milestones.list(), projectFlowStore.risks.list(),
+        projectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' }),
       ])
       const assessments = Object.fromEntries(projectRows.map(project => [
         project.id,
@@ -127,8 +127,8 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   useEffect(() => {
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
-      const existing = await dexieProjectFlowStore.users.getById(account.userId)
-      await dexieProjectFlowStore.users.upsert({
+      const existing = await projectFlowStore.users.getById(account.userId)
+      await projectFlowStore.users.upsert({
         id: account.userId,
         displayName: account.displayName,
         email: account.email,
@@ -176,9 +176,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       const normalized = { ...form, name: form.name.trim(), code: form.code.trim().toUpperCase() }
       const saved = editing ? await projectRepository.update(editing.id, normalized) : await projectRepository.create(normalized)
       const now = new Date().toISOString()
-      await dexieProjectFlowStore.transaction(['memberships'], async () => {
-        const current = await dexieProjectFlowStore.memberships.findMany({ projectId: saved.id })
-        await dexieProjectFlowStore.memberships.upsertMany(upsertProjectLeadershipAssignments(
+      await projectFlowStore.transaction(['memberships'], async () => {
+        const current = await projectFlowStore.memberships.findMany({ projectId: saved.id })
+        await projectFlowStore.memberships.upsertMany(upsertProjectLeadershipAssignments(
           current, saved.id, projectManagerId, backupProjectManagerId, now,
         ))
       })
