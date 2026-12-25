@@ -283,10 +283,10 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     {(error || message) && <p className={error ? 'inline-error' : 'page-subtitle'} role="status">{error || message}</p>}
     {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE ACCESS to enable workspace and project role changes. The edit state applies only to this Administration page.</p>}
     <section className="studio-panel role-security-note">
-      <span className="panel-kicker">CURRENT SECURITY BOUNDARY</span>
-      <h2>Static account directory · MVP security boundary</h2>
-      <p>Login credentials use PBKDF2-SHA-256 with per-account salts. Download the updated account JSON after creating users or changing roles/status, then publish it as public/data/projectflow-accounts.json. The repository is public: hashes and salts are visible and can be attacked offline. Client-side authorization is not a secure boundary; use this only for a controlled MVP, not confidential production data.</p>
-      <p>Deactivating a user also deactivates their project assignments. Reactivating a user does not silently restore those assignments.</p>
+      <span className="panel-kicker">SQLITE IDENTITY & ACCESS</span>
+      <h2>Local credentials · shared account and role profiles</h2>
+      <p>Workspace user profiles, workspace roles and project memberships are stored in the active SQLite database and shared through the encrypted synchronisation protocol. Password credentials are stored separately in this device's SQLite credential table and are never included in business-data sync packages or ordinary backups. Each additional device requires an authorised local login enrolment for that user.</p>
+      <p>Deactivating a user also deactivates their project assignments. Reactivating a user does not silently restore those assignments. The legacy account JSON is accepted only as a one-time migration source and is not used for normal sign-in or role updates.</p>
     </section>
   </div>
 }
