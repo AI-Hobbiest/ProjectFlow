@@ -661,9 +661,10 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
 
   async upsertLocalDeviceKeyRecord(record: ProjectFlowLocalDeviceKeyRecord): Promise<void> {
     this.ensureLocalDeviceKeyTable()
-    this.database.run('INSERT INTO projectflow_local_device_keys(hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(hub_id) DO UPDATE SET device_id=excluded.device_id,device_name=excluded.device_name,signer_key_id=excluded.signer_key_id,signing_public_key_spki_base64=excluded.signing_public_key_spki_base64,encrypted_private_key_base64=excluded.encrypted_private_key_base64,wrapping_salt_base64=excluded.wrapping_salt_base64,wrapping_iv_base64=excluded.wrapping_iv_base64,wrapping_iterations=excluded.wrapping_iterations,updated_at_utc=excluded.updated_at_utc',
-      [record.hubId,record.deviceId,record.deviceName,record.signerKeyId,record.signingPublicKeySpkiBase64,record.encryptedPrivateKeyBase64,record.wrappingSaltBase64,record.wrappingIvBase64,record.wrappingIterations,record.createdAtUtc,record.updatedAtUtc])
-    await this.persistAtomically()
+    await this.withSyncWrite(async () => {
+      this.database.run('INSERT INTO projectflow_local_device_keys(hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(hub_id) DO UPDATE SET device_id=excluded.device_id,device_name=excluded.device_name,signer_key_id=excluded.signer_key_id,signing_public_key_spki_base64=excluded.signing_public_key_spki_base64,encrypted_private_key_base64=excluded.encrypted_private_key_base64,wrapping_salt_base64=excluded.wrapping_salt_base64,wrapping_iv_base64=excluded.wrapping_iv_base64,wrapping_iterations=excluded.wrapping_iterations,updated_at_utc=excluded.updated_at_utc',
+        [record.hubId,record.deviceId,record.deviceName,record.signerKeyId,record.signingPublicKeySpkiBase64,record.encryptedPrivateKeyBase64,record.wrappingSaltBase64,record.wrappingIvBase64,record.wrappingIterations,record.createdAtUtc,record.updatedAtUtc])
+    }, false)
   }
 
   async configureSyncIdentity(identity: {hubId:string;deviceId:string;actorId:string;deviceName?:string}): Promise<number> {
