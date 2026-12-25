@@ -57,7 +57,7 @@ export default function SyncHealthIndicator() {
         const isRunning = Number.isFinite(runningSince) && Date.now() - runningSince < 10 * 60_000
         const snapshot = deriveSyncHealth({
           configured: Boolean(identity),
-          online,
+          online: typeof navigator === 'undefined' ? online : navigator.onLine,
           running: isRunning,
           lastSuccessfulAtUtc,
           lastError: lastError?.message ?? null,
