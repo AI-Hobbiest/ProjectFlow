@@ -135,6 +135,7 @@ export interface ProjectFlowSyncStore {
   markSyncEventsExported(eventIds: readonly string[], exportedAtUtc?: string): Promise<void>
   acknowledgeSyncEvents(eventIds: readonly string[], acknowledgedAtUtc?: string): Promise<void>
   applyIncomingSyncEvent(event: Record<string, unknown>, packageId: string, receivedAtUtc?: string): Promise<'applied' | 'conflict' | 'duplicate'>
+  applyIncomingSyncPackage(events: readonly Record<string, unknown>[], packageId: string, receivedAtUtc?: string): Promise<{ applied: number; conflict: number; duplicate: number }>
   hasSyncReceipt(eventId: string): Promise<boolean>
   recordSyncReceipt(receipt: {
     eventId: string; sourceDeviceId: string; sequence: number; packageId: string
