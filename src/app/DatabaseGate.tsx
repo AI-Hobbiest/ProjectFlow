@@ -6,6 +6,7 @@ import {
 } from '../data/browserSqliteProjectFlowStore'
 import type { ProjectFlowBrowserFileHandle } from '../data/browserSqliteProjectFlowStore'
 import { setActiveProjectFlowStore } from '../data/projectFlowRuntime'
+import { initialiseLocalProjectFlowRuntime, LocalApiProjectFlowStore } from '../data/localApiProjectFlowStore'
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { createProjectFlowBackup, validateProjectFlowBackup } from '../data/projectFlowBackup'
 import { PROJECTFLOW_COLLECTIONS } from '../data/storageContracts'
@@ -107,7 +108,14 @@ export default function DatabaseGate({ onReady }: Props) {
     workspaceMessageListeners.add(setMessage)
     const initialise = async () => {
       try {
-        setMessage('Preparing your workspace…')
+        setMessage('Connecting to your local ProjectFlow service…')
+        const localRuntimeReady = await initialiseLocalProjectFlowRuntime()
+        if (localRuntimeReady) {
+          setActiveProjectFlowStore(new LocalApiProjectFlowStore())
+          if (active) onReady()
+          return
+        }
+        setMessage('Preparing your browser workspace…')
         await initialiseBrowserWorkspaceOnce()
         if (active) onReady()
       } catch (cause) {
