@@ -84,12 +84,11 @@ export default function DatabaseGate({ onReady }: Props) {
 
   useEffect(() => {
     let active = true
-    let openedStore: BrowserSqliteProjectFlowStore | undefined
     const initialise = async () => {
       try {
         setMessage('Preparing your workspace…')
         const handle = await openOrCreateProjectFlowBrowserSqliteFile()
-        openedStore = await prepareBrowserWorkspace(handle, setMessage)
+        await prepareBrowserWorkspace(handle, setMessage)
         if (active) onReady()
       } catch (cause) {
         console.error('ProjectFlow workspace initialisation failed.', cause)
