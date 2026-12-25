@@ -62,7 +62,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   return value as Record<string, unknown>
 }
 
-function publicAccount(user: WorkspaceUser, username: string) {
+function publicAccount(user: WorkspaceUser, username: string, projectRoles: string[] = []) {
   return {
     username,
     userId: user.id,
@@ -70,13 +70,14 @@ function publicAccount(user: WorkspaceUser, username: string) {
     email: user.email,
     workspaceRole: user.workspaceRole,
     workspaceRoles: getStoredWorkspaceRoles(user),
+    projectRoles,
     isOwner: false,
     createdAt:user.createdAt,
     status: user.status,
   }
 }
 
-function publicOwnerAccount(user: WorkspaceUser, username: string) {
+function publicOwnerAccount(user: WorkspaceUser, username: string, projectRoles: string[] = []) {
   return {
     username,
     userId: user.id,
@@ -84,6 +85,7 @@ function publicOwnerAccount(user: WorkspaceUser, username: string) {
     email: user.email,
     workspaceRole: 'Administrator',
     workspaceRoles: ['Administrator'],
+    projectRoles,
     isOwner: true,
     createdAt:user.createdAt,
     status: user.status,
@@ -337,9 +339,13 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
 
         loginAttempts.delete(normalized)
         const session = sessions.create(user.id)
+        const memberships = await options.dataStore.memberships.list()
+        const assignedProjectRoles = memberships
+          .filter(item => item.userId === user.id && item.active !== false)
+          .map(item => item.role)
         const account = user.id === ownerUserId
-          ? publicOwnerAccount(user, usernameForSession ?? username)
-          : publicAccount(user, usernameForSession ?? username)
+          ? publicOwnerAccount(user, usernameForSession ?? username, assignedProjectRoles)
+          : publicAccount(user, usernameForSession ?? username, assignedProjectRoles)
         sendJson(response, 200, { account, csrfToken: session.csrfToken }, {
           'Set-Cookie': session.setCookie,
         })
@@ -364,9 +370,13 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUserId(user.id)
         const username = ownerCredential?.username ?? localCredential?.username
         if (!username) throw new HttpError(401, 'The local credential no longer exists.')
+        const memberships = await options.dataStore.memberships.list()
+        const assignedProjectRoles = memberships
+          .filter(item => item.userId === user.id && item.active !== false)
+          .map(item => item.role)
         const account = user.id === ownerUserId
-          ? publicOwnerAccount(user, username)
-          : publicAccount(user, username)
+          ? publicOwnerAccount(user, username, assignedProjectRoles)
+          : publicAccount(user, username, assignedProjectRoles)
         sendJson(response, 200, { account, csrfToken: session.csrfToken })
         return
       }
