@@ -42,11 +42,17 @@ export class NodeProjectFlowSyncService {
 
   constructor(private readonly store: SqliteProjectFlowStore) {}
 
+  get isConfigured(): boolean {
+    return !this.stopped && this.coordinator !== undefined
+  }
+
   async configure(config: NodeProjectFlowSyncConfig): Promise<void> {
-    this.currentConfig = { ...config, onError: undefined, onCycle: undefined }
+    this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    await this.running?.catch(() => undefined)
     this.coordinator = undefined
+    this.currentConfig = { ...config, onError: undefined, onCycle: undefined }
     const hub = await NodeDirectoryProjectFlowSyncHub.open(config.hubFolderPath, config.hubId)
     const keyManager = new ProjectFlowDeviceKeyManager(nodeCrypto)
     const identity = await keyManager.getOrCreateIdentity(
@@ -150,10 +156,11 @@ export class NodeProjectFlowSyncService {
     try { await this.running } finally { this.running = undefined }
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    await this.running?.catch(() => undefined)
     this.coordinator = undefined
     this.currentIdentity = undefined
   }
