@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import type { ProjectFlowDataStore } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
+import type { LocalCredentialRecord } from '../../src/data/sqliteMigrations'
 import { PROJECTFLOW_COLLECTIONS } from '../../src/data/storageContracts'
 import { normalizeUsername, verifyLocalPassword } from '../auth/localPassword'
 import type { SqliteLocalCredentialStore } from '../auth/sqliteLocalCredentialStore'
@@ -129,6 +130,11 @@ async function serveLocalApplication(
   })
   if (request.method === 'HEAD') response.end()
   else response.end(bytes)
+}
+
+function singleHeaderValue(value: string | string[] | undefined, label: string): string | undefined {
+  if (Array.isArray(value)) throw new HttpError(400, 'Only one ' + label + ' may be selected.')
+  return value
 }
 
 function rowRecord(value: unknown): Record<string, unknown> {
@@ -363,8 +369,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const collection = collectionMatch[1] as ProjectFlowCollectionName
         if (!PROJECTFLOW_COLLECTIONS.includes(collection)) throw new HttpError(404, 'The requested collection does not exist.')
         const assignments = await options.dataStore.memberships.list()
-        const requestedRole = request.headers['x-projectflow-active-role']
-        if (Array.isArray(requestedRole)) throw new HttpError(400, 'Only one active role may be selected.')
+        const requestedRole = singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role')
         try {
           resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
         } catch (error) {
@@ -397,7 +402,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const user = await options.dataStore.users.getById(session.userId)
         if (!user || user.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
         const assignments = await options.dataStore.memberships.list()
-        const requestedRole = request.headers['x-projectflow-active-role']
+        const requestedRole = singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role')
         if (Array.isArray(requestedRole)) throw new HttpError(400, 'Only one active role may be selected.')
         let context
         try {
@@ -484,7 +489,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const actor = await options.dataStore.users.getById(session.userId)
         if (!actor || actor.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
         const assignments = await options.dataStore.memberships.list()
-        const requestedRole = request.headers['x-projectflow-active-role']
+        const requestedRole = singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role')
         const context = resolveServerAccessContext(actor, assignments, ownerUserId, requestedRole)
         if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) throw new HttpError(403, 'Only the ProjectFlow Owner can enrol local credentials.')
         const credential = {
@@ -492,7 +497,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           username: String(body.username ?? '').trim(),
           passwordSalt: String(body.passwordSalt ?? ''),
           passwordHash: String(body.passwordHash ?? ''),
-          passwordAlgorithm: body.passwordAlgorithm,
+          passwordAlgorithm: body.passwordAlgorithm as LocalCredentialRecord['passwordAlgorithm'],
           passwordIterations: Number(body.passwordIterations),
           createdAtUtc: String(body.createdAtUtc ?? new Date().toISOString()),
           updatedAtUtc: String(body.updatedAtUtc ?? new Date().toISOString()),
@@ -559,7 +564,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const user = await options.dataStore.users.getById(session.userId)
         if (!user) throw new HttpError(401, 'The account is inactive or unavailable.')
         const assignments = await options.dataStore.memberships.list()
-        const context = resolveServerAccessContext(user, assignments, ownerUserId, request.headers['x-projectflow-active-role'] as string|undefined)
+        const context = resolveServerAccessContext(user, assignments, ownerUserId, singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role'))
         if (context.workspaceRole !== 'Administrator') throw new HttpError(403, 'Only the ProjectFlow Owner can view trusted devices.')
         sendJson(response, 200, await options.dataStore.listTrustedSyncDevices())
         return
@@ -614,7 +619,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const user = await options.dataStore.users.getById(session.userId)
         if (!user || user.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
         const assignments = await options.dataStore.memberships.list()
-        const requestedRole = request.headers['x-projectflow-active-role']
+        const requestedRole = singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role')
         const context = resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
         if (user.id !== ownerUserId || context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
           throw new HttpError(403, 'Only the immutable ProjectFlow Owner can configure the local sync hub.')
@@ -657,7 +662,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const user = await options.dataStore.users.getById(session.userId)
         if (!user || user.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
         const assignments = await options.dataStore.memberships.list()
-        const requestedRole = request.headers['x-projectflow-active-role']
+        const requestedRole = singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role')
         const context = resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
         if (!options.syncService) throw new HttpError(501, 'The local Node sync service is not available.')
         await options.syncService.setActorContext(session.userId, (context.workspaceRole ?? context.activeProjectRole ?? 'Viewer') as never)
