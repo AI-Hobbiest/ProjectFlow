@@ -55,7 +55,11 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('projectflow-theme') as 'light' | 'dark') || 'light')
+  const [fontFamily, setFontFamily] = useState<'system' | 'calibri' | 'segoe' | 'arial'>(() => (localStorage.getItem('projectflow-font-family') as 'system' | 'calibri' | 'segoe' | 'arial') || 'system')
+  const [fontSize, setFontSize] = useState<'standard' | 'comfortable'>(() => (localStorage.getItem('projectflow-font-size') as 'standard' | 'comfortable') || 'standard')
   useEffect(() => { localStorage.setItem('projectflow-theme', theme) }, [theme])
+  useEffect(() => { localStorage.setItem('projectflow-font-family', fontFamily) }, [fontFamily])
+  useEffect(() => { localStorage.setItem('projectflow-font-size', fontSize) }, [fontSize])
   const [projects, setProjects] = useState<Project[]>([])
   const [healthAssessments, setHealthAssessments] = useState<Record<string, ProjectHealthAssessment>>({})
   const [directoryUsers, setDirectoryUsers] = useState<WorkspaceUser[]>([])
@@ -128,12 +132,16 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
       const existing = await dexieProjectFlowStore.users.getById(account.userId)
+      const assignedRoles = [...new Set<WorkspaceRole>([
+        ...(existing?.workspaceRoles ?? (existing?.workspaceRole ? [existing.workspaceRole] : [])),
+        ...(account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : [])),
+      ])]
       await dexieProjectFlowStore.users.upsert({
         id: account.userId,
         displayName: account.displayName,
         email: account.email,
-        workspaceRole: account.workspaceRole ?? account.workspaceRoles?.[0] ?? null,
-        workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []),
+        workspaceRole: existing?.workspaceRole ?? account.workspaceRole ?? assignedRoles[0] ?? null,
+        workspaceRoles: assignedRoles,
         status: 'Active',
         createdAt: existing?.createdAt || now,
         updatedAt: now,
@@ -202,7 +210,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const statusClass = (status: ProjectStatus) => status.toLowerCase().replaceAll(' ', '-')
 
   return (
-    <div className={`app-shell ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
+    <div className={`app-shell ${theme === 'dark' ? 'theme-dark' : 'theme-light'} font-family-${fontFamily} font-size-${fontSize}`}>
       <aside className={`app-sidebar command-sidebar ${collapsed ? 'sidebar-collapsed' : ''} ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
         <div className="brand command-brand">
           <div className="brand-mark command-mark"><Command size={19}/></div>
@@ -219,9 +227,11 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'OVERVIEW',DELIVERY:'DELIVERY',CONTROL:'GOVERNANCE',INSIGHTS:'INSIGHTS',SETUP:'ADMINISTRATION'} as Record<string,string>)[group]}</div>}
             {visibleNavigation.filter(n => n.group === group).map(item => {
               const Icon = item.icon
+              const moduleHasSections = ['Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Finance Management'].includes(item.label)
               const submenu = item.label === 'Administration'
                 ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings'] : ['Role & Module Management'])
-                : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning'] : []
+                : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning']
+                : moduleHasSections ? ['Overview','Work area'] : []
               const expanded = expandedNav === item.label
               const sectionActive = item.label === 'Administration' ? active === item.label : item.label === 'Resource Management' ? active === item.label : false
               return <div className="nav-item-wrap" key={item.label}>
@@ -237,11 +247,12 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
                 </button>
                 {!collapsed && expanded && submenu.length > 0 && <div className="nav-submenu">
                   {submenu.map(section => {
-                    const selectedSection = item.label === 'Administration' ? adminSection === section && sectionActive : resourceSection === section && sectionActive
+                    const selectedSection = item.label === 'Administration' ? adminSection === section && sectionActive : item.label === 'Resource Management' ? resourceSection === section && sectionActive : false
                     return <button type="button" key={section} className={`nav-subitem ${selectedSection ? 'active' : ''}`} onClick={() => {
                       setActive(item.label); setSelected(null); setSearchTarget(null)
                       if (item.label === 'Administration') setAdminSection(section)
-                      else setResourceSection(section as 'Employee Directory' | 'Project Allocations' | 'Capacity Planning')
+                      else if (item.label === 'Resource Management') setResourceSection(section as 'Employee Directory' | 'Project Allocations' | 'Capacity Planning')
+                      else document.getElementById(section === 'Overview' ? 'module-overview-anchor' : 'module-work-area-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                       setMobileNavOpen(false)
                     }}>{section}</button>
                   })}
@@ -259,7 +270,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       {mobileNavOpen && <button className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)}/>}
 
       <main className="main-area">
-        <header className="workspace-header topbar"><button className="icon-button mobile-nav-trigger" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={19}/></button><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="role-switcher"><span>ACTIVE ROLE</span><select aria-label="Switch active role" value={activeRole} onChange={event => { setActiveRole(event.target.value as UserRole); setSelected(null); setSearchTarget(null); setQuery('') }}>{availableRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{activeRole}</small></div><GlobalSearch key={activeRole} activeRole={activeRole} accessContext={accessContext} visibleProjects={visibleProjects} moduleAccessConfig={moduleAccessConfig} onQueryChange={setQuery} onNavigate={target => { if (target.kind === 'project' && target.projectId) { const match = visibleProjects.find(project => project.id === target.projectId); if (match) { setActive('Projects & Portfolio'); setSelected(match); setSearchTarget(null) } } else { setSelected(null); setSearchTarget(target); setActive(target.module); setExpandedNav(['Resource Management','Administration'].includes(target.module) ? target.module : ''); if (target.kind === 'employee') setResourceSection(['Administrator','Delivery Partner','Client Partner'].includes(activeRole) ? 'Employee Directory' : 'Project Allocations'); if (target.kind === 'user') setAdminSection('User Management') } }}/><button className="icon-button theme-toggle" aria-label="Switch theme" title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="profile-menu-wrap"><button className="top-avatar" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} onClick={()=>setProfileOpen(value=>!value)}>{initials(account.displayName)}</button>{profileOpen&&<div className="profile-popover"><strong>{account.displayName}</strong><span>{account.username}</span><small>{activeRole}</small><button type="button" onClick={onLogout}>Sign out</button></div>}</div></div></header>
+        <header className="workspace-header topbar"><button className="icon-button mobile-nav-trigger" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={19}/></button><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : active}</strong></div><div className="topbar-actions"><label className="role-switcher"><span>ACTIVE ROLE</span><select aria-label="Switch active role" value={activeRole} onChange={event => { setActiveRole(event.target.value as UserRole); setSelected(null); setSearchTarget(null); setQuery('') }}>{availableRoles.map(role => <option key={role} value={role}>{role}</option>)}</select></label><div className="session-identity"><span>{selectedUser?.displayName || account.displayName}</span><small>{activeRole}</small></div><GlobalSearch key={activeRole} activeRole={activeRole} accessContext={accessContext} visibleProjects={visibleProjects} moduleAccessConfig={moduleAccessConfig} onQueryChange={setQuery} onNavigate={target => { if (target.kind === 'project' && target.projectId) { const match = visibleProjects.find(project => project.id === target.projectId); if (match) { setActive('Projects & Portfolio'); setSelected(match); setSearchTarget(null) } } else { setSelected(null); setSearchTarget(target); setActive(target.module); setExpandedNav(['Resource Management','Administration'].includes(target.module) ? target.module : ''); if (target.kind === 'employee') setResourceSection(['Administrator','Delivery Partner','Client Partner'].includes(activeRole) ? 'Employee Directory' : 'Project Allocations'); if (target.kind === 'user') setAdminSection('User Management') } }}/><button className="icon-button theme-toggle" aria-label="Switch theme" title="Switch theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="profile-menu-wrap"><button className="top-avatar" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} onClick={()=>setProfileOpen(value=>!value)}>{initials(account.displayName)}</button>{profileOpen&&<div className="profile-popover appearance-popover"><strong>{account.displayName}</strong><span>{account.username}</span><small>{activeRole}</small><div className="appearance-controls"><span className="appearance-title">APPEARANCE</span><label>Font family<select aria-label="Font family" value={fontFamily} onChange={event => setFontFamily(event.target.value as typeof fontFamily)}><option value="system">System default</option><option value="calibri">Calibri</option><option value="segoe">Segoe UI</option><option value="arial">Arial</option></select></label><label>Text size<select aria-label="Text size" value={fontSize} onChange={event => setFontSize(event.target.value as typeof fontSize)}><option value="standard">Standard</option><option value="comfortable">Comfortable</option></select></label><button type="button" className="appearance-reset" onClick={() => { setFontFamily('system'); setFontSize('standard'); setTheme('light') }}>Reset appearance</button></div><button type="button" onClick={onLogout}>Sign out</button></div>}</div></div></header>
 
         <div className="page-content">
           {visibleNavigation.length === 0 ? (

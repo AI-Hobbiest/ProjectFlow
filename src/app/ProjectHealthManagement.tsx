@@ -113,7 +113,7 @@ export default function ProjectHealthManagement({
   }
 
   return <div className="page-content-inner">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> DELIVERY CONTROL</div><h1>Project Health Management</h1><p className="page-subtitle">Understand the evidence, correct the source and manage recovery to improve delivery health.</p></div><div className="profile-actions"><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh actions</button><button className="primary-button" onClick={onReassess}><RefreshCw size={15}/> Reassess health</button></div></div>
+    <div id="module-overview-anchor" className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> DELIVERY CONTROL</div><h1>Project Health Management</h1><p className="page-subtitle">Understand the evidence, correct the source and manage recovery to improve delivery health.</p></div><div className="profile-actions"><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh actions</button><button className="primary-button" onClick={onReassess}><RefreshCw size={15}/> Reassess health</button></div></div>
     <div className="portfolio-toolbar"><label className="field"><span>Project</span><select value={selectedProject} onChange={event => setSelectedProject(event.target.value)}><option value="All">All accessible projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><span className="record-count">{attention.length} active health signals</span></div>
     <section className="profile-card">
       <h2>Health definition — Version 1.0.0</h2>
@@ -128,7 +128,7 @@ export default function ProjectHealthManagement({
         {actionsBySignal.has(item.id) && <small>Open recovery action exists for this signal.</small>}
       </article>)}</div> : <p>No active warning signals in the available evidence. Check coverage before interpreting this as healthy.</p>}
     </section>
-    <section className="profile-card">
+    <section id="module-work-area-anchor" className="profile-card">
       <h2><ClipboardList size={18}/> Recovery action register</h2>
       {actions.filter(action => visibleProjects.some(project => project.id === action.projectId)).length ? <div className="health-evidence-list">{actions.filter(action => visibleProjects.some(project => project.id === action.projectId)).map(action => <article key={action.id}>
         <strong>{projects.find(project => project.id === action.projectId)?.name || 'Project'} · {action.title}</strong><span>{action.outcome}</span><small>Signal: {action.signalMetric} · Owner: {action.owner} · Target: {action.targetDate}</small>
