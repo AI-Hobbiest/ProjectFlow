@@ -54,14 +54,14 @@ describe('ProjectFlow SQLite schema migrations', () => {
       isNewDatabase: false,
       now: () => '2026-12-25T00:00:00.000Z',
     })
-    expect(applied.map(item => item.version)).toEqual([2, 3])
+    expect(applied.map(item => item.version)).toEqual([2, 3, 4])
     expect(database.exec("SELECT payload_json FROM projectflow_entities WHERE collection='projects' AND id='p-1'")[0]?.values[0]?.[0])
       .toBe('{"id":"p-1","name":"Preserve"}')
     expect(database.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(4)
     database.close()
   })
 
-  it('upgrades an existing v2 database using only the v3 additive migration', async () => {
+  it('upgrades an existing v2 database using the v3 and v4 additive migrations', async () => {
     const SQL = await initSqlJs()
     const database = new SQL.Database()
     database.run('PRAGMA application_id = ' + PROJECTFLOW_SQLITE_APPLICATION_ID)
@@ -77,7 +77,7 @@ describe('ProjectFlow SQLite schema migrations', () => {
 
     const applied = migrateProjectFlowSqliteSchema(database, { isNewDatabase: false })
     expect(applied.map(item => item.version)).toEqual([3, 4])
-    expect(listAppliedProjectFlowMigrations(database).map(item => item.version)).toEqual([2, 3])
+    expect(listAppliedProjectFlowMigrations(database).map(item => item.version)).toEqual([2, 3, 4])
     database.close()
   })
 
