@@ -1,9 +1,16 @@
 import type { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
+import { randomUUID, webcrypto } from 'node:crypto'
 import { NodeDirectoryProjectFlowSyncHub } from './nodeDirectorySyncHub'
 import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey, deriveProjectFlowHubEncryptionKeyId } from '../../src/sync/deviceKeyVault'
 import { SqliteSyncCoordinator } from '../../src/sync/sqliteSyncCoordinator'
 import { createProjectFlowSyncAuthorizer } from '../../src/sync/projectFlowSyncAuthorization'
 import type { UserRole } from '../../src/domain/accessControl'
+
+const nodeCrypto = {
+  subtle: webcrypto.subtle,
+  getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+  randomUUID,
+} as unknown as Crypto
 
 export interface NodeProjectFlowSyncConfig {
   hubId: string
@@ -37,7 +44,7 @@ export class NodeProjectFlowSyncService {
     this.timer = undefined
     this.coordinator = undefined
     const hub = await NodeDirectoryProjectFlowSyncHub.open(config.hubFolderPath, config.hubId)
-    const keyManager = new ProjectFlowDeviceKeyManager()
+    const keyManager = new ProjectFlowDeviceKeyManager(nodeCrypto)
     const identity = await keyManager.getOrCreateIdentity(
       this.store,
       config.hubId,
@@ -51,8 +58,8 @@ export class NodeProjectFlowSyncService {
       actorRole: config.actorRole,
       deviceName: identity.deviceName,
     })
-    const encryptionKey = await deriveProjectFlowHubEncryptionKey(config.hubId, config.sharedSecret)
-    const encryptionKeyId = await deriveProjectFlowHubEncryptionKeyId(config.hubId, config.sharedSecret)
+    const encryptionKey = await deriveProjectFlowHubEncryptionKey(config.hubId, config.sharedSecret, { cryptoProvider: nodeCrypto })
+    const encryptionKeyId = await deriveProjectFlowHubEncryptionKeyId(config.hubId, config.sharedSecret, nodeCrypto)
     const previousKeyId = await this.store.getSyncMetadata<string>('sync:encryption-key-id')
     if (previousKeyId && previousKeyId !== encryptionKeyId) throw new Error('This hub already has packages encrypted with another key. Do not change its secret in place; hub-key rotation must use a new hub ID and empty sync folder.')
     await this.store.setSyncMetadata('sync:encryption-key-id', encryptionKeyId)
@@ -60,7 +67,7 @@ export class NodeProjectFlowSyncService {
     const trustedSigningKeys = new Map<string, CryptoKey>()
     for (const device of devices) {
       const keyBytes = Buffer.from(device.signingPublicKeySpkiBase64, 'base64')
-      const key = await crypto.subtle.importKey(
+      const key = await nodeCrypto.subtle.importKey(
         'spki',
         keyBytes,
         { name: 'ECDSA', namedCurve: 'P-256' },
@@ -78,6 +85,7 @@ export class NodeProjectFlowSyncService {
       signerKeyId: identity.signerKeyId,
       trustedSigningKeys,
       authorizeIncomingEvent: createProjectFlowSyncAuthorizer(this.store),
+      cryptoProvider: nodeCrypto,
     })
     this.stopped = false
     const interval = config.intervalMs ?? 120_000

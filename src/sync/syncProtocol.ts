@@ -368,58 +368,68 @@ export async function signSyncAcknowledgement(
 }
 
 export async function verifySyncAcknowledgement(
-  input: unknown,
+  input: string | unknown,
   options: SyncAcknowledgementVerificationOptions,
 ): Promise<SyncPackageAcknowledgement> {
   const provider = getCrypto(options.cryptoProvider)
-  if (!isRecord(input)
-    || input.format !== 'projectflow-sync-acknowledgement'
-    || input.version !== PROJECTFLOW_SYNC_VERSION) {
+  let parsed: unknown = input
+  if (typeof input === 'string') {
+    try {
+      parsed = JSON.parse(input) as unknown
+    } catch {
+      throw new Error('The sync acknowledgement is not valid JSON.')
+    }
+  }
+  if (!isRecord(parsed)
+    || parsed.format !== 'projectflow-sync-acknowledgement'
+    || parsed.version !== PROJECTFLOW_SYNC_VERSION) {
     throw new Error('The sync acknowledgement format or version is not supported.')
   }
+  input = parsed
+  const acknowledgement = parsed as Record<string, unknown>
   for (const field of ['hubId','packageId','sourceDeviceId','acknowledgingDeviceId','signerKeyId','signatureBase64']) {
-    requireString(input[field], 'acknowledgement.' + field)
+    requireString(acknowledgement[field], 'acknowledgement.' + field)
   }
-  requireUtcDate(input.acknowledgedAtUtc, 'acknowledgement.acknowledgedAtUtc')
-  if (input.hubId !== options.expectedHubId) throw new Error('The acknowledgement belongs to a different ProjectFlow hub.')
-  if (!Array.isArray(input.eventIds) || input.eventIds.length > MAX_SYNC_EVENTS_PER_PACKAGE
-    || input.eventIds.some(id => typeof id !== 'string' || !id.trim())
-    || new Set(input.eventIds).size !== input.eventIds.length) {
+  requireUtcDate(acknowledgement.acknowledgedAtUtc, 'acknowledgement.acknowledgedAtUtc')
+  if (acknowledgement.hubId !== options.expectedHubId) throw new Error('The acknowledgement belongs to a different ProjectFlow hub.')
+  if (!Array.isArray(acknowledgement.eventIds) || acknowledgement.eventIds.length > MAX_SYNC_EVENTS_PER_PACKAGE
+    || acknowledgement.eventIds.some(id => typeof id !== 'string' || !id.trim())
+    || new Set(acknowledgement.eventIds).size !== acknowledgement.eventIds.length) {
     throw new Error('The acknowledgement event ID list is invalid.')
   }
   for (const field of ['appliedCount','conflictCount','duplicateCount']) {
-    if (!Number.isSafeInteger(input[field]) || Number(input[field]) < 0) {
+    if (!Number.isSafeInteger(acknowledgement[field]) || Number(acknowledgement[field]) < 0) {
       throw new Error('The acknowledgement ' + field + ' is invalid.')
     }
   }
-  if (Number(input.appliedCount) + Number(input.conflictCount) + Number(input.duplicateCount) !== input.eventIds.length) {
+  if (Number(acknowledgement.appliedCount) + Number(acknowledgement.conflictCount) + Number(acknowledgement.duplicateCount) !== acknowledgement.eventIds.length) {
     throw new Error('The acknowledgement counts do not match its event IDs.')
   }
-  const key = getTrustedKey(options.trustedSigningKeys, String(input.signerKeyId))
+  const key = getTrustedKey(options.trustedSigningKeys, String(acknowledgement.signerKeyId))
   if (!key) throw new Error('The acknowledgement signer is not trusted on this installation.')
   validateSigningKey(key, 'verify')
   const unsigned = {
     format: 'projectflow-sync-acknowledgement' as const,
     version: PROJECTFLOW_SYNC_VERSION,
-    hubId: String(input.hubId),
-    packageId: String(input.packageId),
-    sourceDeviceId: String(input.sourceDeviceId),
-    acknowledgingDeviceId: String(input.acknowledgingDeviceId),
-    eventIds: input.eventIds as string[],
-    appliedCount: Number(input.appliedCount),
-    conflictCount: Number(input.conflictCount),
-    duplicateCount: Number(input.duplicateCount),
-    acknowledgedAtUtc: String(input.acknowledgedAtUtc),
-    signerKeyId: String(input.signerKeyId),
+    hubId: String(acknowledgement.hubId),
+    packageId: String(acknowledgement.packageId),
+    sourceDeviceId: String(acknowledgement.sourceDeviceId),
+    acknowledgingDeviceId: String(acknowledgement.acknowledgingDeviceId),
+    eventIds: acknowledgement.eventIds as string[],
+    appliedCount: Number(acknowledgement.appliedCount),
+    conflictCount: Number(acknowledgement.conflictCount),
+    duplicateCount: Number(acknowledgement.duplicateCount),
+    acknowledgedAtUtc: String(acknowledgement.acknowledgedAtUtc),
+    signerKeyId: String(acknowledgement.signerKeyId),
   }
   const verified = await provider.subtle.verify(
     { name: 'ECDSA', hash: 'SHA-256' },
     key,
-    fromBase64(String(input.signatureBase64), 'acknowledgement.signatureBase64'),
+    fromBase64(String(acknowledgement.signatureBase64), 'acknowledgement.signatureBase64'),
     acknowledgementSignatureInput(unsigned),
   )
   if (!verified) throw new Error('The sync acknowledgement signature is invalid.')
-  return { ...unsigned, signatureBase64: String(input.signatureBase64) }
+  return { ...unsigned, signatureBase64: String(acknowledgement.signatureBase64) }
 }
 
 export async function encryptSyncPackage(

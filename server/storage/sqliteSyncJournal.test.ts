@@ -301,7 +301,7 @@ describe('ProjectFlow SQLite sync journal', () => {
   it('applies incoming packages atomically and rolls back every event if a later event is rejected', async () => {
     const { store } = await createStore()
     await store.recordSyncReceipt({
-      eventId: 'occupied-event', sourceDeviceId: 'device-z', sequence: 9,
+      eventId: 'occupied-event', sourceDeviceId: 'device-a', sequence: 9,
       packageId: 'prior-package', result: 'applied',
     })
     const first = event({ eventId: 'batch-event-1' })
@@ -355,7 +355,7 @@ describe('ProjectFlow SQLite sync journal', () => {
     const incoming = event({
       eventId:'incoming-conflict-event',sourceDeviceId:'remote-device',sequence:1,
       entity:'projects',entityId:local.id,projectId:local.id,operation:'upsert',
-      baseRevision:0,revision:2,record:{...local,name:'Remote resolution',objective:'remote'},
+      baseRevision:0,revision:1,record:{...local,name:'Remote resolution',objective:'remote'},
     })
     await expect(store.applyIncomingSyncEvent(incoming,'conflict-package')).resolves.toBe('conflict')
     const conflicts = await store.listOpenSyncConflicts()

@@ -132,7 +132,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
       packageId: 'older-package', result: 'applied',
     })
     const first = {
-      eventId: 'package-event-1', hubId: 'hub-1', sourceDeviceId: 'device-x', sequence: 1,
+      eventId: 'package-event-1', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
       actorId: 'user-x', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
       entity: 'projects', entityId: 'package-project', projectId: 'package-project', operation: 'upsert',
       baseRevision: 0, revision: 1, record: sampleProject('package-project'),

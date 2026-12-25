@@ -608,12 +608,18 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
 
   async getLocalDeviceKeyRecord(hubId: string): Promise<ProjectFlowLocalDeviceKeyRecord | undefined> {
     this.ensureLocalDeviceKeyTable()
-    const row = this.database.prepare('SELECT hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc FROM projectflow_local_device_keys WHERE hub_id=?').get(hubId) as Record<string,unknown> | undefined
+    const rows = this.database.exec(
+      'SELECT hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc FROM projectflow_local_device_keys WHERE hub_id=?',
+      [hubId],
+    )[0]?.values ?? []
+    const row = rows[0]
     if (!row) return undefined
-    return { hubId:String(row.hub_id),deviceId:String(row.device_id),deviceName:String(row.device_name),signerKeyId:String(row.signer_key_id),
-      signingPublicKeySpkiBase64:String(row.signing_public_key_spki_base64),encryptedPrivateKeyBase64:String(row.encrypted_private_key_base64),
-      wrappingSaltBase64:String(row.wrapping_salt_base64),wrappingIvBase64:String(row.wrapping_iv_base64),wrappingIterations:Number(row.wrapping_iterations),
-      createdAtUtc:String(row.created_at_utc),updatedAtUtc:String(row.updated_at_utc) }
+    return {
+      hubId:String(row[0]), deviceId:String(row[1]), deviceName:String(row[2]), signerKeyId:String(row[3]),
+      signingPublicKeySpkiBase64:String(row[4]), encryptedPrivateKeyBase64:String(row[5]),
+      wrappingSaltBase64:String(row[6]), wrappingIvBase64:String(row[7]), wrappingIterations:Number(row[8]),
+      createdAtUtc:String(row[9]), updatedAtUtc:String(row[10]),
+    }
   }
 
   async upsertLocalDeviceKeyRecord(record: ProjectFlowLocalDeviceKeyRecord): Promise<void> {
