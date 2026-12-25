@@ -75,6 +75,71 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('captures SQLite business changes in the sync outbox while excluding local credentials', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.projects.insert(sampleProject())
+    const captured = await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-a', actorId: 'user-a', deviceName: 'Browser A' })
+    expect(captured).toBe(1)
+    const beforeCredential = await store.listPendingSyncEvents()
+    expect(beforeCredential).toHaveLength(1)
+    expect(beforeCredential[0].event).toMatchObject({
+      hubId: 'hub-1', sourceDeviceId: 'device-a', actorId: 'user-a',
+      entity: 'projects', entityId: 'browser-project', operation: 'upsert',
+    })
+
+    await store.upsertLocalCredential({
+      userId: 'user-a', username: 'browser.admin', passwordSalt: 'salt',
+      passwordHash: 'a'.repeat(64), passwordAlgorithm: 'PBKDF2-SHA-256',
+      passwordIterations: 600_000, createdAtUtc: '2026-12-25T00:00:00.000Z',
+      updatedAtUtc: '2026-12-25T00:00:00.000Z',
+    })
+    const afterCredential = await store.listPendingSyncEvents()
+    expect(afterCredential).toHaveLength(1)
+    expect(JSON.stringify(afterCredential)).not.toContain('passwordHash')
+    await store.close()
+  })
+
+  it('applies an incoming initial event, records an idempotent receipt and captures later local edits', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-b', actorId: 'user-b' })
+    const record = sampleProject('remote-project')
+    const event = {
+      eventId: 'remote-event-1', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
+      actorId: 'user-a', occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      entity: 'projects', entityId: record.id, operation: 'upsert',
+      baseRevision: 0, revision: 1, record,
+    }
+    await expect(store.applyIncomingSyncEvent(event, 'package-a')).resolves.toBe('applied')
+    await expect(store.projects.getById(record.id)).resolves.toEqual(record)
+    await expect(store.applyIncomingSyncEvent(event, 'package-a')).resolves.toBe('duplicate')
+    await store.projects.update(record.id, { name: 'Edited on browser B' })
+    const pending = await store.listPendingSyncEvents()
+    expect(pending).toHaveLength(1)
+    expect(pending[0].event).toMatchObject({
+      sourceDeviceId: 'device-b', entity: 'projects', entityId: 'remote-project',
+      baseRevision: 1, revision: 2, operation: 'upsert',
+    })
+    await store.close()
+  })
+
+  it('creates a conflict when an incoming event is based on a stale project revision', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-b', actorId: 'user-b' })
+    await store.projects.insert(sampleProject('conflict-project'))
+    const incoming = {
+      eventId: 'remote-stale-event', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
+      actorId: 'user-a', occurredAtUtc: '2026-12-25T00:02:00.000Z',
+      entity: 'projects', entityId: 'conflict-project', operation: 'upsert',
+      baseRevision: 0, revision: 1, record: { ...sampleProject('conflict-project'), name: 'Remote version' },
+    }
+    await expect(store.applyIncomingSyncEvent(incoming, 'package-stale')).resolves.toBe('conflict')
+    await expect(store.listOpenSyncConflicts()).resolves.toHaveLength(1)
+    await store.close()
+  })
+
   it('stores authentication credentials inside SQLite but never exposes them through business collections', async () => {
     const SQL = await initSqlJs()
     const handle = new MemorySqliteFileHandle()
