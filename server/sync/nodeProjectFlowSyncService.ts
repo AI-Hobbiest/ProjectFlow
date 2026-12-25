@@ -54,9 +54,7 @@ export class NodeProjectFlowSyncService {
     const encryptionKey = await deriveProjectFlowHubEncryptionKey(config.hubId, config.sharedSecret)
     const encryptionKeyId = await deriveProjectFlowHubEncryptionKeyId(config.hubId, config.sharedSecret)
     const previousKeyId = await this.store.getSyncMetadata<string>('sync:encryption-key-id')
-    if (previousKeyId && previousKeyId !== encryptionKeyId && (await this.store.listPendingSyncEvents()).length > 0) {
-      throw new Error('Synchronise and acknowledge all outgoing changes before rotating the hub secret.')
-    }
+    if (previousKeyId && previousKeyId !== encryptionKeyId) throw new Error('This hub already has packages encrypted with another key. Do not change its secret in place; hub-key rotation must use a new hub ID and empty sync folder.')
     await this.store.setSyncMetadata('sync:encryption-key-id', encryptionKeyId)
     const devices = await this.store.listTrustedSyncDevices()
     const trustedSigningKeys = new Map<string, CryptoKey>()
