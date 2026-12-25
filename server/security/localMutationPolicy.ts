@@ -91,9 +91,14 @@ export function authorizeLocalCollectionMutation(input: LocalMutationAuthorizati
     return
   }
 
-  if (collection === 'employees' || collection === 'resourceAllocations') {
-    if (deleting) requirePermission(context, '__workspace__', 'resource.assign')
-    else requirePermission(context, '__workspace__', 'resource.assign')
+  if (collection === 'employees') {
+    requirePermission(context, '__workspace__', 'resource.assign')
+    return
+  }
+
+  if (collection === 'resourceAllocations') {
+    const allocationProjectId = projectIdFor(collection, deleting ? existing : record ?? existing)
+    requirePermission(context, allocationProjectId, 'resource.assign')
     return
   }
 
