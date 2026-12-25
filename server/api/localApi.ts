@@ -560,6 +560,31 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         return
       }
 
+      if (method === 'GET' && url.pathname === '/api/v1/sync/invitation') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can export a device invitation.')
+        if (!options.syncService) throw new HttpError(501, 'The local Node sync service is not available.')
+        sendJson(response, 200, { invitation: options.syncService.exportInvitation() })
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/sync/devices') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can trust another installation.')
+        if (!options.syncService) throw new HttpError(501, 'The local Node sync service is not available.')
+        await options.syncService.trustDevice(body.invitation)
+        sendJson(response, 200, { trusted: true, devices: await options.dataStore.listTrustedSyncDevices() })
+        return
+      }
+
       if (method === 'DELETE' && url.pathname.startsWith('/api/v1/sync/devices/')) {
         const session = parseCookieSession(request, sessions)
         if (!session) throw new HttpError(401, 'Sign in is required.')
