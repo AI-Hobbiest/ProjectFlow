@@ -1181,6 +1181,32 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
    * Local authentication credentials are stored in SQLite but deliberately
    * excluded from PROJECTFLOW_COLLECTIONS and every sync event/package.
    */
+  async upsertLocalUserAndCredential(user: WorkspaceUser, credential: LocalCredentialRecord): Promise<void> {
+    if (!user.id || user.id !== credential.userId) throw new Error('The local credential user ID must match the SQLite user profile.')
+    const normalized = normalizeProjectFlowUsername(credential.username)
+    if (!normalized || !credential.passwordSalt.trim() || !credential.passwordHash.trim()) throw new Error('A local credential requires a username, salt and password hash.')
+    if (credential.passwordAlgorithm !== 'PBKDF2-SHA-256' || !Number.isSafeInteger(credential.passwordIterations) || credential.passwordIterations < 100_000) {
+      throw new Error('The local credential KDF configuration is not supported.')
+    }
+    await this.withSyncWrite(async () => {
+      this.database.run(
+        'INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?) '
+        + 'ON CONFLICT(collection,id) DO UPDATE SET payload_json=excluded.payload_json',
+        ['users', user.id, JSON.stringify(user)],
+      )
+      this.database.run(
+        'INSERT INTO projectflow_local_credentials '
+        + '(user_id,username,username_normalized,password_salt,password_hash,password_algorithm,password_iterations,created_at_utc,updated_at_utc) '
+        + 'VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, '
+        + 'username_normalized=excluded.username_normalized,password_salt=excluded.password_salt, '
+        + 'password_hash=excluded.password_hash,password_algorithm=excluded.password_algorithm, '
+        + 'password_iterations=excluded.password_iterations,updated_at_utc=excluded.updated_at_utc',
+        [credential.userId, credential.username.trim(), normalized, credential.passwordSalt, credential.passwordHash,
+          credential.passwordAlgorithm, credential.passwordIterations, credential.createdAtUtc, credential.updatedAtUtc],
+      )
+    }, true)
+  }
+
   async getLocalCredentialByUsername(username: string): Promise<LocalCredentialRecord | undefined> {
     const normalized = normalizeProjectFlowUsername(username)
     if (!normalized) return undefined
