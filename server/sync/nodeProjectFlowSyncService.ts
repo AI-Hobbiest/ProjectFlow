@@ -1,6 +1,6 @@
 import type { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
 import { NodeDirectoryProjectFlowSyncHub } from './nodeDirectorySyncHub'
-import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey } from '../../src/sync/deviceKeyVault'
+import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey, deriveProjectFlowHubEncryptionKeyId } from '../../src/sync/deviceKeyVault'
 import { SqliteSyncCoordinator } from '../../src/sync/sqliteSyncCoordinator'
 import { createProjectFlowSyncAuthorizer } from '../../src/sync/projectFlowSyncAuthorization'
 import type { UserRole } from '../../src/domain/accessControl'
@@ -9,6 +9,7 @@ export interface NodeProjectFlowSyncConfig {
   hubId: string
   hubFolderPath: string
   sharedSecret: string
+  deviceKeySecret: string
   deviceName: string
   actorId: string
   actorRole: UserRole
@@ -41,7 +42,7 @@ export class NodeProjectFlowSyncService {
       this.store,
       config.hubId,
       config.deviceName,
-      config.sharedSecret,
+      config.deviceKeySecret,
     )
     await this.store.configureSyncIdentity({
       hubId: config.hubId,
@@ -51,6 +52,12 @@ export class NodeProjectFlowSyncService {
       deviceName: identity.deviceName,
     })
     const encryptionKey = await deriveProjectFlowHubEncryptionKey(config.hubId, config.sharedSecret)
+    const encryptionKeyId = await deriveProjectFlowHubEncryptionKeyId(config.hubId, config.sharedSecret)
+    const previousKeyId = await this.store.getSyncMetadata<string>('sync:encryption-key-id')
+    if (previousKeyId && previousKeyId !== encryptionKeyId && (await this.store.listPendingSyncEvents()).length > 0) {
+      throw new Error('Synchronise and acknowledge all outgoing changes before rotating the hub secret.')
+    }
+    await this.store.setSyncMetadata('sync:encryption-key-id', encryptionKeyId)
     const devices = await this.store.listTrustedSyncDevices()
     const trustedSigningKeys = new Map<string, CryptoKey>()
     for (const device of devices) {
@@ -68,7 +75,7 @@ export class NodeProjectFlowSyncService {
       store: this.store,
       hub,
       encryptionKey,
-      encryptionKeyId: 'projectflow-hub-key-v1',
+      encryptionKeyId,
       signingPrivateKey: identity.signingPrivateKey,
       signerKeyId: identity.signerKeyId,
       trustedSigningKeys,
