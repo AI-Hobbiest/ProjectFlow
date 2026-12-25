@@ -337,9 +337,8 @@ export async function signSyncAcknowledgement(
     || new Set(input.eventIds).size !== input.eventIds.length) {
     throw new Error('An acknowledgement must contain unique non-empty event IDs.')
   }
-  for (const field of ['appliedCount', 'conflictCount', 'duplicateCount']) {
-    const value = input[field]
-    if (!Number.isSafeInteger(value) || value < 0) throw new Error('acknowledgement.' + field + ' must be a non-negative integer.')
+  for (const value of [input.appliedCount, input.conflictCount, input.duplicateCount]) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Acknowledgement outcome counts must be non-negative integers.')
   }
   if (input.appliedCount + input.conflictCount + input.duplicateCount !== input.eventIds.length) {
     throw new Error('Acknowledgement outcome counts must equal the number of event IDs.')
@@ -397,7 +396,7 @@ export async function verifySyncAcknowledgement(
     packageId: String(input.packageId),
     sourceDeviceId: String(input.sourceDeviceId),
     acknowledgingDeviceId: String(input.acknowledgingDeviceId),
-    eventIds: input.eventIds,
+    eventIds: input.eventIds as string[],
     appliedCount: Number(input.appliedCount),
     conflictCount: Number(input.conflictCount),
     duplicateCount: Number(input.duplicateCount),
