@@ -644,13 +644,14 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
     })
   }
 
-  private async withSyncWrite<T>(operation: () => T): Promise<T> {
+  private async withSyncWrite<T>(operation: () => T | Promise<T>, captureChanges = false): Promise<T> {
     return this.withLock(async () => {
       this.ensureOpen()
       this.database.run('BEGIN IMMEDIATE')
       let committed = false
       try {
-        const result = operation()
+        const result = await operation()
+        if (captureChanges) this.captureSyncSnapshotSync()
         this.database.run('COMMIT')
         committed = true
         await this.persistAtomically()
