@@ -1,5 +1,6 @@
 import { canPerform, type AccessContext, type Permission } from '../../src/domain/accessControl'
 import type { ProjectFlowCollectionName } from '../../src/data/storageContracts'
+import { workspaceRoles, type WorkspaceRole } from '../../src/domain/accessControl'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { assertLocalOwnerCanBeManaged, RoleNotAssignedError, validateLocalWorkspaceRoles } from './localAccessPolicy'
 
@@ -27,6 +28,29 @@ function projectIdFor(collection: ProjectFlowCollectionName, value: unknown): st
   return typeof id === 'string' ? id.trim() : ''
 }
 
+function requestedWorkspaceRoles(record: Record<string,unknown>): WorkspaceRole[] {
+  if (Array.isArray(record.workspaceRoles)) {
+    const values=record.workspaceRoles
+    if (values.some(value => typeof value !== 'string' || !(workspaceRoles as readonly string[]).includes(value))) {
+      throw new RoleNotAssignedError('The requested workspace role list contains an unsupported role.')
+    }
+    const roles=values as WorkspaceRole[]
+    const primary=roles[0] ?? null
+    if (record.workspaceRole !== primary) {
+      throw new RoleNotAssignedError('The primary workspaceRole must match the first workspaceRoles entry.')
+    }
+    if (new Set(roles).size !== roles.length) {
+      throw new RoleNotAssignedError('A workspace role cannot be assigned more than once.')
+    }
+    return roles
+  }
+  if (record.workspaceRole === null || record.workspaceRole === undefined) return []
+  if (typeof record.workspaceRole !== 'string' || !(workspaceRoles as readonly string[]).includes(record.workspaceRole)) {
+    throw new RoleNotAssignedError('The requested workspace role is unsupported.')
+  }
+  return [record.workspaceRole as WorkspaceRole]
+}
+
 function requirePermission(context: AccessContext, projectId: string, permission: Permission): void {
   if (!projectId || !canPerform(context, projectId, permission)) {
     throw new RoleNotAssignedError('The active role does not permit this change in the selected project.')
@@ -48,21 +72,17 @@ export function authorizeLocalCollectionMutation(input: LocalMutationAuthorizati
     const targetId = String(object(target).id ?? '')
     if (!targetId) throw new RoleNotAssignedError('A workspace user ID is required.')
     if (deleting) throw new RoleNotAssignedError('User records cannot be hard-deleted. Deactivate the account instead.')
-    const roles = Array.isArray(next.workspaceRoles)
-      ? next.workspaceRoles.filter((value): value is string => typeof value === 'string')
-      : typeof next.workspaceRole === 'string' ? [next.workspaceRole] : []
+    const roles = requestedWorkspaceRoles(next)
     if (targetId === ownerUserId) {
       if (action === 'insert' || (action === 'upsert' && !existing)) {
         throw new RoleNotAssignedError('The ProjectFlow Owner already exists.')
       }
-      validateLocalWorkspaceRoles(targetId, roles as never[], ownerUserId)
+      validateLocalWorkspaceRoles(targetId, roles, ownerUserId)
       if (next.status !== 'Active') throw new RoleNotAssignedError('The ProjectFlow Owner cannot be deactivated.')
       return
     }
     if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
-      const previousRoles = Array.isArray(current.workspaceRoles)
-        ? current.workspaceRoles.filter((value): value is string => typeof value === 'string')
-        : typeof current.workspaceRole === 'string' ? [current.workspaceRole] : []
+      const previousRoles = requestedWorkspaceRoles(current)
       const sameRoles = [...roles].sort().join('|') === [...previousRoles].sort().join('|')
       if (targetId !== user.id || !existing || !sameRoles || next.status !== current.status) {
         throw new RoleNotAssignedError('This role can update only its own basic profile; workspace roles and account status are controlled by the Owner.')
