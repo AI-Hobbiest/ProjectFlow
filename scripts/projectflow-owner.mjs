@@ -234,7 +234,7 @@ async function provision(keyDir, dataDir) {
       || typeof payload.userId !== 'string' || !payload.userId.trim()
       || typeof payload.username !== 'string' || !payload.username.trim()
       || typeof payload.displayName !== 'string' || !payload.displayName.trim()
-      || typeof payload.email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(payload.email)
+      || typeof payload.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)
       || typeof payload.createdAt !== 'string' || Number.isNaN(Date.parse(payload.createdAt))
       || typeof payload.updatedAt !== 'string' || Number.isNaN(Date.parse(payload.updatedAt))
       || typeof profileFile.signatureBase64Url !== 'string') {
@@ -256,6 +256,7 @@ async function provision(keyDir, dataDir) {
   let username
   let displayName
   let email
+  let password
   if (importedOwnerProfile) {
     username = importedOwnerProfile.username
     displayName = importedOwnerProfile.displayName
@@ -272,7 +273,7 @@ async function provision(keyDir, dataDir) {
       rl.close()
     }
   }
-  const password = await promptHidden('Choose this installation password (12+ characters): ')
+  password = await promptHidden('Choose this installation password (12+ characters): ')
   const confirmation = await promptHidden('Confirm password: ')
   if (password !== confirmation) throw new Error('Passwords do not match.')
   if (password.length < 12 || password.length > 256) throw new Error('Password must contain between 12 and 256 characters.')
