@@ -89,12 +89,20 @@ export async function trustProjectFlowDevice(
     false,
     ['verify'],
   )
-  await store.registerSyncDevice({
-    deviceId: invitation.deviceId,
-    deviceName: invitation.deviceName,
-    signerKeyId: invitation.signerKeyId,
-    signingPublicKeySpkiBase64: invitation.signingPublicKeySpkiBase64,
-  })
+  const existing = (await store.listTrustedSyncDevices()).find(item => item.deviceId === invitation.deviceId)
+  if (existing) {
+    if (existing.signerKeyId !== invitation.signerKeyId
+      || existing.signingPublicKeySpkiBase64 !== invitation.signingPublicKeySpkiBase64) {
+      throw new Error('This device ID is already trusted with a different signing key. Revoke the old device before re-enrolling it.')
+    }
+  } else {
+    await store.registerSyncDevice({
+      deviceId: invitation.deviceId,
+      deviceName: invitation.deviceName,
+      signerKeyId: invitation.signerKeyId,
+      signingPublicKeySpkiBase64: invitation.signingPublicKeySpkiBase64,
+    })
+  }
   const device: ProjectFlowTrustedSyncDevice = {
     deviceId: invitation.deviceId,
     deviceName: invitation.deviceName,
