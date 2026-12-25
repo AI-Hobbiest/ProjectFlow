@@ -275,7 +275,11 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const actor = await options.dataStore.users.getById(session.userId)
         if (!actor || actor.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can view local enrolment status.')
         const users = await options.dataStore.users.list()
+        const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
         const enrolled = await Promise.all(users.map(async user => {
+          if (user.id === ownerUserId) {
+            return ownerCredential ? { userId:user.id, username:ownerCredential.username } : undefined
+          }
           const credential = await options.dataStore.getLocalCredentialByUserId(user.id)
           return credential ? { userId:user.id, username:credential.username } : undefined
         }))
@@ -622,7 +626,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           options.dataStore.getSyncMetadata('sync:local-config'),
         ])
         sendJson(response, 200, {
-          configured: Boolean(identity),
+          configured: Boolean(identity) && Boolean(options.syncService?.isConfigured),
           identity,
           lastSuccessfulAtUtc: lastSuccess ?? null,
           lastError: lastError ?? null,
@@ -630,7 +634,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           running: running ?? null,
           pendingOutgoing: pending.length,
           savedConfig: savedConfig ?? null,
-          serviceRunning: Boolean(options.syncService && identity),
+          serviceRunning: Boolean(options.syncService?.isConfigured),
         })
         return
       }
