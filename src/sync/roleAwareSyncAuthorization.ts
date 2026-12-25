@@ -31,6 +31,7 @@ function isProjectRole(role: string): role is ProjectRole {
   return (projectRoles as readonly string[]).includes(role)
 }
 function projectIdForEvent(event: SyncChangeEvent): string | undefined {
+  if (typeof event.projectId === 'string' && event.projectId.trim()) return event.projectId
   if (event.entity === 'projects') return event.entityId
   const record = event.operation === 'upsert' ? event.record as Record<string, unknown> : undefined
   return typeof record?.projectId === 'string' && record.projectId.trim() ? record.projectId : undefined
