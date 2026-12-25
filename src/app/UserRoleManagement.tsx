@@ -4,7 +4,7 @@ import { projectFlowStore } from '../data/projectFlowRuntime'
 import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
-import { isUsernameAvailable, setLocalPassword } from '../auth/auth'
+import { createLocalUserWithPassword, isUsernameAvailable, setLocalPassword } from '../auth/auth'
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 
 const timestamp = () => new Date().toISOString()
@@ -81,9 +81,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         createdAt: now,
         updatedAt: now,
       }
-      await projectFlowStore.users.insert(user)
-      try { await setLocalPassword(user.id, username.trim(), initialPassword) }
-      catch (credentialError) { await projectFlowStore.users.remove(user.id); throw credentialError }
+      await createLocalUserWithPassword(user, username.trim(), initialPassword)
       setUsername('')
       setInitialPassword('')
       setDisplayName('')
