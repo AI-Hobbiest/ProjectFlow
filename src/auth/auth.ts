@@ -21,7 +21,7 @@ const hexToBytes = (hex: string) => Uint8Array.from(hex.match(/.{1,2}/g) || [], 
 const bytesToHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
 export async function hashPassword(password: string, saltHex?: string, iterations = DEFAULT_ITERATIONS) {
-  if (password.length < 12) throw new Error('Passwords must contain at least 12 characters.')
+  if (typeof password !== 'string' || password.length < 12 || password.length > 256) throw new Error('Passwords must contain between 12 and 256 characters.')
   const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16))
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256)
@@ -29,9 +29,29 @@ export async function hashPassword(password: string, saltHex?: string, iteration
 }
 
 async function verifyPassword(password: string, credential: LocalCredentialRecord): Promise<boolean> {
-  if (credential.passwordAlgorithm !== 'PBKDF2-SHA-256') return false
-  const result = await hashPassword(password, credential.passwordSalt, credential.passwordIterations)
-  return result.passwordHash === credential.passwordHash
+  if (typeof password !== 'string' || password.length === 0 || password.length > 256
+    || credential.passwordAlgorithm !== 'PBKDF2-SHA-256'
+    || !/^[a-f0-9]{32}$/i.test(credential.passwordSalt)
+    || !/^[a-f0-9]{64}$/i.test(credential.passwordHash)
+    || !Number.isSafeInteger(credential.passwordIterations)
+    || credential.passwordIterations < 100_000 || credential.passwordIterations > 2_000_000) return false
+  // Legacy imported passwords are verified using their stored KDF settings even
+  // if they predate the current 12-character enrolment policy.
+  const salt = hexToBytes(credential.passwordSalt)
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: credential.passwordIterations },
+    key,
+    256,
+  )
+  const actual = new Uint8Array(bits)
+  const expected = hexToBytes(credential.passwordHash)
+  let difference = actual.length ^ expected.length
+  const length = Math.max(actual.length, expected.length)
+  for (let index = 0; index < length; index += 1) {
+    difference |= (actual[index] ?? 0) ^ (expected[index] ?? 0)
+  }
+  return difference === 0
 }
 
 export async function isUsernameAvailable(username: string): Promise<boolean> {
