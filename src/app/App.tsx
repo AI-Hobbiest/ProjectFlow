@@ -8,9 +8,10 @@ import {
 import type { Methodology, Project, ProjectHealth, ProjectInput, ProjectPriority, ProjectStatus } from '../domain/project'
 import { assessProjectHealth, type ProjectHealthAssessment } from '../domain/projectHealth'
 import type { FlowRecord } from '../domain/flowRecord'
-import { projectRepository } from '../data/dexieProjectRepository'
-import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
+import { projectRepository } from '../data/projectFlowRuntime'
+import { projectFlowStore, getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import { canAccessProject, canCreateProjects, canPerform, getAvailableRoles, roleCanReadModule, projectRoles, workspaceRoles, type AccessContext, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
+import { mergeWorkspaceRoleAssignments } from '../domain/workspaceRoleMerge'
 import { upsertProjectLeadershipAssignments, type WorkspaceUser, type ProjectAssignment } from '../domain/workspaceUser'
 import PhaseOneModules from './PhaseOneModules'
 import { defaultRoleModuleConfig } from './RoleModuleManagement'
@@ -18,6 +19,7 @@ import GlobalSearch, { type GlobalSearchTarget } from './GlobalSearch'
 import ProjectHealthManagement from './ProjectHealthManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
+import DatabaseGate from './DatabaseGate'
 import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
 
 const navigation = [
@@ -81,9 +83,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     setLoading(true)
     try {
       const [projectRows, userRows, membershipRows, workItems, milestones, risks, accessRows] = await Promise.all([
-        projectRepository.list(), dexieProjectFlowStore.users.list(), dexieProjectFlowStore.memberships.list(),
-        dexieProjectFlowStore.workItems.list(), dexieProjectFlowStore.milestones.list(), dexieProjectFlowStore.risks.list(),
-        dexieProjectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' }),
+        projectRepository.list(), projectFlowStore.users.list(), projectFlowStore.memberships.list(),
+        projectFlowStore.workItems.list(), projectFlowStore.milestones.list(), projectFlowStore.risks.list(),
+        projectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' }),
       ])
       const assessments = Object.fromEntries(projectRows.map(project => [
         project.id,
@@ -127,13 +129,14 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   useEffect(() => {
     const syncCurrentUser = async () => {
       const now = new Date().toISOString()
-      const existing = await dexieProjectFlowStore.users.getById(account.userId)
-      await dexieProjectFlowStore.users.upsert({
+      const existing = await projectFlowStore.users.getById(account.userId)
+      const mergedWorkspaceRoles = mergeWorkspaceRoleAssignments(existing, account)
+      await projectFlowStore.users.upsert({
         id: account.userId,
         displayName: account.displayName,
         email: account.email,
-        workspaceRole: account.workspaceRole ?? account.workspaceRoles?.[0] ?? null,
-        workspaceRoles: account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : []),
+        workspaceRole: mergedWorkspaceRoles.workspaceRole,
+        workspaceRoles: mergedWorkspaceRoles.workspaceRoles,
         status: 'Active',
         createdAt: existing?.createdAt || now,
         updatedAt: now,
@@ -142,6 +145,30 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     }
     void syncCurrentUser()
   }, [account.userId])
+  // Keep the outbox actor context aligned with the live role switcher.
+  // This runs only after the user has configured a sync identity; it never creates one.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const store = getActiveProjectFlowStore()
+        const identity = await store.getSyncIdentity()
+        if (!identity || cancelled) return
+        if (identity.actorId === account.userId && identity.actorRole === activeRole) return
+        await store.configureSyncIdentity({
+          hubId: identity.hubId,
+          deviceId: identity.deviceId,
+          deviceName: identity.deviceName,
+          actorId: account.userId,
+          actorRole: activeRole,
+        })
+      } catch (error) {
+        console.error('Unable to update ProjectFlow SQLite sync actor context.', error)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [account.userId, activeRole])
+
   const canEditProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.edit'))
   const canArchiveProject = (project: Project) => Boolean(accessContext && canPerform(accessContext, project.id, 'project.archive'))
   const projectRoleName = (projectId: string, role: ProjectAssignment['role']) => {
@@ -176,9 +203,9 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       const normalized = { ...form, name: form.name.trim(), code: form.code.trim().toUpperCase() }
       const saved = editing ? await projectRepository.update(editing.id, normalized) : await projectRepository.create(normalized)
       const now = new Date().toISOString()
-      await dexieProjectFlowStore.transaction(['memberships'], async () => {
-        const current = await dexieProjectFlowStore.memberships.findMany({ projectId: saved.id })
-        await dexieProjectFlowStore.memberships.upsertMany(upsertProjectLeadershipAssignments(
+      await projectFlowStore.transaction(['memberships'], async () => {
+        const current = await projectFlowStore.memberships.findMany({ projectId: saved.id })
+        await projectFlowStore.memberships.upsertMany(upsertProjectLeadershipAssignments(
           current, saved.id, projectManagerId, backupProjectManagerId, now,
         ))
       })
@@ -220,7 +247,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             {visibleNavigation.filter(n => n.group === group).map(item => {
               const Icon = item.icon
               const submenu = item.label === 'Administration'
-                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings'] : ['Role & Module Management'])
+                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings','Data & Sync'] : ['Role & Module Management'])
                 : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning'] : []
               const expanded = expandedNav === item.label
               const sectionActive = item.label === 'Administration' ? active === item.label : item.label === 'Resource Management' ? active === item.label : false
@@ -413,11 +440,20 @@ function ProjectProfile({ project, healthAssessment, projectManager, backupProje
 }
 
 function App() {
+  const [databaseReady, setDatabaseReady] = useState(false)
   const [account, setAccount] = useState<AuthAccount | null>(null)
-  const [checkingSession, setCheckingSession] = useState(true)
-  useEffect(() => { void restoreSession().then(setAccount).finally(() => setCheckingSession(false)) }, [])
+  const [checkingSession, setCheckingSession] = useState(false)
+  useEffect(() => {
+    if (!databaseReady) return
+    let active = true
+    setCheckingSession(true)
+    void restoreSession().then(value => { if (active) setAccount(value) })
+      .finally(() => { if (active) setCheckingSession(false) })
+    return () => { active = false }
+  }, [databaseReady])
   const logout = () => { endSession(); setAccount(null) }
-  if (checkingSession) return <main className="app-shell theme-light" style={{minHeight:'100vh',display:'grid',placeItems:'center'}}>Loading workspace…</main>
+  if (!databaseReady) return <DatabaseGate onReady={() => setDatabaseReady(true)}/>
+  if (checkingSession) return <main className="app-shell theme-light" style={{minHeight:'100vh',display:'grid',placeItems:'center'}}>Opening SQLite workspace…</main>
   return account ? <WorkspaceApp account={account} onLogout={logout}/> : <Login onLogin={setAccount}/>
 }
 

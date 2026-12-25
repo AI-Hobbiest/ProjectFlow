@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search, X } from 'lucide-react'
-import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
+import { projectFlowStore } from '../data/projectFlowRuntime'
 import type { FlowRecord } from '../domain/flowRecord'
 import type { Project } from '../domain/project'
 import { canAccessProject, canPerform, canSearchProjectRecord, roleCanReadModule, type AccessContext, type Permission, type UserRole } from '../domain/accessControl'
@@ -55,15 +55,15 @@ export default function GlobalSearch({ activeRole, accessContext, visibleProject
       setBusy(true)
       try {
         const [workItems, lifecycle, milestones, risks, governance, employees, allocations, users, memberships] = await Promise.all([
-          dexieProjectFlowStore.workItems.list(),
-          dexieProjectFlowStore.lifecycle.list(),
-          dexieProjectFlowStore.milestones.list(),
-          dexieProjectFlowStore.risks.list(),
-          dexieProjectFlowStore.governance.list(),
-          dexieProjectFlowStore.employees.list(),
-          dexieProjectFlowStore.resourceAllocations.list(),
-          dexieProjectFlowStore.users.list(),
-          dexieProjectFlowStore.memberships.list(),
+          projectFlowStore.workItems.list(),
+          projectFlowStore.lifecycle.list(),
+          projectFlowStore.milestones.list(),
+          projectFlowStore.risks.list(),
+          projectFlowStore.governance.list(),
+          projectFlowStore.employees.list(),
+          projectFlowStore.resourceAllocations.list(),
+          projectFlowStore.users.list(),
+          projectFlowStore.memberships.list(),
         ])
         const found: SearchResult[] = []
         const inScope = (projectId: string, permission: Permission, module: string) =>

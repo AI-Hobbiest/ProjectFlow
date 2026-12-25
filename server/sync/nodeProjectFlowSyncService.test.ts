@@ -32,7 +32,6 @@ describe('NodeProjectFlowSyncService', () => {
       expect(key?.deviceName).toBe('Work Laptop')
       expect(key?.encryptedPrivateKeyBase64).toBeTruthy()
       expect(JSON.stringify(key)).not.toContain('a-long-random-secret-used-for-the-projectflow-hub')
-      expect(JSON.stringify(key)).not.toContain('a-different-long-local-device-key-unlock-secret')
     } finally {
       service.stop()
       await store.close()

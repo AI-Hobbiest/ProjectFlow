@@ -10,8 +10,6 @@ export interface ProjectFlowDeviceIdentity {
 export interface DeviceKeyRecordStorage {
   get(key: string): Promise<ProjectFlowDeviceIdentity | undefined>
   put(key: string, value: ProjectFlowDeviceIdentity): Promise<void>
-  getCurrent(): Promise<ProjectFlowDeviceIdentity | undefined>
-  setCurrent(deviceId: string): Promise<void>
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -38,9 +36,6 @@ export class IndexedDbDeviceKeyRecordStorage implements DeviceKeyRecordStorage {
           const database = request.result
           if (!database.objectStoreNames.contains('device-identities')) {
             database.createObjectStore('device-identities', { keyPath: 'deviceId' })
-          }
-          if (!database.objectStoreNames.contains('vault-meta')) {
-            database.createObjectStore('vault-meta', { keyPath: 'key' })
           }
         }
         request.onsuccess = () => resolve(request.result)
@@ -72,38 +67,6 @@ export class IndexedDbDeviceKeyRecordStorage implements DeviceKeyRecordStorage {
       transaction.onabort = () => reject(transaction.error ?? new Error('The local device identity write was aborted.'))
     })
   }
-  async getCurrent(): Promise<ProjectFlowDeviceIdentity | undefined> {
-    const database = await this.open()
-    return new Promise((resolve, reject) => {
-      const transaction = database.transaction(['vault-meta', 'device-identities'], 'readonly')
-      const metaRequest = transaction.objectStore('vault-meta').get('current-device')
-      metaRequest.onsuccess = () => {
-        const deviceId = (metaRequest.result as { key: string; deviceId: string } | undefined)?.deviceId
-        if (!deviceId) { resolve(undefined); return }
-        const identityRequest = transaction.objectStore('device-identities').get(deviceId)
-        identityRequest.onsuccess = () => resolve(identityRequest.result as ProjectFlowDeviceIdentity | undefined)
-        identityRequest.onerror = () => reject(identityRequest.error ?? new Error('Unable to read the current device identity.'))
-      }
-      metaRequest.onerror = () => reject(metaRequest.error ?? new Error('Unable to read the device vault metadata.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('Unable to read the current device identity.'))
-    })
-  }
-
-  async setCurrent(deviceId: string): Promise<void> {
-    const database = await this.open()
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction(['vault-meta', 'device-identities'], 'readwrite')
-      const identityRequest = transaction.objectStore('device-identities').get(deviceId)
-      identityRequest.onsuccess = () => {
-        if (!identityRequest.result) { transaction.abort(); reject(new Error('The selected device identity does not exist in the key vault.')); return }
-        transaction.objectStore('vault-meta').put({ key: 'current-device', deviceId })
-      }
-      identityRequest.onerror = () => reject(identityRequest.error ?? new Error('Unable to validate the current device identity.'))
-      transaction.oncomplete = () => resolve()
-      transaction.onerror = () => reject(transaction.error ?? new Error('Unable to persist the current device identity.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('The current device identity update was aborted.'))
-    })
-  }
 }
 
 export class ProjectFlowDeviceKeyManager {
@@ -117,7 +80,7 @@ export class ProjectFlowDeviceKeyManager {
   async getOrCreateIdentity(deviceName: string): Promise<ProjectFlowDeviceIdentity> {
     const requestedName = deviceName.trim()
     if (!requestedName || requestedName.length > 100) throw new Error('Enter a device name between 1 and 100 characters.')
-    const all = await this.storage.getCurrent()
+    const all = await this.storage.get('__current__')
     if (all) {
       if (all.deviceName !== requestedName) {
         const renamed = { ...all, deviceName: requestedName }
@@ -152,7 +115,6 @@ export class ProjectFlowDeviceKeyManager {
     }
     // Store the non-extractable private CryptoKey object, not its PKCS#8 bytes.
     await this.storage.put(deviceId, identity)
-    await this.storage.setCurrent(deviceId)
     return identity
   }
 }

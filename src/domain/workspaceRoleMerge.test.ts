@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mergeWorkspaceRoleAssignments } from './workspaceRoleMerge'
 
 describe('workspace role assignment merging', () => {
-  it('preserves all SQLite assignments when the login projection contains only Administrator', () => {
+  it('preserves every persisted role when the login projection contains only Administrator', () => {
     expect(mergeWorkspaceRoleAssignments(
       { workspaceRole:'Administrator', workspaceRoles:['Administrator','Delivery Partner','Client Partner'] },
       { workspaceRole:'Administrator', workspaceRoles:['Administrator'] },
@@ -12,7 +12,7 @@ describe('workspace role assignment merging', () => {
     })
   })
 
-  it('does not resurrect a role intentionally removed from the SQLite profile', () => {
+  it('does not resurrect a role intentionally removed from the persisted profile', () => {
     expect(mergeWorkspaceRoleAssignments(
       { workspaceRole:'Administrator', workspaceRoles:['Administrator','Client Partner'] },
       { workspaceRole:'Administrator', workspaceRoles:['Administrator','Client Partner','Delivery Partner'] },
@@ -22,7 +22,7 @@ describe('workspace role assignment merging', () => {
     })
   })
 
-  it('initialises assignments from the login projection only when no SQLite profile exists', () => {
+  it('initialises roles from login only when no persisted profile exists', () => {
     expect(mergeWorkspaceRoleAssignments(undefined, {
       workspaceRole:'Client Partner', workspaceRoles:['Client Partner','PMO'],
     })).toEqual({ workspaceRole:'Client Partner', workspaceRoles:['Client Partner','PMO'] })

@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
   decryptSyncPackage,
   encryptSyncPackage,
+  signSyncAcknowledgement,
+  verifySyncAcknowledgement,
+  PROJECTFLOW_SYNC_VERSION,
   type SyncPackagePayload,
 } from './syncProtocol'
 
@@ -25,7 +28,7 @@ async function keys() {
 function payload(): SyncPackagePayload {
   const createdAtUtc = '2026-12-24T08:00:00.000Z'
   return {
-    formatVersion: 1,
+    formatVersion: PROJECTFLOW_SYNC_VERSION,
     hubId: 'corporate-projectflow',
     sourceDeviceId: 'device-a',
     createdAtUtc,
@@ -34,10 +37,11 @@ function payload(): SyncPackagePayload {
       hubId: 'corporate-projectflow',
       sourceDeviceId: 'device-a',
       sequence: 1,
-      actorId: 'user-a',
+      actorId: 'user-a', actorRole: 'Administrator',
       occurredAtUtc: createdAtUtc,
       entity: 'projects',
       entityId: 'project-1',
+      projectId: 'project-1',
       operation: 'upsert',
       baseRevision: 0,
       revision: 1,
@@ -130,6 +134,56 @@ describe('ProjectFlow encrypted sync package protocol', () => {
       expectedHubId: 'corporate-projectflow',
       cryptoProvider,
     })).rejects.toThrow('signature is invalid')
+  })
+
+  it('signs and verifies an acknowledgement for an applied package', async () => {
+    const { signingPair } = await keys()
+    const acknowledgement = await signSyncAcknowledgement({
+      hubId: 'corporate-projectflow',
+      packageId: 'package-1',
+      sourceDeviceId: 'device-a',
+      acknowledgingDeviceId: 'device-b',
+      eventIds: ['event-1','event-2'],
+      appliedCount: 1,
+      conflictCount: 1,
+      duplicateCount: 0,
+      acknowledgedAtUtc: '2026-12-24T09:00:00.000Z',
+    }, {
+      signingPrivateKey: signingPair.privateKey,
+      signerKeyId: 'device-b-signing-v1',
+      cryptoProvider,
+    })
+    const verified = await verifySyncAcknowledgement(acknowledgement, {
+      trustedSigningKeys: new Map([['device-b-signing-v1', signingPair.publicKey]]),
+      expectedHubId: 'corporate-projectflow',
+      cryptoProvider,
+    })
+    expect(verified).toMatchObject({
+      packageId:'package-1', sourceDeviceId:'device-a', acknowledgingDeviceId:'device-b',
+      appliedCount:1, conflictCount:1, duplicateCount:0,
+    })
+  })
+
+  it('rejects acknowledgement tampering and mismatched outcome counts', async () => {
+    const { signingPair } = await keys()
+    const acknowledgement = await signSyncAcknowledgement({
+      hubId:'corporate-projectflow', packageId:'package-1',
+      sourceDeviceId:'device-a', acknowledgingDeviceId:'device-b',
+      eventIds:['event-1'], appliedCount:1, conflictCount:0, duplicateCount:0,
+      acknowledgedAtUtc:'2026-12-24T09:00:00.000Z',
+    }, { signingPrivateKey:signingPair.privateKey, signerKeyId:'device-b-signing-v1', cryptoProvider })
+    const tampered = { ...acknowledgement, appliedCount:0, conflictCount:1 }
+    await expect(verifySyncAcknowledgement(tampered, {
+      trustedSigningKeys:new Map([['device-b-signing-v1',signingPair.publicKey]]),
+      expectedHubId:'corporate-projectflow', cryptoProvider,
+    })).rejects.toThrow('signature is invalid')
+    await expect(signSyncAcknowledgement({
+      hubId:'corporate-projectflow', packageId:'package-1',
+      sourceDeviceId:'device-a', acknowledgingDeviceId:'device-b',
+      eventIds:['event-1'], appliedCount:0, conflictCount:0, duplicateCount:0,
+      acknowledgedAtUtc:'2026-12-24T09:00:00.000Z',
+    }, { signingPrivateKey:signingPair.privateKey, signerKeyId:'device-b-signing-v1', cryptoProvider }))
+      .rejects.toThrow('counts must equal')
   })
 
   it('rejects credentials in business events', async () => {

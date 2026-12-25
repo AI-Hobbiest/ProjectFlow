@@ -126,21 +126,38 @@ An offline installation cannot learn about a new account disablement or role rev
 
 The first increment is infrastructure only. It does not activate sync, change the deployed GitHub Pages storage engine, provision accounts, enable encryption for the live database or claim the full multi-device workflow is ready.
 
-## 10. Current implementation status in the integration branch
+## 10. Current implementation status in the SQLite migration branch
 
-The following low-level foundations are present in the integration branch:
-- The versioned package codec and user-level scheduler are implemented with unit tests.
-- SQLite schema version 2 adds the durable outbox, receipt/replay registry, record revision/tombstone state, conflict snapshots, trusted-device records and sync metadata.
-- When a local SQLite store has an explicitly configured hub/device/actor identity, business writes are captured as outbox events in the same SQLite transaction. Existing rows are snapshotted when that identity is first configured.
-- A low-level incoming-event application method performs payload/revision checks, records receipts and preserves conflicts instead of blindly overwriting a mismatched local record.
-- Version 1 SQLite business databases are migrated additively; existing business rows are preserved.
+The following foundations are now present:
 
-These foundations are **not yet an active end-to-end sync feature**:
-- The hosted React application continues to use the existing Dexie v5 store and browser authentication path. The SQLite store and sync journal are not selected by the hosted UI.
-- The local runtime does not yet wire sync identity into authenticated Owner/device setup, and the running UI does not yet use the SQLite store for its business writes.
-- No package runner currently connects the outbox to the codec, writes immutable packages, scans/imports packages, or publishes acknowledgements.
-- The incoming-event method is a low-level storage operation. It must only be called after package signature verification, trusted-device and hub checks, actor grant/scope validation, sequence checks and other policy gates. Multi-event package atomicity is still required.
-- Device enrollment/approval, secure private-key storage, key rotation/recovery/revocation, manual package UI, automatic folder adapter, Owner/user sync status and functional conflict resolution remain outstanding.
-- The current conflict resolver records a resolution decision but does not yet apply a selected resolution to the business row and revision state.
+- The versioned encrypted package codec and 120-second user-level scheduler are implemented with unit tests.
+- Shared ProjectFlow SQLite schema v3 is used by Node and browser adapters. It includes the outbox, event receipts, revision/tombstone state, conflicts, trusted-device records, sync metadata, migration ledger and device-local credentials.
+- The hosted/browser adapter opens a user-selected local `.sqlite` file using SQL.js and File System Access API. The local Node adapter opens its own local SQLite file.
+- Both SQLite adapters implement the same 11-collection data contract, device-local credential contract and sync-journal contract.
+- Business collection writes and transactions capture local outbox changes in the same SQLite transaction as the business rows when a hub/device/actor identity is configured. Existing rows are snapshotted during first identity configuration.
+- Both adapters support incoming-event revision checks, durable receipts/replay detection, record state, conflicts and trusted-device registration/revocation.
+- Password hashes and salts live in a separate SQLite credential table outside the syncable collection inventory. They are not included in ordinary business-data event packages.
+- The React application now uses a single active SQLite provider for its business reads/writes and SQLite-based login. A startup gate requires a database file before the user can log in.
+- The first-use gate copies the existing Dexie v5 collection data into SQLite in one transaction, checks record counts and SQLite integrity, and leaves Dexie untouched as a rollback source.
+- The public account JSON is no longer fetched by the sign-in path. It is now an explicit one-time migration file. User profiles and role assignments live in SQLite; local password enrolment is per installation.
 
-Do not treat the merge of this foundation as Milestone 1 completion, operational multi-device synchronisation, or approval to use real corporate data. Milestone 1 begins only after the hosted regression sanity pass and the local runtime/store boundary is implemented and validated.
+The following remain outstanding before ProjectFlow can claim working multi-device sync:
+
+- Atomic application of every event in one encrypted package (including all receipts and conflicts) across the complete package.
+- A folder-hub adapter for the locally synchronised SharePoint/OneDrive folder, with immutable package publication, discovery and acknowledgements. Browser and Node versions must use the same hub layout.
+- A sync coordinator that connects the SQLite outbox to the existing package codec and scheduler.
+- Device key generation/enrolment, protected private-key storage, encryption-key distribution, signing-key trust, rotation, recovery and revocation.
+- Signed/encrypted acknowledgement and rejection package handling.
+- Conflict-resolution behavior that actually applies the chosen resolution to the business row and sync revision state, then publishes the resolution event.
+- Actor authorization and RBAC grant validation before incoming events are applied.
+- Two-installation integration tests covering offline edits, duplicate/replay, package interruption, conflict recovery and rejoining after device revocation.
+- A portable local runtime selection path that opens the same SQLite contract using the Node adapter. The browser file adapter is available; the local UI/runtime host still needs to select and validate the Node adapter.
+- Browser persistence/performance tests with representative production-sized data, browser restart/permission-loss tests and Windows restart/recovery tests.
+
+Until these are complete, the SQLite sync journal is a persistence foundation only. It does not yet provide an active end-to-end OneDrive/SharePoint synchronisation service. Do not use real corporate data or treat a package-file write as proof that a second device has received/applied the change.
+
+
+
+### Device signing-key storage
+
+The device signing private key is encrypted with a PBKDF2-derived AES-GCM wrapping key using a secret supplied separately by the installation administrator. Only ciphertext, salt, IV, KDF work factor and public key are stored in the local-only `projectflow_local_device_keys` SQLite table. This table is not included in sync snapshots, packages or backups intended for other devices. The wrapping secret is not persisted in SQLite or in the SharePoint/OneDrive hub. The same secret also derives the hub package-encryption key using a separate domain-separated salt.

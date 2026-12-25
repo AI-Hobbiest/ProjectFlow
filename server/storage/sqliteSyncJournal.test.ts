@@ -20,10 +20,11 @@ function event(overrides: Record<string, unknown> = {}): Record<string, unknown>
     hubId: 'hub-a',
     sourceDeviceId: 'device-a',
     sequence: 1,
-    actorId: 'user-a',
+    actorId: 'user-a', actorRole: 'Administrator',
     occurredAtUtc: '2026-12-24T10:00:00.000Z',
     entity: 'projects',
     entityId: 'project-1',
+    projectId: 'project-1',
     operation: 'upsert',
     baseRevision: 0,
     revision: 1,
@@ -188,7 +189,7 @@ describe('ProjectFlow SQLite sync journal', () => {
     await expect(store.configureSyncIdentity({
       hubId: 'hub-a',
       deviceId: 'device-a',
-      actorId: 'owner-a',
+      actorId: 'owner-a', actorRole: 'Administrator',
       deviceName: 'Laptop A',
     })).resolves.toBe(1)
 
@@ -197,7 +198,7 @@ describe('ProjectFlow SQLite sync journal', () => {
     expect(initial[0].event).toMatchObject({
       hubId: 'hub-a',
       sourceDeviceId: 'device-a',
-      actorId: 'owner-a',
+      actorId: 'owner-a', actorRole: 'Administrator',
       entity: 'projects',
       entityId: 'project-1',
       operation: 'upsert',
@@ -235,7 +236,7 @@ describe('ProjectFlow SQLite sync journal', () => {
 
   it('captures multi-collection transactions as one durable sync unit', async () => {
     const { store } = await createStore()
-    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a', actorRole: 'Administrator' })
     await store.transaction(['projects', 'workItems'], async () => {
       await store.projects.insert(sampleProject())
       await store.workItems.insert({
@@ -273,10 +274,101 @@ describe('ProjectFlow SQLite sync journal', () => {
     await store.close()
   })
 
+  it('applies every event in a package atomically and rolls back the complete package on failure', async () => {
+    const { store } = await createStore()
+    await store.recordSyncReceipt({
+      eventId: 'occupied-event', sourceDeviceId: 'device-a', sequence: 9,
+      packageId: 'older-package', result: 'applied',
+    })
+    const first = event({ eventId: 'package-event-1', entityId: 'project-1', record: { id: 'project-1', name: 'Package project' } })
+    const second = event({
+      eventId: 'package-event-2', sourceDeviceId: 'device-a', sequence: 9,
+      entity: 'workItems', entityId: 'work-1', record: { id: 'work-1', title: 'Package work item' },
+    })
+    await expect(store.applyIncomingSyncPackage([first, second], 'atomic-package')).rejects.toThrow('already been used')
+    await expect(store.projects.getById('project-1')).resolves.toBeUndefined()
+    await expect(store.hasSyncReceipt('package-event-1')).resolves.toBe(false)
+
+    const validSecond = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
+    await expect(store.applyIncomingSyncPackage([first, validSecond], 'valid-package')).resolves.toEqual({
+      applied: 2, conflict: 0, duplicate: 0,
+    })
+    await expect(store.projects.getById('project-1')).resolves.toMatchObject({ name: 'Package project' })
+    await expect(store.workItems.getById('work-1')).resolves.toMatchObject({ title: 'Package work item' })
+    await store.close()
+  })
+
+  it('applies incoming packages atomically and rolls back every event if a later event is rejected', async () => {
+    const { store } = await createStore()
+    await store.recordSyncReceipt({
+      eventId: 'occupied-event', sourceDeviceId: 'device-a', sequence: 9,
+      packageId: 'prior-package', result: 'applied',
+    })
+    const first = event({ eventId: 'batch-event-1' })
+    const second = event({
+      eventId: 'batch-event-2', sourceDeviceId: 'device-a', sequence: 9,
+      entity: 'workItems', entityId: 'work-1', record: { id: 'work-1', title: 'Work' },
+    })
+    await expect(store.applyIncomingSyncPackage([first, second], 'batch-package')).rejects.toThrow('already been used')
+    await expect(store.projects.getById('project-1')).resolves.toBeUndefined()
+    await expect(store.hasSyncReceipt('batch-event-1')).resolves.toBe(false)
+
+    const valid = { ...second, sourceDeviceId: 'device-a', sequence: 2 }
+    await expect(store.applyIncomingSyncPackage([first, valid], 'valid-batch')).resolves.toEqual({
+      applied: 2, conflict: 0, duplicate: 0,
+    })
+    await expect(store.projects.getById('project-1')).resolves.toMatchObject({ name: 'Project One' })
+    await expect(store.workItems.getById('work-1')).resolves.toMatchObject({ title: 'Work' })
+    await store.close()
+  })
+
+  it('does not re-snapshot all existing records when the active actor role changes', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId:'hub-role',deviceId:'device-role',actorId:'user-role',actorRole:'Administrator' })
+    await store.projects.insert({
+      id:'role-project',name:'Role project',code:'ROLE-001',objective:'Role switch event context',
+      sponsor:'',deliveryOwner:'Owner',methodology:'Hybrid',startDate:'2026-01-01',targetDate:'2026-12-31',
+      priority:'High',status:'Active',health:'Not Assessed',createdAt:'2026-12-25T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z',
+    })
+    const before = await store.listPendingSyncEvents()
+    await store.configureSyncIdentity({ hubId:'hub-role',deviceId:'device-role',actorId:'user-role',actorRole:'Project Manager' })
+    const after = await store.listPendingSyncEvents()
+    expect(after).toHaveLength(before.length)
+    await store.projects.insert({
+      id:'role-project-2',name:'Role project 2',code:'ROLE-002',objective:'Role switch context',
+      sponsor:'',deliveryOwner:'Owner',methodology:'Hybrid',startDate:'2026-01-01',targetDate:'2026-12-31',
+      priority:'High',status:'Active',health:'Not Assessed',createdAt:'2026-12-25T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z',
+    })
+    const pending = await store.listPendingSyncEvents()
+    expect(pending.some(item => item.event.entityId === 'role-project-2' && item.event.actorRole === 'Project Manager')).toBe(true)
+    await store.close()
+  })
+
+  it('publishes an accepted conflict resolution as a new outgoing revision', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({hubId:'hub-conflict',deviceId:'device-local',actorId:'local-user',actorRole:'Administrator'})
+    const local: Project = { ...sampleProject('conflict-project'), name:'Local project', code:'CONFLICT-1', objective:'local' }
+    await store.projects.insert(local)
+    const before = await store.listPendingSyncEvents()
+    const incoming = event({
+      eventId:'incoming-conflict-event',sourceDeviceId:'remote-device',sequence:1,
+      entity:'projects',entityId:local.id,projectId:local.id,operation:'upsert',
+      baseRevision:0,revision:1,record:{...local,name:'Remote resolution',objective:'remote'},
+    })
+    await expect(store.applyIncomingSyncEvent(incoming,'conflict-package')).resolves.toBe('conflict')
+    const conflicts = await store.listOpenSyncConflicts()
+    expect(conflicts).toHaveLength(1)
+    await store.resolveSyncConflict(String(conflicts[0].conflictId),'accept-incoming')
+    const after = await store.listPendingSyncEvents()
+    expect(after.length).toBeGreaterThan(before.length)
+    expect(after.some(item=>item.event.entityId===local.id && (item.event.record as {name?:string}|undefined)?.name==='Remote resolution')).toBe(true)
+    await store.close()
+  })
+
   it('turns revision mismatches into conflicts without overwriting local data', async () => {
     const { store } = await createStore()
     await store.projects.insert(sampleProject())
-    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a', actorRole: 'Administrator' })
 
     const incoming = event({
       eventId: 'remote-event',

@@ -1,7 +1,7 @@
 import { PROJECTFLOW_COLLECTIONS, type ProjectFlowCollectionName } from '../data/storageContracts'
 
 export const PROJECTFLOW_SYNC_FORMAT = 'projectflow-sync-package' as const
-export const PROJECTFLOW_SYNC_VERSION = 1 as const
+export const PROJECTFLOW_SYNC_VERSION = 2 as const
 export const MAX_SYNC_PACKAGE_BYTES = 10 * 1024 * 1024
 export const MAX_SYNC_EVENTS_PER_PACKAGE = 5_000
 
@@ -13,6 +13,8 @@ export interface SyncChangeEvent {
   sourceDeviceId: string
   sequence: number
   actorId: string
+  actorRole: string
+  projectId?: string
   occurredAtUtc: string
   entity: ProjectFlowCollectionName
   entityId: string
@@ -73,6 +75,31 @@ export interface SyncPackageDecryptionOptions {
   cryptoProvider?: Crypto
 }
 
+export interface SyncPackageAcknowledgement {
+  format: 'projectflow-sync-acknowledgement'
+  version: typeof PROJECTFLOW_SYNC_VERSION
+  hubId: string
+  packageId: string
+  sourceDeviceId: string
+  acknowledgingDeviceId: string
+  eventIds: string[]
+  appliedCount: number
+  conflictCount: number
+  duplicateCount: number
+  acknowledgedAtUtc: string
+  signerKeyId: string
+  signatureBase64: string
+}
+export interface SyncAcknowledgementSigningOptions {
+  signingPrivateKey: CryptoKey
+  signerKeyId: string
+  cryptoProvider?: Crypto
+}
+export interface SyncAcknowledgementVerificationOptions {
+  trustedSigningKeys: ReadonlyMap<string, CryptoKey> | Readonly<Record<string, CryptoKey>>
+  expectedHubId: string
+  cryptoProvider?: Crypto
+}
 export interface DecodedSyncPackage {
   header: SyncPackageHeader
   payload: SyncPackagePayload
@@ -161,6 +188,7 @@ function validateEvent(value: unknown, index: number, payload: SyncPackagePayloa
   requireString(value.hubId, path + '.hubId')
   requireString(value.sourceDeviceId, path + '.sourceDeviceId')
   requireString(value.actorId, path + '.actorId')
+  requireString(value.actorRole, path + '.actorRole')
   requireString(value.entityId, path + '.entityId')
   requireUtcDate(value.occurredAtUtc, path + '.occurredAtUtc')
 
@@ -170,6 +198,9 @@ function validateEvent(value: unknown, index: number, payload: SyncPackagePayloa
     throw new Error(path + '.sequence must be a positive safe integer.')
   }
   if (!collectionNames.has(String(value.entity))) throw new Error(path + '.entity is unsupported.')
+  const projectScopedCollections = new Set(['lifecycle','milestones','workItems','risks','governance','audit','resourceAllocations'])
+  if (value.entity === 'projects' && value.projectId !== value.entityId) throw new Error(path + '.projectId must match the project ID.')
+  if (projectScopedCollections.has(String(value.entity))) requireString(value.projectId, path + '.projectId')
   if (value.operation !== 'upsert' && value.operation !== 'delete') {
     throw new Error(path + '.operation must be upsert or delete.')
   }
@@ -183,6 +214,9 @@ function validateEvent(value: unknown, index: number, payload: SyncPackagePayloa
   if (value.operation === 'upsert') {
     if (!isRecord(value.record)) throw new Error(path + '.record is required for an upsert.')
     if (value.record.id !== value.entityId) throw new Error(path + '.record.id must match entityId.')
+    if (typeof value.record.projectId === 'string' && value.record.projectId !== value.projectId) {
+      throw new Error(path + '.projectId must match the projectId in the record.')
+    }
   } else if (value.record !== undefined) {
     throw new Error(path + '.record must be omitted for a delete event.')
   }
@@ -290,6 +324,112 @@ function getCrypto(provider?: Crypto): Crypto {
   const result = provider ?? globalThis.crypto
   if (!result?.subtle || !result.getRandomValues) throw new Error('Web Crypto is unavailable in this environment.')
   return result
+}
+
+function acknowledgementSignatureInput(value: Omit<SyncPackageAcknowledgement, 'signatureBase64'>): Uint8Array {
+  return new TextEncoder().encode(canonicalSyncJson(value))
+}
+
+export async function signSyncAcknowledgement(
+  input: Omit<SyncPackageAcknowledgement, 'format' | 'version' | 'signerKeyId' | 'signatureBase64'>,
+  options: SyncAcknowledgementSigningOptions,
+): Promise<SyncPackageAcknowledgement> {
+  const provider = getCrypto(options.cryptoProvider)
+  requireString(input.hubId, 'acknowledgement.hubId')
+  requireString(input.packageId, 'acknowledgement.packageId')
+  requireString(input.sourceDeviceId, 'acknowledgement.sourceDeviceId')
+  requireString(input.acknowledgingDeviceId, 'acknowledgement.acknowledgingDeviceId')
+  requireUtcDate(input.acknowledgedAtUtc, 'acknowledgement.acknowledgedAtUtc')
+  requireString(options.signerKeyId, 'signerKeyId')
+  if (!Array.isArray(input.eventIds) || input.eventIds.length > MAX_SYNC_EVENTS_PER_PACKAGE
+    || input.eventIds.some(id => typeof id !== 'string' || !id.trim())
+    || new Set(input.eventIds).size !== input.eventIds.length) {
+    throw new Error('An acknowledgement must contain unique non-empty event IDs.')
+  }
+  for (const value of [input.appliedCount, input.conflictCount, input.duplicateCount]) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Acknowledgement outcome counts must be non-negative integers.')
+  }
+  if (input.appliedCount + input.conflictCount + input.duplicateCount !== input.eventIds.length) {
+    throw new Error('Acknowledgement outcome counts must equal the number of event IDs.')
+  }
+  validateSigningKey(options.signingPrivateKey, 'sign')
+  const unsigned = {
+    format: 'projectflow-sync-acknowledgement' as const,
+    version: PROJECTFLOW_SYNC_VERSION,
+    ...input,
+    signerKeyId: options.signerKeyId,
+  }
+  const signature = await provider.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    options.signingPrivateKey,
+    acknowledgementSignatureInput(unsigned),
+  )
+  return { ...unsigned, signatureBase64: toBase64(new Uint8Array(signature)) }
+}
+
+export async function verifySyncAcknowledgement(
+  input: string | unknown,
+  options: SyncAcknowledgementVerificationOptions,
+): Promise<SyncPackageAcknowledgement> {
+  const provider = getCrypto(options.cryptoProvider)
+  let parsed: unknown = input
+  if (typeof input === 'string') {
+    try {
+      parsed = JSON.parse(input) as unknown
+    } catch {
+      throw new Error('The sync acknowledgement is not valid JSON.')
+    }
+  }
+  if (!isRecord(parsed)
+    || parsed.format !== 'projectflow-sync-acknowledgement'
+    || parsed.version !== PROJECTFLOW_SYNC_VERSION) {
+    throw new Error('The sync acknowledgement format or version is not supported.')
+  }
+  input = parsed
+  const acknowledgement = parsed as Record<string, unknown>
+  for (const field of ['hubId','packageId','sourceDeviceId','acknowledgingDeviceId','signerKeyId','signatureBase64']) {
+    requireString(acknowledgement[field], 'acknowledgement.' + field)
+  }
+  requireUtcDate(acknowledgement.acknowledgedAtUtc, 'acknowledgement.acknowledgedAtUtc')
+  if (acknowledgement.hubId !== options.expectedHubId) throw new Error('The acknowledgement belongs to a different ProjectFlow hub.')
+  if (!Array.isArray(acknowledgement.eventIds) || acknowledgement.eventIds.length > MAX_SYNC_EVENTS_PER_PACKAGE
+    || acknowledgement.eventIds.some(id => typeof id !== 'string' || !id.trim())
+    || new Set(acknowledgement.eventIds).size !== acknowledgement.eventIds.length) {
+    throw new Error('The acknowledgement event ID list is invalid.')
+  }
+  for (const field of ['appliedCount','conflictCount','duplicateCount']) {
+    if (!Number.isSafeInteger(acknowledgement[field]) || Number(acknowledgement[field]) < 0) {
+      throw new Error('The acknowledgement ' + field + ' is invalid.')
+    }
+  }
+  if (Number(acknowledgement.appliedCount) + Number(acknowledgement.conflictCount) + Number(acknowledgement.duplicateCount) !== acknowledgement.eventIds.length) {
+    throw new Error('The acknowledgement counts do not match its event IDs.')
+  }
+  const key = getTrustedKey(options.trustedSigningKeys, String(acknowledgement.signerKeyId))
+  if (!key) throw new Error('The acknowledgement signer is not trusted on this installation.')
+  validateSigningKey(key, 'verify')
+  const unsigned = {
+    format: 'projectflow-sync-acknowledgement' as const,
+    version: PROJECTFLOW_SYNC_VERSION,
+    hubId: String(acknowledgement.hubId),
+    packageId: String(acknowledgement.packageId),
+    sourceDeviceId: String(acknowledgement.sourceDeviceId),
+    acknowledgingDeviceId: String(acknowledgement.acknowledgingDeviceId),
+    eventIds: acknowledgement.eventIds as string[],
+    appliedCount: Number(acknowledgement.appliedCount),
+    conflictCount: Number(acknowledgement.conflictCount),
+    duplicateCount: Number(acknowledgement.duplicateCount),
+    acknowledgedAtUtc: String(acknowledgement.acknowledgedAtUtc),
+    signerKeyId: String(acknowledgement.signerKeyId),
+  }
+  const verified = await provider.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    key,
+    fromBase64(String(acknowledgement.signatureBase64), 'acknowledgement.signatureBase64'),
+    acknowledgementSignatureInput(unsigned),
+  )
+  if (!verified) throw new Error('The sync acknowledgement signature is invalid.')
+  return { ...unsigned, signatureBase64: String(acknowledgement.signatureBase64) }
 }
 
 export async function encryptSyncPackage(
