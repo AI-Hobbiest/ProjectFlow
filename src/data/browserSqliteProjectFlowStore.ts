@@ -681,38 +681,127 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
     await this.withSyncWrite(()=>{for(const id of eventIds){if(!id.trim())throw new Error('A sync event ID cannot be empty.');this.database.run('UPDATE projectflow_sync_outbox SET acknowledged_at_utc=? WHERE event_id=?',[acknowledgedAtUtc,id])}})
   }
 
-  async applyIncomingSyncEvent(event:Record<string,unknown>,packageId:string,receivedAtUtc=new Date().toISOString()):Promise<'applied'|'conflict'|'duplicate'>{
-    this.assertSyncEvent(event)
-    if(!packageId.trim())throw new Error('An incoming sync event requires a package ID.')
-    return this.withSyncWrite(()=>{
-      const eventId=String(event.eventId), source=String(event.sourceDeviceId), sequence=Number(event.sequence)
-      const duplicate=this.database.exec('SELECT event_id,source_device_id,sequence FROM projectflow_sync_receipts WHERE event_id=? OR (source_device_id=? AND sequence=?)',[eventId,source,sequence])[0]?.values??[]
-      if(duplicate.length){const row=duplicate[0];if(String(row[0])!==eventId||String(row[1])!==source||Number(row[2])!==sequence)throw new Error('A device sequence has already been used by a different sync event.');return 'duplicate'}
-      const collection=event.entity as ProjectFlowCollectionName, entityId=String(event.entityId)
-      const baseRevision=Number(event.baseRevision), incomingRevision=Number(event.revision)
-      const state=this.database.exec('SELECT revision,deleted,payload_json FROM projectflow_sync_record_state WHERE collection=? AND entity_id=?',[collection,entityId])[0]?.values[0]
-      const localRevision=state?Number(state[0]):0, localDeleted=state?Number(state[1])===1:false
-      const snapshot=state&&typeof state[2]==='string'?String(state[2]):undefined
-      const current=this.database.exec('SELECT payload_json FROM projectflow_entities WHERE collection=? AND id=?',[collection,entityId])[0]?.values[0]?.[0]
-      const currentJson=typeof current==='string'?String(current):undefined
-      const incoming=event.operation==='upsert'?event.record as Record<string,unknown>:undefined
-      const incomingJson=incoming===undefined?undefined:JSON.stringify(incoming)
-      const unjournalled=state?(localDeleted?currentJson!==undefined:currentJson!==snapshot):currentJson!==incomingJson
-      if(localRevision!==baseRevision||unjournalled){
-        this.database.run('INSERT INTO projectflow_sync_conflicts(conflict_id,event_id,collection,entity_id,local_revision,incoming_base_revision,incoming_revision,local_payload_json,incoming_payload_json,created_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?)',
-          [crypto.randomUUID(),eventId,collection,entityId,localRevision,baseRevision,incomingRevision,currentJson??snapshot??null,incomingJson??null,receivedAtUtc])
-        this.database.run("INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) VALUES(?,?,?,?, 'conflict',?)",[eventId,source,sequence,packageId,receivedAtUtc])
-        return 'conflict'
+  private async applyIncomingSyncEventInTransaction(
+    event: Record<string, unknown>,
+    packageId: string,
+    receivedAtUtc: string,
+  ): Promise<'applied' | 'conflict' | 'duplicate'> {
+    const eventId = String(event.eventId)
+    const source = String(event.sourceDeviceId)
+    const sequence = Number(event.sequence)
+    const duplicate = this.database.exec(
+      'SELECT event_id,source_device_id,sequence FROM projectflow_sync_receipts WHERE event_id=? OR (source_device_id=? AND sequence=?)',
+      [eventId, source, sequence],
+    )[0]?.values ?? []
+    if (duplicate.length) {
+      const row = duplicate[0]
+      if (String(row[0]) !== eventId || String(row[1]) !== source || Number(row[2]) !== sequence) {
+        throw new Error('A device sequence has already been used by a different sync event.')
       }
-      if(event.operation==='upsert'){
-        if(!incoming||incomingJson===undefined)throw new Error('Incoming upsert event must contain a record.')
-        this.database.run('INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET payload_json=excluded.payload_json',[collection,entityId,incomingJson])
-      }else this.database.run('DELETE FROM projectflow_entities WHERE collection=? AND id=?',[collection,entityId])
-      const hash=await this.sha256(event.operation==='upsert'?incomingJson??'':'deleted:'+collection+':'+entityId+':'+incomingRevision)
-      this.database.run('INSERT INTO projectflow_sync_record_state(collection,entity_id,revision,deleted,payload_hash,payload_json,updated_at_utc) VALUES(?,?,?,?,?,?,?) ON CONFLICT(collection,entity_id) DO UPDATE SET revision=excluded.revision,deleted=excluded.deleted,payload_hash=excluded.payload_hash,payload_json=excluded.payload_json,updated_at_utc=excluded.updated_at_utc',
-        [collection,entityId,incomingRevision,event.operation==='delete'?1:0,hash,incomingJson??null,receivedAtUtc])
-      this.database.run("INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) VALUES(?,?,?,?, 'applied',?)",[eventId,source,sequence,packageId,receivedAtUtc])
-      return 'applied'
+      return 'duplicate'
+    }
+
+    const collection = event.entity as ProjectFlowCollectionName
+    const entityId = String(event.entityId)
+    const baseRevision = Number(event.baseRevision)
+    const incomingRevision = Number(event.revision)
+    const state = this.database.exec(
+      'SELECT revision,deleted,payload_json FROM projectflow_sync_record_state WHERE collection=? AND entity_id=?',
+      [collection, entityId],
+    )[0]?.values[0]
+    const localRevision = state ? Number(state[0]) : 0
+    const localDeleted = state ? Number(state[1]) === 1 : false
+    const snapshot = state && typeof state[2] === 'string' ? String(state[2]) : undefined
+    const current = this.database.exec(
+      'SELECT payload_json FROM projectflow_entities WHERE collection=? AND id=?',
+      [collection, entityId],
+    )[0]?.values[0]?.[0]
+    const currentJson = typeof current === 'string' ? String(current) : undefined
+    const incoming = event.operation === 'upsert' ? event.record as Record<string, unknown> : undefined
+    const incomingJson = incoming === undefined ? undefined : JSON.stringify(incoming)
+    const unjournalled = state
+      ? (localDeleted ? currentJson !== undefined : currentJson !== snapshot)
+      : currentJson !== undefined && currentJson !== incomingJson
+
+    if (localRevision !== baseRevision || unjournalled) {
+      this.database.run(
+        'INSERT INTO projectflow_sync_conflicts(conflict_id,event_id,collection,entity_id,local_revision,incoming_base_revision,incoming_revision,local_payload_json,incoming_payload_json,created_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        [crypto.randomUUID(), eventId, collection, entityId, localRevision, baseRevision, incomingRevision,
+          currentJson ?? snapshot ?? null, incomingJson ?? null, receivedAtUtc],
+      )
+      this.database.run(
+        "INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) VALUES(?,?,?,?, 'conflict',?)",
+        [eventId, source, sequence, packageId, receivedAtUtc],
+      )
+      return 'conflict'
+    }
+
+    if (event.operation === 'upsert') {
+      if (!incoming || incomingJson === undefined) throw new Error('Incoming upsert event must contain a record.')
+      this.database.run(
+        'INSERT INTO projectflow_entities(collection,id,payload_json) VALUES(?,?,?) '
+        + 'ON CONFLICT(collection,id) DO UPDATE SET payload_json=excluded.payload_json',
+        [collection, entityId, incomingJson],
+      )
+    } else {
+      this.database.run('DELETE FROM projectflow_entities WHERE collection=? AND id=?', [collection, entityId])
+    }
+
+    const hash = await this.sha256(event.operation === 'upsert'
+      ? incomingJson ?? ''
+      : 'deleted:' + collection + ':' + entityId + ':' + incomingRevision)
+    this.database.run(
+      'INSERT INTO projectflow_sync_record_state(collection,entity_id,revision,deleted,payload_hash,payload_json,updated_at_utc) VALUES(?,?,?,?,?,?,?) '
+      + 'ON CONFLICT(collection,entity_id) DO UPDATE SET revision=excluded.revision,deleted=excluded.deleted,payload_hash=excluded.payload_hash,payload_json=excluded.payload_json,updated_at_utc=excluded.updated_at_utc',
+      [collection, entityId, incomingRevision, event.operation === 'delete' ? 1 : 0, hash, incomingJson ?? null, receivedAtUtc],
+    )
+    this.database.run(
+      "INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) VALUES(?,?,?,?, 'applied',?)",
+      [eventId, source, sequence, packageId, receivedAtUtc],
+    )
+    return 'applied'
+  }
+
+  async applyIncomingSyncEvent(
+    event: Record<string, unknown>,
+    packageId: string,
+    receivedAtUtc = new Date().toISOString(),
+  ): Promise<'applied' | 'conflict' | 'duplicate'> {
+    this.assertSyncEvent(event)
+    if (!packageId.trim()) throw new Error('An incoming sync event requires a package ID.')
+    return this.withSyncWrite(() => this.applyIncomingSyncEventInTransaction(event, packageId, receivedAtUtc))
+  }
+
+  async applyIncomingSyncPackage(
+    events: readonly Record<string, unknown>[],
+    packageId: string,
+    receivedAtUtc = new Date().toISOString(),
+  ): Promise<{ applied: number; conflict: number; duplicate: number }> {
+    if (!packageId.trim()) throw new Error('An incoming sync package requires a package ID.')
+    if (events.length > 5_000) throw new Error('An incoming sync package cannot contain more than 5,000 events.')
+    const eventIds = new Set<string>()
+    const sequences = new Set<number>()
+    let sourceDeviceId = ''
+    let hubId = ''
+    for (const event of events) {
+      this.assertSyncEvent(event)
+      if (eventIds.has(String(event.eventId)) || sequences.has(Number(event.sequence))) {
+        throw new Error('A sync package cannot contain duplicate event IDs or device sequences.')
+      }
+      if (sourceDeviceId && sourceDeviceId !== String(event.sourceDeviceId)) throw new Error('A sync package must contain events from one source device.')
+      if (hubId && hubId !== String(event.hubId)) throw new Error('A sync package must contain events from one hub.')
+      sourceDeviceId = String(event.sourceDeviceId)
+      hubId = String(event.hubId)
+      eventIds.add(String(event.eventId))
+      sequences.add(Number(event.sequence))
+    }
+    return this.withSyncWrite(async () => {
+      const result = { applied: 0, conflict: 0, duplicate: 0 }
+      for (const event of events) {
+        const outcome = await this.applyIncomingSyncEventInTransaction(event, packageId, receivedAtUtc)
+        result[outcome] += 1
+      }
+      return result
     })
   }
 
