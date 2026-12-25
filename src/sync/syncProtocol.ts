@@ -13,6 +13,7 @@ export interface SyncChangeEvent {
   sourceDeviceId: string
   sequence: number
   actorId: string
+  actorRole: string
   occurredAtUtc: string
   entity: ProjectFlowCollectionName
   entityId: string
