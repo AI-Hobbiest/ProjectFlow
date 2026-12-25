@@ -140,6 +140,30 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
   })
 
+  it('treats an identical local Owner bootstrap snapshot from another device as a duplicate', async () => {
+    const SQL = await initSqlJs()
+    const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
+    const owner = {
+      id:'shared-owner-id',displayName:'ProjectFlow Owner',email:'owner@example.com',
+      workspaceRole:'Administrator' as const,workspaceRoles:['Administrator' as const],
+      status:'Active' as const,createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-01-01T00:00:00.000Z',
+    }
+    await store.users.insert(owner)
+    await store.configureSyncIdentity({hubId:'shared-hub',deviceId:'receiving-device',actorId:owner.id,actorRole:'Administrator'})
+    const snapshot=await store.listPendingSyncEvents()
+    expect(snapshot).toHaveLength(1)
+    const incoming={
+      ...snapshot[0].event,
+      eventId:'same-owner-event-from-sender',
+      sourceDeviceId:'sending-device',
+      sequence:1,
+    }
+    await expect(store.applyIncomingSyncEvent(incoming,'initial-owner-package')).resolves.toBe('duplicate')
+    await expect(store.listOpenSyncConflicts()).resolves.toHaveLength(0)
+    await expect(store.hasSyncReceipt('same-owner-event-from-sender')).resolves.toBe(true)
+    await store.close()
+  })
+
   it('applies encrypted-package event batches atomically with rollback on a late receipt conflict', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
