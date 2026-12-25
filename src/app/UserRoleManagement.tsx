@@ -43,7 +43,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
     setEmployees(await projectFlowStore.employees.list())
     const credentials = await Promise.all(userRows.map(async user => [user.id, await getActiveProjectFlowStore().getLocalCredentialByUserId(user.id)] as const))
-    setLocalCredentialUsernames(Object.fromEntries(credentials.filter((item): item is readonly [string, NonNullable<typeof item[1]>] => Boolean(item[1])).map(([id, credential]) => [id, credential.username])))
+    setLocalCredentialUsernames(Object.fromEntries(credentials.flatMap(([id, credential]) => credential ? [[id, credential.username]] : [])))
     if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
       setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
     }
