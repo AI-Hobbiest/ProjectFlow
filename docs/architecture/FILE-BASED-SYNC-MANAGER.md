@@ -156,3 +156,8 @@ The following remain outstanding before ProjectFlow can claim working multi-devi
 
 Until these are complete, the SQLite sync journal is a persistence foundation only. It does not yet provide an active end-to-end OneDrive/SharePoint synchronisation service. Do not use real corporate data or treat a package-file write as proof that a second device has received/applied the change.
 
+
+
+### Device signing-key storage
+
+The device signing private key is encrypted with a PBKDF2-derived AES-GCM wrapping key using a secret supplied separately by the installation administrator. Only ciphertext, salt, IV, KDF work factor and public key are stored in the local-only `projectflow_local_device_keys` SQLite table. This table is not included in sync snapshots, packages or backups intended for other devices. The wrapping secret is not persisted in SQLite or in the SharePoint/OneDrive hub. The same secret also derives the hub package-encryption key using a separate domain-separated salt.
