@@ -412,6 +412,42 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore {
     })
   }
 
+  async getLocalCredentialByUserId(userId: string): Promise<LocalCredentialRecord | undefined> {
+    if (!userId.trim()) return undefined
+    return this.withLock(() => {
+      this.ensureOpen()
+      const row = this.database.exec(
+        'SELECT user_id, username, password_salt, password_hash, password_algorithm, password_iterations, created_at_utc, updated_at_utc '
+        + 'FROM projectflow_local_credentials WHERE user_id = ? LIMIT 1',
+        [userId],
+      )[0]?.values[0]
+      return row ? {
+        userId: String(row[0]), username: String(row[1]), passwordSalt: String(row[2]),
+        passwordHash: String(row[3]), passwordAlgorithm: String(row[4]) as LocalCredentialRecord['passwordAlgorithm'],
+        passwordIterations: Number(row[5]), createdAtUtc: String(row[6]), updatedAtUtc: String(row[7]),
+      } : undefined
+    })
+  }
+
+  async removeLocalCredential(userId: string): Promise<void> {
+    if (!userId.trim()) return
+    await this.withLock(async () => {
+      this.ensureOpen()
+      this.database.run('BEGIN IMMEDIATE')
+      let committed = false
+      try {
+        this.database.run('DELETE FROM projectflow_local_credentials WHERE user_id = ?', [userId])
+        this.database.run('COMMIT')
+        committed = true
+        await this.persistAtomically()
+      } catch (error) {
+        if (committed) await this.restoreLastPersistedDatabase(error)
+        else { try { this.database.run('ROLLBACK') } catch { /* preserve original error */ } }
+        throw error
+      }
+    })
+  }
+
   async verifyIntegrity(): Promise<string[]> {
     return this.withLock(() => {
       this.ensureOpen()
