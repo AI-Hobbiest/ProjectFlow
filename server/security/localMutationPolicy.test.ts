@@ -78,6 +78,28 @@ describe('local transaction mutation authorization',()=>{
     })).toThrow(RoleNotAssignedError)
   })
 
+  it('rejects workspace roles from project memberships',()=>{
+    expect(()=>authorizeLocalCollectionMutation({
+      collection:'memberships',action:'insert',
+      record:{id:'bad-member',projectId:'project-a',userId:user.id,role:'Administrator'},
+      user,ownerUserId:ownerId,context:assignedContext(),
+    })).toThrow(RoleNotAssignedError)
+  })
+
+  it('keeps ordinary audit history append-only',()=>{
+    expect(()=>authorizeLocalCollectionMutation({
+      collection:'audit',action:'update',
+      record:{id:'audit-a',projectId:'project-a',type:'Audit',description:'Changed'},
+      existing:{id:'audit-a',projectId:'project-a',type:'Audit',description:'Original'},
+      user,ownerUserId:ownerId,context:assignedContext(),
+    })).toThrow(RoleNotAssignedError)
+    expect(()=>authorizeLocalCollectionMutation({
+      collection:'audit',action:'remove',
+      existing:{id:'audit-a',projectId:'project-a',type:'Audit'},
+      user,ownerUserId:ownerId,context:assignedContext(),
+    })).toThrow(RoleNotAssignedError)
+  })
+
   it('requires the Owner context to administer role-module configuration',()=>{
     expect(()=>authorizeLocalCollectionMutation({
       collection:'audit',action:'insert',
