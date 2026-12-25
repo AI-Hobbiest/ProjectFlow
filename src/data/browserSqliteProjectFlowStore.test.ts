@@ -52,7 +52,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
     await store.close()
 
     const fileDatabase = new SQL.Database(handle.bytes)
-    expect(fileDatabase.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(3)
+    expect(fileDatabase.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(4)
     expect(fileDatabase.exec('SELECT COUNT(*) FROM projectflow_entities WHERE collection = ?', ['projects'])[0]?.values[0]?.[0]).toBe(1)
     fileDatabase.close()
 
