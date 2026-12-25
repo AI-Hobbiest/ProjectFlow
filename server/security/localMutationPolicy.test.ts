@@ -16,6 +16,7 @@ const user:WorkspaceUser={
 }
 const memberships:ProjectAssignment[]=[
   {id:'member-a',projectId:'project-a',userId:user.id,role:'Project Manager',active:true,createdAt:'',updatedAt:''},
+  {id:'member-c',projectId:'project-a',userId:user.id,role:'Team Member',active:true,createdAt:'',updatedAt:''},
   {id:'member-b',projectId:'project-b',userId:'team-user',role:'Team Member',active:true,createdAt:'',updatedAt:''},
 ]
 const assignedContext=()=>resolveServerAccessContext(user,memberships,ownerId,'Project Manager')
