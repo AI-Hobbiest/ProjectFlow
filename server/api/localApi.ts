@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
-import type { ProjectFlowDataStore, ProjectFlowCollectionName } from '../../src/data/storageContracts'
+import type { ProjectFlowDataStore } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { PROJECTFLOW_COLLECTIONS } from '../../src/data/storageContracts'
 import { normalizeUsername, verifyLocalPassword } from '../auth/localPassword'
@@ -18,7 +18,7 @@ import { validateLocalRequest, LOCAL_API_HOST } from '../security/requestGuards'
 import { acquireLocalRuntimeLock } from '../runtime/instanceLock'
 import { authorizeLocalCollectionMutation } from '../security/localMutationPolicy'
 import type { NodeProjectFlowSyncService } from '../sync/nodeProjectFlowSyncService'
-import type { EntityStore, ProjectFlowCollectionName } from '../../src/data/storageContracts'
+import type { EntityStore, ProjectFlowCollectionName, ProjectFlowLocalCredentialStore, ProjectFlowSyncStore } from '../../src/data/storageContracts'
 
 const MAX_BODY_BYTES = 1024 * 1024
 
@@ -149,7 +149,7 @@ function requireCsrf(request: IncomingMessage, session: NonNullable<ReturnType<t
 }
 
 export interface StartLocalApiOptions {
-  dataStore: ProjectFlowDataStore
+  dataStore: ProjectFlowDataStore & ProjectFlowLocalCredentialStore & ProjectFlowSyncStore & { databasePath?: string }
   credentialStore: SqliteLocalCredentialStore
   port?: number
   lockPath: string
@@ -366,7 +366,6 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         if (!Array.isArray(operations) || operations.length < 1 || operations.length > 1000) {
           throw new HttpError(400, 'A transaction must contain between 1 and 1,000 operations.')
         }
-        const suppliedCsrf = request.headers['x-projectflow-csrf']
         const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
         if (!activeSession) throw new HttpError(401, 'Sign in is required.')
         requireCsrf(request, activeSession)
@@ -392,7 +391,9 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           const action = String(item.action ?? '')
           if (!PROJECTFLOW_COLLECTIONS.includes(collection)) throw new HttpError(400, 'Transaction operation ' + index + ' contains an unknown collection.')
           if (!['insert','upsert','update','remove'].includes(action)) throw new HttpError(400, 'Transaction operation ' + index + ' contains an unsupported action.')
-          return { collection, action, record: item.record, id: item.id, changes: item.changes, ids: item.ids }
+          const record = item.record && typeof item.record === 'object' && !Array.isArray(item.record) ? item.record as Record<string,unknown> : undefined
+          const changes = item.changes && typeof item.changes === 'object' && !Array.isArray(item.changes) ? item.changes as Record<string,unknown> : undefined
+          return { collection, action, record, id: item.id, changes, ids: item.ids }
         })
 
         const expanded: Array<{ collection: ProjectFlowCollectionName; action: 'insert'|'upsert'|'update'|'remove'; record?: Record<string,unknown>; id?: string; changes?: Record<string,unknown> }> = []
@@ -533,7 +534,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const folder = resolve(hubFolderPath)
         const info = await stat(folder).catch(() => undefined)
         if (!info?.isDirectory()) throw new HttpError(400, 'The selected sync folder does not exist or is not a directory.')
-        const databasePath = (options.dataStore as unknown as {databasePath?:string}).databasePath
+        const databasePath = options.dataStore.databasePath
         if (databasePath && (folder === resolve(databasePath) || folder.startsWith(resolve(databasePath) + sep) || resolve(databasePath).startsWith(folder + sep))) {
           throw new HttpError(400, 'The active SQLite data directory and sync exchange folder must remain separate.')
         }
@@ -553,7 +554,6 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
       if (method === 'POST' && url.pathname === '/api/v1/sync/run') {
         const session = parseCookieSession(request, sessions)
         if (!session) throw new HttpError(401, 'Sign in is required.')
-        const body = await readJson(request)
         const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
         if (!activeSession) throw new HttpError(401, 'Sign in is required.')
         requireCsrf(request, activeSession)
