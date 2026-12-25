@@ -14,6 +14,7 @@ export interface SyncChangeEvent {
   sequence: number
   actorId: string
   actorRole: string
+  projectId?: string
   occurredAtUtc: string
   entity: ProjectFlowCollectionName
   entityId: string
