@@ -1,3 +1,4 @@
+import type { WorkspaceUser } from '../domain/workspaceUser'
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js'
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import {
