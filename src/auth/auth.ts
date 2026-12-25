@@ -3,6 +3,7 @@ import type { WorkspaceUser } from '../domain/workspaceUser'
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import type { LocalCredentialRecord } from '../data/sqliteMigrations'
 import { normalizeProjectFlowUsername } from '../data/sqliteMigrations'
+import { isLocalProjectFlowRuntime, localProjectFlowRequest, setLocalProjectFlowCsrfToken, setLocalProjectFlowRole } from '../data/localApiProjectFlowStore'
 
 export interface AuthAccount {
   username: string
@@ -62,6 +63,10 @@ async function verifyPassword(password: string, credential: LocalCredentialRecor
 }
 
 export async function isUsernameAvailable(username: string): Promise<boolean> {
+  if (isLocalProjectFlowRuntime()) {
+    const result = await localProjectFlowRequest<{available:boolean}>('/api/v1/auth/username-available?username=' + encodeURIComponent(username))
+    return result.available
+  }
   const existing = await getActiveProjectFlowStore().getLocalCredentialByUsername(username)
   return !existing
 }
@@ -106,6 +111,17 @@ function accountFromProfile(user: WorkspaceUser, username: string): AuthAccount 
 }
 
 export async function authenticate(username: string, password: string): Promise<AuthAccount> {
+  if (isLocalProjectFlowRuntime()) {
+    const result = await localProjectFlowRequest<{account:AuthAccount;csrfToken:string}>('/api/v1/auth/login', {
+      method:'POST',
+      body:JSON.stringify({username,password}),
+    })
+    setLocalProjectFlowCsrfToken(result.csrfToken)
+    const role = result.account.workspaceRoles?.[0] ?? result.account.workspaceRole ?? 'Viewer'
+    setLocalProjectFlowRole(role)
+    getSessionStorage()?.setItem(SESSION_KEY, JSON.stringify({ username:result.account.username, userId:result.account.userId }))
+    return result.account
+  }
   const store = getActiveProjectFlowStore()
   const normalized = normalizeProjectFlowUsername(username)
   const credential = await store.getLocalCredentialByUsername(normalized)
@@ -119,6 +135,18 @@ export async function authenticate(username: string, password: string): Promise<
 }
 
 export async function restoreSession(): Promise<AuthAccount | null> {
+  if (isLocalProjectFlowRuntime()) {
+    try {
+      const result = await localProjectFlowRequest<{account:AuthAccount;csrfToken:string}>('/api/v1/auth/me')
+      setLocalProjectFlowCsrfToken(result.csrfToken)
+      const role = result.account.workspaceRoles?.[0] ?? result.account.workspaceRole ?? 'Viewer'
+      setLocalProjectFlowRole(role)
+      return result.account
+    } catch {
+      setLocalProjectFlowCsrfToken('')
+      return null
+    }
+  }
   const sessionStore = getSessionStorage()
   if (!sessionStore) return null
   const raw = sessionStore.getItem(SESSION_KEY)
@@ -144,5 +172,10 @@ export async function restoreSession(): Promise<AuthAccount | null> {
 }
 
 export function endSession(): void {
+  if (isLocalProjectFlowRuntime()) {
+    void localProjectFlowRequest('/api/v1/auth/logout', { method:'POST', body:JSON.stringify({}) })
+      .catch(() => undefined)
+    setLocalProjectFlowCsrfToken('')
+  }
   getSessionStorage()?.removeItem(SESSION_KEY)
 }
