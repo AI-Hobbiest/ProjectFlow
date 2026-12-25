@@ -1,4 +1,5 @@
 import type { WorkspaceRole } from '../domain/accessControl'
+import type { WorkspaceUser } from '../domain/workspaceUser'
 import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 import type { LocalCredentialRecord } from '../data/sqliteMigrations'
 import { normalizeProjectFlowUsername } from '../data/sqliteMigrations'
@@ -64,10 +65,7 @@ export async function setLocalPassword(
   })
 }
 
-function accountFromProfile(
-  user: NonNullable<Awaited<ReturnType<ReturnType<typeof getActiveProjectFlowStore>['users']['getById']>>>,
-  username: string,
-): AuthAccount {
+function accountFromProfile(user: WorkspaceUser, username: string): AuthAccount {
   return {
     username,
     userId: user.id,
