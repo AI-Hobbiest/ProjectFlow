@@ -1,4 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, resolve, sep } from 'node:path'
 import type { ProjectFlowDataStore, ProjectFlowCollectionName } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { PROJECTFLOW_COLLECTIONS } from '../../src/data/storageContracts'
@@ -14,8 +16,11 @@ import {
 } from '../security/localAccessPolicy'
 import { validateLocalRequest, LOCAL_API_HOST } from '../security/requestGuards'
 import { acquireLocalRuntimeLock } from '../runtime/instanceLock'
+import { authorizeLocalCollectionMutation } from '../security/localMutationPolicy'
+import type { NodeProjectFlowSyncService } from '../sync/nodeProjectFlowSyncService'
+import type { EntityStore, ProjectFlowCollectionName } from '../../src/data/storageContracts'
 
-const MAX_BODY_BYTES = 16 * 1024
+const MAX_BODY_BYTES = 1024 * 1024
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -81,6 +86,57 @@ function publicOwnerAccount(user: WorkspaceUser, username: string) {
   }
 }
 
+const CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
+}
+
+async function serveLocalApplication(
+  request: IncomingMessage,
+  response: ServerResponse,
+  rootDirectory: string,
+): Promise<void> {
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+  const requestedPath = decodeURIComponent(url.pathname)
+  const candidate = resolve(rootDirectory, '.' + requestedPath)
+  const root = resolve(rootDirectory)
+  const safePath = candidate === root || candidate.startsWith(root + sep)
+  let filePath = safePath ? candidate : resolve(root, 'index.html')
+  try {
+    const info = await stat(filePath)
+    if (info.isDirectory()) filePath = resolve(filePath, 'index.html')
+  } catch {
+    filePath = resolve(root, 'index.html')
+  }
+  const bytes = await readFile(filePath)
+  response.writeHead(200, {
+    'Content-Type': CONTENT_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
+    'Cache-Control': filePath.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+  })
+  if (request.method === 'HEAD') response.end()
+  else response.end(bytes)
+}
+
+function rowRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+}
+
 function parseCookieSession(request: IncomingMessage, sessions: LocalSessionManager) {
   return sessions.get(readSessionCookie(request.headers.cookie))
 }
@@ -97,6 +153,8 @@ export interface StartLocalApiOptions {
   credentialStore: SqliteLocalCredentialStore
   port?: number
   lockPath: string
+  staticDirectory?: string
+  syncService?: NodeProjectFlowSyncService
 }
 
 export interface RunningLocalApi {
@@ -169,6 +227,11 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
       const origin = 'http://' + LOCAL_API_HOST + ':' + port
       const url = new URL(request.url ?? '/', origin)
       const method = request.method ?? 'GET'
+
+      if (options.staticDirectory && (method === 'GET' || method === 'HEAD') && !url.pathname.startsWith('/api/')) {
+        await serveLocalApplication(request, response, options.staticDirectory)
+        return
+      }
 
       if (method === 'GET' && url.pathname === '/api/v1/health') {
         sendJson(response, 200, { status: 'ok', localOnly: true })
@@ -292,6 +355,217 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         } else {
           sendJson(response, 200, { records: allowedRows })
         }
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/transactions') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const operations = body.operations
+        if (!Array.isArray(operations) || operations.length < 1 || operations.length > 1000) {
+          throw new HttpError(400, 'A transaction must contain between 1 and 1,000 operations.')
+        }
+        const suppliedCsrf = request.headers['x-projectflow-csrf']
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
+        const assignments = await options.dataStore.memberships.list()
+        const requestedRole = request.headers['x-projectflow-active-role']
+        if (Array.isArray(requestedRole)) throw new HttpError(400, 'Only one active role may be selected.')
+        let context
+        try {
+          context = resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
+        } catch (error) {
+          if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
+          throw error
+        }
+        if (options.syncService) {
+          await options.syncService.setActorContext(session.userId, (requestedRole || context.workspaceRole || context.activeProjectRole) as never)
+        }
+
+        const parsed = operations.map((value, index) => {
+          const item = rowRecord(value)
+          const collection = item.collection as ProjectFlowCollectionName
+          const action = String(item.action ?? '')
+          if (!PROJECTFLOW_COLLECTIONS.includes(collection)) throw new HttpError(400, 'Transaction operation ' + index + ' contains an unknown collection.')
+          if (!['insert','upsert','update','remove'].includes(action)) throw new HttpError(400, 'Transaction operation ' + index + ' contains an unsupported action.')
+          return { collection, action, record: item.record, id: item.id, changes: item.changes, ids: item.ids }
+        })
+
+        const expanded: Array<{ collection: ProjectFlowCollectionName; action: 'insert'|'upsert'|'update'|'remove'; record?: Record<string,unknown>; id?: string; changes?: Record<string,unknown> }> = []
+        for (const item of parsed) {
+          if (item.action === 'remove' && Array.isArray(item.ids)) {
+            for (const id of item.ids) expanded.push({ collection:item.collection, action:'remove', id:String(id) })
+          } else {
+            expanded.push({ ...item, action:item.action as 'insert'|'upsert'|'update'|'remove', record:item.record as Record<string,unknown>|undefined, id:typeof item.id==='string'?item.id:undefined, changes:item.changes as Record<string,unknown>|undefined })
+          }
+        }
+        if (expanded.length > 1000) throw new HttpError(400, 'A transaction cannot exceed 1,000 expanded operations.')
+
+        for (const item of expanded) {
+          const collectionStore = options.dataStore[item.collection] as EntityStore<{id:string}>
+          const existing = item.id ? await collectionStore.getById(item.id) : item.record?.id ? await collectionStore.getById(String(item.record.id)) : undefined
+          if ((item.action === 'update' || item.action === 'remove') && !existing) {
+            throw new HttpError(404, 'A transaction record does not exist or is not accessible.')
+          }
+          if (existing) {
+            const visible = filterAuthorizedCollectionRows(item.collection, [existing], user, assignments, ownerUserId, requestedRole)
+            if (!visible.length) throw new HttpError(404, 'A transaction record does not exist or is not accessible.')
+          }
+          let nextRecord = item.record
+          if (item.action === 'update') {
+            nextRecord = { ...rowRecord(existing), ...rowRecord(item.changes), id: item.id }
+          }
+          if (item.action === 'insert' && !item.record) throw new HttpError(400, 'Insert operations require a record.')
+          if ((item.action === 'insert' || item.action === 'upsert') && (!item.record || typeof item.record.id !== 'string' || !item.record.id.trim())) {
+            throw new HttpError(400, 'Insert and upsert operations require a record with an ID.')
+          }
+          authorizeLocalCollectionMutation({
+            collection: item.collection,
+            action: item.action,
+            record: nextRecord,
+            existing,
+            user,
+            ownerUserId,
+            context,
+          })
+        }
+
+        const collections = [...new Set(expanded.map(item => item.collection))]
+        await options.dataStore.transaction(collections, async () => {
+          for (const item of expanded) {
+            const collectionStore = options.dataStore[item.collection] as EntityStore<{id:string}>
+            if (item.action === 'insert') await collectionStore.insert(item.record as {id:string})
+            else if (item.action === 'upsert') await collectionStore.upsert(item.record as {id:string})
+            else if (item.action === 'update') await collectionStore.update(item.id as string, item.changes as never)
+            else await collectionStore.remove(item.id as string)
+          }
+        })
+        sendJson(response, 200, { applied: expanded.length })
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/local-credentials') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const suppliedCsrf = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!suppliedCsrf) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, suppliedCsrf)
+        const actor = await options.dataStore.users.getById(session.userId)
+        if (!actor || actor.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
+        const assignments = await options.dataStore.memberships.list()
+        const requestedRole = request.headers['x-projectflow-active-role']
+        const context = resolveServerAccessContext(actor, assignments, ownerUserId, requestedRole)
+        if (context.workspaceRole !== 'Administrator' || context.activeProjectRole) throw new HttpError(403, 'Only the ProjectFlow Owner can enrol local credentials.')
+        const credential = {
+          userId: String(body.userId ?? ''),
+          username: String(body.username ?? '').trim(),
+          passwordSalt: String(body.passwordSalt ?? ''),
+          passwordHash: String(body.passwordHash ?? ''),
+          passwordAlgorithm: body.passwordAlgorithm,
+          passwordIterations: Number(body.passwordIterations),
+          createdAtUtc: String(body.createdAtUtc ?? new Date().toISOString()),
+          updatedAtUtc: String(body.updatedAtUtc ?? new Date().toISOString()),
+        }
+        if (!credential.userId || !credential.username || !/^[a-f0-9]{32}$/i.test(credential.passwordSalt)
+          || !/^[a-f0-9]{64}$/i.test(credential.passwordHash) || credential.passwordAlgorithm !== 'PBKDF2-SHA-256'
+          || !Number.isSafeInteger(credential.passwordIterations) || credential.passwordIterations < 100000 || credential.passwordIterations > 2000000) {
+          throw new HttpError(400, 'A valid PBKDF2-SHA-256 local credential is required.')
+        }
+        if (!options.dataStore.upsertLocalCredential) throw new HttpError(501, 'This local runtime does not support local credential enrolment.')
+        await options.dataStore.upsertLocalCredential(credential)
+        sendJson(response, 200, { saved: true })
+        return
+      }
+
+      if (method === 'GET' && url.pathname === '/api/v1/sync/status') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const identity = await options.dataStore.getSyncIdentity()
+        const [lastSuccess, lastError, lastCycle, pending, savedConfig] = await Promise.all([
+          options.dataStore.getSyncMetadata('sync:last-successful-at-utc'),
+          options.dataStore.getSyncMetadata('sync:last-error'),
+          options.dataStore.getSyncMetadata('sync:last-cycle-result'),
+          options.dataStore.listPendingSyncEvents(5000),
+          options.dataStore.getSyncMetadata('sync:local-config'),
+        ])
+        sendJson(response, 200, {
+          configured: Boolean(identity),
+          identity,
+          lastSuccessfulAtUtc: lastSuccess ?? null,
+          lastError: lastError ?? null,
+          lastCycle: lastCycle ?? null,
+          pendingOutgoing: pending.length,
+          savedConfig: savedConfig ?? null,
+          serviceRunning: Boolean(options.syncService && identity),
+        })
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/sync/configure') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const ownerSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!ownerSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, ownerSession)
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
+        const assignments = await options.dataStore.memberships.list()
+        const requestedRole = request.headers['x-projectflow-active-role']
+        const context = resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
+        if (user.id !== ownerUserId || context.workspaceRole !== 'Administrator' || context.activeProjectRole) {
+          throw new HttpError(403, 'Only the immutable ProjectFlow Owner can configure the local sync hub.')
+        }
+        if (!options.syncService) throw new HttpError(501, 'The local Node sync service is not available.')
+        const hubId = String(body.hubId ?? '').trim()
+        const hubFolderPath = String(body.hubFolderPath ?? '').trim()
+        const sharedSecret = String(body.sharedSecret ?? '')
+        const deviceKeySecret = String(body.deviceKeySecret ?? '')
+        const deviceName = String(body.deviceName ?? 'ProjectFlow local device').trim()
+        if (!hubId || hubId.length > 120 || !hubFolderPath || sharedSecret.length < 24 || deviceKeySecret.length < 24 || deviceName.length > 100) {
+          throw new HttpError(400, 'Provide a hub ID, an existing OneDrive/SharePoint sync-folder path, device name and both 24-character secrets.')
+        }
+        const folder = resolve(hubFolderPath)
+        const info = await stat(folder).catch(() => undefined)
+        if (!info?.isDirectory()) throw new HttpError(400, 'The selected sync folder does not exist or is not a directory.')
+        const databasePath = (options.dataStore as unknown as {databasePath?:string}).databasePath
+        if (databasePath && (folder === resolve(databasePath) || folder.startsWith(resolve(databasePath) + sep) || resolve(databasePath).startsWith(folder + sep))) {
+          throw new HttpError(400, 'The active SQLite data directory and sync exchange folder must remain separate.')
+        }
+        const config = { hubId, hubFolderPath: folder, deviceName }
+        await options.syncService.configure({
+          ...config,
+          sharedSecret,
+          deviceKeySecret,
+          actorId: session.userId,
+          actorRole: context.workspaceRole ?? context.activeProjectRole ?? 'Administrator',
+        })
+        await options.dataStore.setSyncMetadata('sync:local-config', config)
+        sendJson(response, 200, { configured: true, config })
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/sync/run') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const body = await readJson(request)
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.status !== 'Active') throw new HttpError(401, 'The account is inactive or no longer exists.')
+        const assignments = await options.dataStore.memberships.list()
+        const requestedRole = request.headers['x-projectflow-active-role']
+        const context = resolveServerAccessContext(user, assignments, ownerUserId, requestedRole)
+        if (!options.syncService) throw new HttpError(501, 'The local Node sync service is not available.')
+        await options.syncService.setActorContext(session.userId, (context.workspaceRole ?? context.activeProjectRole ?? 'Viewer') as never)
+        await options.syncService.runNow()
+        sendJson(response, 200, { completed: true })
         return
       }
 
