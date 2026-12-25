@@ -97,18 +97,20 @@ export async function importLegacyProjectFlowAccounts(
         workspaceRoles: mergedRoles, status: account.status,
         createdAt: account.createdAt, updatedAt: now,
       }
-      await store.users.upsert(user)
-      if (existing) report.userProfilesUpdated += 1
-      else report.userProfilesCreated += 1
       if (!existingCredential) {
-        await store.upsertLocalCredential({
+        await store.upsertLocalUserAndCredential(user, {
           userId: account.userId, username: account.username,
           passwordSalt: account.salt, passwordHash: account.passwordHash,
           passwordAlgorithm: 'PBKDF2-SHA-256', passwordIterations: directory.iterations,
           createdAtUtc: account.createdAt, updatedAtUtc: now,
         })
         report.importedCredentials += 1
-      } else report.existingCredentialsPreserved += 1
+      } else {
+        await store.users.upsert(user)
+        report.existingCredentialsPreserved += 1
+      }
+      if (existing) report.userProfilesUpdated += 1
+      else report.userProfilesCreated += 1
       if (user.status === 'Inactive') report.inactiveAccounts += 1
   }
   if (report.existingCredentialsPreserved) {
