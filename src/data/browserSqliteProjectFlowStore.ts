@@ -607,12 +607,12 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
 
   async configureSyncIdentity(identity: {hubId:string;deviceId:string;actorId:string;deviceName?:string}): Promise<number> {
     if (![identity.hubId,identity.deviceId,identity.actorId].every(value=>value.trim())) throw new Error('A sync identity requires a hub, device and actor ID.')
-    return this.withSyncWrite(()=>{
+    return this.withSyncWrite(async()=>{
       const existing=this.syncMetadataValue<{hubId?:string;deviceId?:string}>('identity')
       if(existing&&(existing.hubId!==identity.hubId||existing.deviceId!==identity.deviceId)) throw new Error('This SQLite database is already bound to a different sync hub or device.')
       this.setSyncMetadataValue('identity',{hubId:identity.hubId,deviceId:identity.deviceId,actorId:identity.actorId,deviceName:identity.deviceName??identity.deviceId})
-      return 0
-    },true).then(async()=>this.withSyncRead(()=>Number(this.syncMetadataValue<number>('device-sequence:'+identity.deviceId)??0)))
+      return this.captureSyncSnapshot()
+    })
   }
 
   async getSyncIdentity(): Promise<{hubId:string;deviceId:string;actorId:string;deviceName:string}|undefined> {
