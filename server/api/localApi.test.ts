@@ -215,6 +215,33 @@ describe('loopback local API', () => {
     expect((await me.json() as { account: Record<string, unknown> }).account.isOwner).toBe(true)
   })
 
+  it('does not expose local username availability to unauthenticated or non-owner users', async () => {
+    const anonymous=await request('/api/v1/auth/username-available?username=owner')
+    expect(anonymous.status).toBe(401)
+
+    const now=new Date().toISOString()
+    const member:WorkspaceUser={
+      id:'username-probe-user',displayName:'Username Probe',email:'username.probe@example.com',
+      workspaceRole:null,workspaceRoles:[],status:'Active',createdAt:now,updatedAt:now,
+    }
+    await dataStore.users.insert(member)
+    const digest=await hashLocalPassword('username probe password')
+    await dataStore.upsertLocalCredential({
+      userId:member.id,username:'username.probe',passwordSalt:digest.saltHex,
+      passwordHash:digest.passwordHashHex,passwordAlgorithm:'PBKDF2-SHA-256',
+      passwordIterations:digest.iterations,createdAtUtc:now,updatedAtUtc:now,
+    })
+    const login=await request('/api/v1/auth/login',{
+      method:'POST',headers:{'Content-Type':'application/json',Origin:api.origin},
+      body:JSON.stringify({username:'username.probe',password:'username probe password'}),
+    })
+    const cookie=(login.headers.get('set-cookie')??'').split(';')[0]
+    const denied=await request('/api/v1/auth/username-available?username=owner',{
+      headers:{Origin:api.origin,Cookie:cookie},
+    })
+    expect(denied.status).toBe(403)
+  })
+
   it('requires authentication for collection reads and validates Owner role selection server-side', async () => {
     expect((await request('/api/v1/collections/projects')).status).toBe(401)
     const login = await loginOwner()
