@@ -82,7 +82,7 @@ describe('ProjectFlow SQLite schema migrations', () => {
 
     expect(() => migrateProjectFlowSqliteSchema(database, { isNewDatabase: false })).toThrow('migration to version 3 failed')
     expect(database.exec('PRAGMA user_version')[0]?.values[0]?.[0]).toBe(2)
-    expect(database.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='projectflow_schema_migrations'")[0]?.values).toHaveLength(0)
+    expect(database.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='projectflow_schema_migrations'")[0]?.values ?? []).toHaveLength(0)
     database.close()
   })
 
