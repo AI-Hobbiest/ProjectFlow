@@ -328,6 +328,19 @@ describe('loopback local API', () => {
     await expect(dataStore.projects.getById('local-api-other-project')).resolves.toMatchObject({name:'Local API Project local-api-other-project'})
   })
 
+  it('provisions a workspace profile and its local credential together', async () => {
+    const {cookie,csrfToken}=await authenticatedOwnerContext(request,api.origin)
+    const now=new Date().toISOString()
+    const user={id:'local-user-a',displayName:'Local User A',email:'local-user-a@example.com',workspaceRole:'PMO',workspaceRoles:['PMO'],status:'Active',createdAt:now,updatedAt:now}
+    const credential={userId:user.id,username:'local.user.a',passwordSalt:'11223344556677889900aabbccddeeff',passwordHash:'b'.repeat(64),passwordAlgorithm:'PBKDF2-SHA-256',passwordIterations:600000,createdAtUtc:now,updatedAtUtc:now}
+    const created=await request('/api/v1/local-users',{method:'POST',headers:{'Content-Type':'application/json',Origin:api.origin,Cookie:cookie,'x-projectflow-csrf':csrfToken,'x-projectflow-active-role':'Administrator'},body:JSON.stringify({user,credential})})
+    expect(created.status).toBe(200)
+    await expect(dataStore.users.getById(user.id)).resolves.toMatchObject({displayName:user.displayName,workspaceRole:'PMO'})
+    await expect(dataStore.getLocalCredentialByUserId(user.id)).resolves.toMatchObject({username:credential.username,passwordHash:credential.passwordHash})
+    const duplicate=await request('/api/v1/local-users',{method:'POST',headers:{'Content-Type':'application/json',Origin:api.origin,Cookie:cookie,'x-projectflow-csrf':csrfToken,'x-projectflow-active-role':'Administrator'},body:JSON.stringify({user,credential:{...credential,username:'another.name'}})})
+    expect(duplicate.status).toBe(409)
+    await expect(dataStore.getLocalCredentialByUsername('another.name')).resolves.toBeUndefined()
+  })
   it('rejects logout without the session CSRF token', async () => {
     const login = await loginOwner()
     const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]
