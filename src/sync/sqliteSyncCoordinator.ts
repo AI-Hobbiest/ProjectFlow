@@ -1,5 +1,5 @@
 import type { ProjectFlowSyncStore, ProjectFlowTrustedSyncDevice } from '../data/storageContracts'
-import type { EncryptedSyncPackage, SyncChangeEvent, SyncPackageAcknowledgement } from './syncProtocol'
+import type { EncryptedSyncPackage, SyncChangeEvent } from './syncProtocol'
 import {
   decryptSyncPackage,
   encryptSyncPackage,
@@ -48,11 +48,6 @@ function cryptoProviderOf(options: SqliteSyncCoordinatorOptions): Crypto {
   const provider = options.cryptoProvider ?? globalThis.crypto
   if (!provider?.subtle || !provider.randomUUID) throw new Error('Web Crypto with secure random support is required for ProjectFlow sync.')
   return provider
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Stored synchronisation metadata is damaged.')
-  return value as Record<string, unknown>
 }
 
 function isOutboundEntry(value: unknown): value is OutboundPackageIndexEntry {
@@ -118,10 +113,6 @@ export class SqliteSyncCoordinator implements SyncCycleRunner {
     return result
   }
 
-  private async countPackagesAcknowledgedByDevice(deviceId: string): Promise<number> {
-    return (await this.options.hub.listAcknowledgements())
-      .filter(ref => ref.acknowledgingDeviceId === deviceId).length
-  }
 
   private async loadOutboundIndex(): Promise<OutboundPackageIndexEntry[]> {
     const stored = await this.options.store.getSyncMetadata<unknown[]>(OUTBOUND_INDEX_KEY) ?? []
