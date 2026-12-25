@@ -343,6 +343,29 @@ describe('ProjectFlow SQLite sync journal', () => {
     await store.close()
   })
 
+  it('publishes an accepted conflict resolution as a new outgoing revision', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({hubId:'hub-conflict',deviceId:'device-local',actorId:'local-user',actorRole:'Administrator'})
+    const local = {id:'conflict-project',name:'Local project',code:'CONFLICT-1',objective:'local',
+      sponsor:'',deliveryOwner:'Owner',methodology:'Hybrid',startDate:'2026-01-01',targetDate:'2026-12-31',
+      priority:'High',status:'Active',health:'Not Assessed',createdAt:'2026-12-25T00:00:00.000Z',updatedAt:'2026-12-25T00:00:00.000Z'}
+    await store.projects.insert(local)
+    const before = await store.listPendingSyncEvents()
+    const incoming = event({
+      eventId:'incoming-conflict-event',sourceDeviceId:'remote-device',sequence:1,
+      entity:'projects',entityId:local.id,projectId:local.id,operation:'upsert',
+      baseRevision:0,revision:2,record:{...local,name:'Remote resolution',objective:'remote'},
+    })
+    await expect(store.applyIncomingSyncEvent(incoming,'conflict-package')).resolves.toBe('conflict')
+    const conflicts = await store.listOpenSyncConflicts()
+    expect(conflicts).toHaveLength(1)
+    await store.resolveSyncConflict(conflicts[0].conflictId,'accept-incoming')
+    const after = await store.listPendingSyncEvents()
+    expect(after.length).toBeGreaterThan(before.length)
+    expect(after.some(item=>item.event.entityId===local.id && item.event.record?.name==='Remote resolution')).toBe(true)
+    await store.close()
+  })
+
   it('turns revision mismatches into conflicts without overwriting local data', async () => {
     const { store } = await createStore()
     await store.projects.insert(sampleProject())
