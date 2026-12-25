@@ -625,8 +625,20 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
   async upsertLocalDeviceKeyRecord(record: ProjectFlowLocalDeviceKeyRecord): Promise<void> {
     this.ensureLocalDeviceKeyTable()
     await this.withSyncWrite(async () => {
-      this.database.prepare('INSERT INTO projectflow_local_device_keys(hub_id,device_id,device_name,signer_key_id,signing_public_key_spki_base64,encrypted_private_key_base64,wrapping_salt_base64,wrapping_iv_base64,wrapping_iterations,created_at_utc,updated_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(hub_id) DO UPDATE SET device_id=excluded.device_id,device_name=excluded.device_name,signer_key_id=excluded.signer_key_id,signing_public_key_spki_base64=excluded.signing_public_key_spki_base64,encrypted_private_key_base64=excluded.encrypted_private_key_base64,wrapping_salt_base64=excluded.wrapping_salt_base64,wrapping_iv_base64=excluded.wrapping_iv_base64,wrapping_iterations=excluded.wrapping_iterations,updated_at_utc=excluded.updated_at_utc')
-        .run(record.hubId,record.deviceId,record.deviceName,record.signerKeyId,record.signingPublicKeySpkiBase64,record.encryptedPrivateKeyBase64,record.wrappingSaltBase64,record.wrappingIvBase64,record.wrappingIterations,record.createdAtUtc,record.updatedAtUtc)
+      this.database.run(
+        'INSERT INTO projectflow_local_device_keys '
+        + '(hub_id, device_id, device_name, signer_key_id, signing_public_key_spki_base64, '
+        + 'encrypted_private_key_base64, wrapping_salt_base64, wrapping_iv_base64, wrapping_iterations, created_at_utc, updated_at_utc) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        + 'ON CONFLICT(hub_id) DO UPDATE SET device_id=excluded.device_id, device_name=excluded.device_name, '
+        + 'signer_key_id=excluded.signer_key_id, signing_public_key_spki_base64=excluded.signing_public_key_spki_base64, '
+        + 'encrypted_private_key_base64=excluded.encrypted_private_key_base64, wrapping_salt_base64=excluded.wrapping_salt_base64, '
+        + 'wrapping_iv_base64=excluded.wrapping_iv_base64, wrapping_iterations=excluded.wrapping_iterations, '
+        + 'updated_at_utc=excluded.updated_at_utc',
+        [record.hubId, record.deviceId, record.deviceName, record.signerKeyId, record.signingPublicKeySpkiBase64,
+          record.encryptedPrivateKeyBase64, record.wrappingSaltBase64, record.wrappingIvBase64, record.wrappingIterations,
+          record.createdAtUtc, record.updatedAtUtc],
+      )
     }, false)
   }
 
@@ -1183,9 +1195,11 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
           this.database.run('DELETE FROM projectflow_entities WHERE collection = ? AND id = ?', [collection, entityId])
         }
 
-        const chosenPayloadJson = chosenPayload ? JSON.stringify(chosenPayload) : undefined
-        const payloadHash = chosenPayloadJson
-          ? createHash('sha256').update(chosenPayloadJson).digest('hex')
+        // Keep the old local snapshot as the comparison baseline. The enclosing
+        // sync write then captures the chosen version as a new local revision.
+        const localDeleted = !localPayloadJson
+        const payloadHash = localPayloadJson
+          ? createHash('sha256').update(localPayloadJson).digest('hex')
           : createHash('sha256').update('deleted:' + collection + ':' + entityId + ':' + localRevision).digest('hex')
         this.database.run(
           'INSERT INTO projectflow_sync_record_state '
@@ -1194,14 +1208,19 @@ export class SqliteProjectFlowStore implements ProjectFlowDataStore, ProjectFlow
           + 'ON CONFLICT(collection, entity_id) DO UPDATE SET revision = excluded.revision, '
           + 'deleted = excluded.deleted, payload_hash = excluded.payload_hash, '
           + 'payload_json = excluded.payload_json, updated_at_utc = excluded.updated_at_utc',
-          [collection, entityId, localRevision, chosenPayload ? 0 : 1, payloadHash, chosenPayloadJson ?? null, new Date().toISOString()],
+          [collection, entityId, localRevision, localDeleted ? 1 : 0, payloadHash, localPayloadJson ?? null, new Date().toISOString()],
         )
       }
 
+      const resolutionPayload = resolution === 'manual'
+        ? resolvedPayload ?? null
+        : resolution === 'accept-incoming'
+          ? chosenPayload ?? null
+          : localPayloadJson ? JSON.parse(localPayloadJson) : null
       this.database.run(
         'UPDATE projectflow_sync_conflicts SET status = \'resolved\', resolution_payload_json = ? '
         + 'WHERE conflict_id = ? AND status = \'open\'',
-        [JSON.stringify({ resolution, payload: chosenPayload ?? (resolution === 'keep-local' && localPayloadJson ? JSON.parse(localPayloadJson) : null) }), conflictId],
+        [JSON.stringify({ resolution, payload: resolutionPayload }), conflictId],
       )
     }, resolution !== 'keep-local')
   }
