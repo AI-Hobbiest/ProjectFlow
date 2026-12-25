@@ -527,6 +527,9 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         if (roles.some(role => !(workspaceRoles as readonly string[]).includes(role))) {
           throw new HttpError(400, 'The new user contains an unsupported workspace role.')
         }
+        if ((user.workspaceRole ?? null) !== (roles[0] ?? null)) {
+          throw new HttpError(400, 'The primary workspace role must match the first selected workspace role.')
+        }
         validateLocalWorkspaceRoles(userId, roles as never[], ownerUserId)
         if (await options.dataStore.users.getById(userId)) throw new HttpError(409, 'That workspace user ID already exists.')
         if (await options.dataStore.users.findOne({ email: String(user.email ?? '').toLowerCase() })) {
