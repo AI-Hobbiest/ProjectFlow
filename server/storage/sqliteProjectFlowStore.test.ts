@@ -73,6 +73,100 @@ describe('SqliteProjectFlowStore', () => {
     await reopened.close()
   })
 
+  it('records schema migrations and keeps the migration ledger stable after reopen', async () => {
+    const { store, databasePath } = await createStore()
+    const applied = await store.listSchemaMigrations()
+    expect(applied.map(item => item.version)).toEqual([2, 3])
+    expect(applied[1]).toMatchObject({
+      migrationKey: 'local-credentials-and-migration-ledger-v3',
+      checksum: 'projectflow-local-credentials-v3-2026-12',
+    })
+    await store.close()
+
+    const reopened = await SqliteProjectFlowStore.open({ databasePath })
+    await expect(reopened.listSchemaMigrations()).resolves.toEqual(applied)
+    await reopened.close()
+  })
+
+  it('stores local credentials in SQLite without exposing them as syncable business collections', async () => {
+    const { store } = await createStore()
+    const credential = {
+      userId: 'user-1',
+      username: 'Project.Admin',
+      passwordSalt: '00112233445566778899aabbccddeeff',
+      passwordHash: 'a'.repeat(64),
+      passwordAlgorithm: 'PBKDF2-SHA-256' as const,
+      passwordIterations: 600_000,
+      createdAtUtc: '2026-12-25T00:00:00.000Z',
+      updatedAtUtc: '2026-12-25T00:00:00.000Z',
+    }
+    await store.upsertLocalCredential(credential)
+
+    await expect(store.getLocalCredentialByUsername('  PROJECT.ADMIN  ')).resolves.toEqual(credential)
+    await expect(store.getLocalCredentialByUserId('user-1')).resolves.toEqual(credential)
+    await expect(store.getRecordCounts()).resolves.toMatchObject({
+      users: 0,
+      projects: 0,
+    })
+    await expect(store.enqueueSyncEvents([{
+      eventId: 'credential-event',
+      hubId: 'hub-a',
+      sourceDeviceId: 'device-a',
+      sequence: 1,
+      actorId: 'user-1',
+      occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      entity: 'localCredentials',
+      entityId: 'user-1',
+      operation: 'upsert',
+      baseRevision: 0,
+      revision: 1,
+      record: { id: 'user-1', passwordHash: credential.passwordHash },
+    }])).rejects.toThrow('unsupported collection')
+
+    await store.removeLocalCredential('user-1')
+    await expect(store.getLocalCredentialByUserId('user-1')).resolves.toBeUndefined()
+    await store.close()
+  })
+
+  it('upserts a user profile and its local credential atomically while only syncing the profile', async () => {
+    const { store } = await createStore()
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    const user = {
+      id: 'user-atomic', displayName: 'Atomic User', email: 'atomic@example.com',
+      workspaceRole: 'Client Partner' as const, workspaceRoles: ['Client Partner' as const],
+      status: 'Active' as const, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+    }
+    const credential = {
+      userId: user.id, username: 'atomic.user', passwordSalt: '00112233445566778899aabbccddeeff',
+      passwordHash: 'c'.repeat(64), passwordAlgorithm: 'PBKDF2-SHA-256' as const,
+      passwordIterations: 600_000, createdAtUtc: user.createdAt, updatedAtUtc: user.updatedAt,
+    }
+    await store.upsertLocalUserAndCredential(user, credential)
+    await expect(store.users.getById(user.id)).resolves.toEqual(user)
+    await expect(store.getLocalCredentialByUserId(user.id)).resolves.toEqual(credential)
+    const events = await store.listPendingSyncEvents()
+    expect(events.some(item => item.event.entity === 'users' && item.event.entityId === user.id)).toBe(true)
+    expect(JSON.stringify(events)).not.toContain(credential.passwordHash)
+    await store.close()
+  })
+
+  it('rejects a duplicate normalized username assigned to a different local user', async () => {
+    const { store } = await createStore()
+    const base = {
+      username: 'Admin.User',
+      passwordSalt: 'salt',
+      passwordHash: 'hash',
+      passwordAlgorithm: 'PBKDF2-SHA-256' as const,
+      passwordIterations: 600_000,
+      createdAtUtc: '2026-12-25T00:00:00.000Z',
+      updatedAtUtc: '2026-12-25T00:00:00.000Z',
+    }
+    await store.upsertLocalCredential({ ...base, userId: 'user-a' })
+    await expect(store.upsertLocalCredential({ ...base, userId: 'user-b', username: '  ADMIN.USER ' })).rejects.toThrow()
+    await expect(store.getLocalCredentialByUsername('admin.user')).resolves.toMatchObject({ userId: 'user-a' })
+    await store.close()
+  })
+
   it('preserves contract filtering, ordering, limiting and update ID semantics', async () => {
     const { store } = await createStore()
     await store.projects.insertMany([

@@ -73,6 +73,31 @@ export interface SyncPackageDecryptionOptions {
   cryptoProvider?: Crypto
 }
 
+export interface SyncPackageAcknowledgement {
+  format: 'projectflow-sync-acknowledgement'
+  version: typeof PROJECTFLOW_SYNC_VERSION
+  hubId: string
+  packageId: string
+  sourceDeviceId: string
+  acknowledgingDeviceId: string
+  eventIds: string[]
+  appliedCount: number
+  conflictCount: number
+  duplicateCount: number
+  acknowledgedAtUtc: string
+  signerKeyId: string
+  signatureBase64: string
+}
+export interface SyncAcknowledgementSigningOptions {
+  signingPrivateKey: CryptoKey
+  signerKeyId: string
+  cryptoProvider?: Crypto
+}
+export interface SyncAcknowledgementVerificationOptions {
+  trustedSigningKeys: ReadonlyMap<string, CryptoKey> | Readonly<Record<string, CryptoKey>>
+  expectedHubId: string
+  cryptoProvider?: Crypto
+}
 export interface DecodedSyncPackage {
   header: SyncPackageHeader
   payload: SyncPackagePayload
@@ -290,6 +315,102 @@ function getCrypto(provider?: Crypto): Crypto {
   const result = provider ?? globalThis.crypto
   if (!result?.subtle || !result.getRandomValues) throw new Error('Web Crypto is unavailable in this environment.')
   return result
+}
+
+function acknowledgementSignatureInput(value: Omit<SyncPackageAcknowledgement, 'signatureBase64'>): Uint8Array {
+  return new TextEncoder().encode(canonicalSyncJson(value))
+}
+
+export async function signSyncAcknowledgement(
+  input: Omit<SyncPackageAcknowledgement, 'format' | 'version' | 'signerKeyId' | 'signatureBase64'>,
+  options: SyncAcknowledgementSigningOptions,
+): Promise<SyncPackageAcknowledgement> {
+  const provider = getCrypto(options.cryptoProvider)
+  requireString(input.hubId, 'acknowledgement.hubId')
+  requireString(input.packageId, 'acknowledgement.packageId')
+  requireString(input.sourceDeviceId, 'acknowledgement.sourceDeviceId')
+  requireString(input.acknowledgingDeviceId, 'acknowledgement.acknowledgingDeviceId')
+  requireUtcDate(input.acknowledgedAtUtc, 'acknowledgement.acknowledgedAtUtc')
+  requireString(options.signerKeyId, 'signerKeyId')
+  if (!Array.isArray(input.eventIds) || input.eventIds.length > MAX_SYNC_EVENTS_PER_PACKAGE
+    || input.eventIds.some(id => typeof id !== 'string' || !id.trim())
+    || new Set(input.eventIds).size !== input.eventIds.length) {
+    throw new Error('An acknowledgement must contain unique non-empty event IDs.')
+  }
+  for (const value of [input.appliedCount, input.conflictCount, input.duplicateCount]) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Acknowledgement outcome counts must be non-negative integers.')
+  }
+  if (input.appliedCount + input.conflictCount + input.duplicateCount !== input.eventIds.length) {
+    throw new Error('Acknowledgement outcome counts must equal the number of event IDs.')
+  }
+  validateSigningKey(options.signingPrivateKey, 'sign')
+  const unsigned = {
+    format: 'projectflow-sync-acknowledgement' as const,
+    version: PROJECTFLOW_SYNC_VERSION,
+    ...input,
+    signerKeyId: options.signerKeyId,
+  }
+  const signature = await provider.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    options.signingPrivateKey,
+    acknowledgementSignatureInput(unsigned),
+  )
+  return { ...unsigned, signatureBase64: toBase64(new Uint8Array(signature)) }
+}
+
+export async function verifySyncAcknowledgement(
+  input: unknown,
+  options: SyncAcknowledgementVerificationOptions,
+): Promise<SyncPackageAcknowledgement> {
+  const provider = getCrypto(options.cryptoProvider)
+  if (!isRecord(input)
+    || input.format !== 'projectflow-sync-acknowledgement'
+    || input.version !== PROJECTFLOW_SYNC_VERSION) {
+    throw new Error('The sync acknowledgement format or version is not supported.')
+  }
+  for (const field of ['hubId','packageId','sourceDeviceId','acknowledgingDeviceId','signerKeyId','signatureBase64']) {
+    requireString(input[field], 'acknowledgement.' + field)
+  }
+  requireUtcDate(input.acknowledgedAtUtc, 'acknowledgement.acknowledgedAtUtc')
+  if (input.hubId !== options.expectedHubId) throw new Error('The acknowledgement belongs to a different ProjectFlow hub.')
+  if (!Array.isArray(input.eventIds) || input.eventIds.length > MAX_SYNC_EVENTS_PER_PACKAGE
+    || input.eventIds.some(id => typeof id !== 'string' || !id.trim())
+    || new Set(input.eventIds).size !== input.eventIds.length) {
+    throw new Error('The acknowledgement event ID list is invalid.')
+  }
+  for (const field of ['appliedCount','conflictCount','duplicateCount']) {
+    if (!Number.isSafeInteger(input[field]) || Number(input[field]) < 0) {
+      throw new Error('The acknowledgement ' + field + ' is invalid.')
+    }
+  }
+  if (Number(input.appliedCount) + Number(input.conflictCount) + Number(input.duplicateCount) !== input.eventIds.length) {
+    throw new Error('The acknowledgement counts do not match its event IDs.')
+  }
+  const key = getTrustedKey(options.trustedSigningKeys, String(input.signerKeyId))
+  if (!key) throw new Error('The acknowledgement signer is not trusted on this installation.')
+  validateSigningKey(key, 'verify')
+  const unsigned = {
+    format: 'projectflow-sync-acknowledgement' as const,
+    version: PROJECTFLOW_SYNC_VERSION,
+    hubId: String(input.hubId),
+    packageId: String(input.packageId),
+    sourceDeviceId: String(input.sourceDeviceId),
+    acknowledgingDeviceId: String(input.acknowledgingDeviceId),
+    eventIds: input.eventIds as string[],
+    appliedCount: Number(input.appliedCount),
+    conflictCount: Number(input.conflictCount),
+    duplicateCount: Number(input.duplicateCount),
+    acknowledgedAtUtc: String(input.acknowledgedAtUtc),
+    signerKeyId: String(input.signerKeyId),
+  }
+  const verified = await provider.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    key,
+    fromBase64(String(input.signatureBase64), 'acknowledgement.signatureBase64'),
+    acknowledgementSignatureInput(unsigned),
+  )
+  if (!verified) throw new Error('The sync acknowledgement signature is invalid.')
+  return { ...unsigned, signatureBase64: String(input.signatureBase64) }
 }
 
 export async function encryptSyncPackage(

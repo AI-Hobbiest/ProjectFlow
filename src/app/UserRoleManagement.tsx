@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { projectRepository } from '../data/dexieProjectRepository'
-import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
+import { projectRepository } from '../data/projectFlowRuntime'
+import { projectFlowStore } from '../data/projectFlowRuntime'
 import { projectRoles, validateProjectRoleAssignment, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../domain/accessControl'
 import type { Project } from '../domain/project'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
-import { hashPassword, loadAccountDirectory, type AuthAccount } from '../auth/auth'
+import { isUsernameAvailable, setLocalPassword } from '../auth/auth'
+import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
 
 const timestamp = () => new Date().toISOString()
 
@@ -22,30 +23,34 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [localCredentialUsernames, setLocalCredentialUsernames] = useState<Record<string, string>>({})
+  const [credentialEditUserId, setCredentialEditUserId] = useState('')
+  const [localUsername, setLocalUsername] = useState('')
+  const [localPassword, setLocalPasswordValue] = useState('')
   const [updateMode, setUpdateMode] = useState(false)
   const [username, setUsername] = useState('')
   const [initialPassword, setInitialPassword] = useState('')
-  const [accountDirectory, setAccountDirectory] = useState<{version:number;kdf:'PBKDF2-SHA-256';iterations:number;accounts:AuthAccount[]}>({version:1,kdf:'PBKDF2-SHA-256',iterations:600000,accounts:[]})
-  const [accountsLoaded, setAccountsLoaded] = useState(false)
   const assignableProjectRoles = projectRoles.filter(role => !['Business Analyst','Developer','Tester'].includes(role))
 
   const refresh = async () => {
     const [userRows, projectRows, membershipRows] = await Promise.all([
-      dexieProjectFlowStore.users.list({ orderBy: 'displayName' }),
+      projectFlowStore.users.list({ orderBy: 'displayName' }),
       projectRepository.list(),
-      dexieProjectFlowStore.memberships.list(),
+      projectFlowStore.memberships.list(),
     ])
     setUsers(userRows)
     setProjects(projectRows)
     setAssignments(membershipRows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
-    setEmployees(await dexieProjectFlowStore.employees.list())
+    setEmployees(await projectFlowStore.employees.list())
+    const credentials = await Promise.all(userRows.map(async user => [user.id, await getActiveProjectFlowStore().getLocalCredentialByUserId(user.id)] as const))
+    setLocalCredentialUsernames(Object.fromEntries(credentials.flatMap(([id, credential]) => credential ? [[id, credential.username]] : [])))
     if (!assignmentUserId && userRows.find(user => user.status === 'Active')) {
       setAssignmentUserId(userRows.find(user => user.status === 'Active')!.id)
     }
     if (!assignmentProjectId && projectRows[0]) setAssignmentProjectId(projectRows[0].id)
   }
 
-  useEffect(() => { void refresh(); void loadAccountDirectory().then(directory => { setAccountDirectory(directory); setAccountsLoaded(true) }).catch(() => setError('Account directory could not be loaded. Account changes cannot be exported until it is available.')) }, [])
+  useEffect(() => { void refresh() }, [])
 
   const activeUsers = useMemo(() => users.filter(user => user.status === 'Active'), [users])
   const assignmentCount = assignments.filter(assignment => assignment.active !== false).length
@@ -58,13 +63,12 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     const normalizedEmail = email.trim().toLowerCase()
     if (!displayName.trim() || !normalizedEmail) return
     if (!username.trim() || initialPassword.length < 12) { setError('Enter a username and an initial password of at least 12 characters.'); return }
-    if (!accountsLoaded) { setError('Wait for the account directory to load before adding users.'); return }
     setBusy(true)
     try {
       const duplicate = users.some(user => user.email.toLowerCase() === normalizedEmail)
       if (duplicate) throw new Error('A user with this email address already exists.')
-      if (accountDirectory.accounts.some(account => account.username.toLowerCase() === username.trim().toLowerCase())) throw new Error('That username is already in use.')
-      const employee = await dexieProjectFlowStore.employees.findOne({ email: normalizedEmail })
+      if (!await isUsernameAvailable(username)) throw new Error('That username is already in use on this SQLite installation.')
+      const employee = await projectFlowStore.employees.findOne({ email: normalizedEmail })
       const now = timestamp()
       const user: WorkspaceUser = {
         id: crypto.randomUUID(),
@@ -77,16 +81,15 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
         createdAt: now,
         updatedAt: now,
       }
-      const credential = await hashPassword(initialPassword)
-      const nextAccount: AuthAccount = { username: username.trim(), userId: user.id, displayName: user.displayName, email: user.email, workspaceRole: user.workspaceRole, workspaceRoles: workspaceRolesForNewUser, status: 'Active', salt: credential.salt, passwordHash: credential.passwordHash, createdAt: now }
-      setAccountDirectory(current => ({...current, accounts:[...current.accounts,nextAccount]}))
-      await dexieProjectFlowStore.users.insert(user)
+      await projectFlowStore.users.insert(user)
+      try { await setLocalPassword(user.id, username.trim(), initialPassword) }
+      catch (credentialError) { await projectFlowStore.users.remove(user.id); throw credentialError }
       setUsername('')
       setInitialPassword('')
       setDisplayName('')
       setEmail('')
       setWorkspaceRolesForNewUser([])
-      setMessage('User added locally. Download the updated account JSON and publish it to GitHub for sign-in to become available.')
+      setMessage('User profile and local credential saved in this SQLite database. The user must be enrolled separately on each additional device; passwords are not synchronised.')
       await refresh()
       await onDirectoryChanged?.()
       setAssignmentUserId(user.id)
@@ -97,12 +100,27 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     }
   }
 
+  const saveLocalLogin = async (user: WorkspaceUser) => {
+    if (!updateMode) return
+    setError(''); setMessage('')
+    try {
+      if (!localUsername.trim()) throw new Error('Enter a local login username.')
+      if (localPassword.length < 12) throw new Error('Enter a local password of at least 12 characters.')
+      await setLocalPassword(user.id, localUsername.trim(), localPassword)
+      setLocalPasswordValue('')
+      setCredentialEditUserId('')
+      await refresh()
+      setMessage('Local login credentials saved in this SQLite database only. Enrol the same user separately on each additional device.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save the local login.')
+    }
+  }
+
   const changeWorkspaceRole = async (user: WorkspaceUser, values: string[]) => {
     if (!updateMode) return
     const nextRoles = values.filter((value): value is WorkspaceRole => (workspaceRoles as readonly string[]).includes(value))
     const primaryRole = nextRoles[0] ?? null
-    await dexieProjectFlowStore.users.update(user.id, { workspaceRole: primaryRole, workspaceRoles: nextRoles, updatedAt: timestamp() })
-    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,workspaceRole:primaryRole,workspaceRoles:nextRoles} : account)}))
+    await projectFlowStore.users.update(user.id, { workspaceRole: primaryRole, workspaceRoles: nextRoles, updatedAt: timestamp() })
     await refresh()
     await onDirectoryChanged?.()
   }
@@ -113,7 +131,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     const validation = validateProjectRoleAssignment(assignment.projectId, assignment.userId, nextRole, assignments.filter(item => item.id !== assignment.id))
     if (validation) { setError(validation); return }
     setError('')
-    await dexieProjectFlowStore.memberships.update(assignment.id, { role: nextRole, updatedAt: timestamp() })
+    await projectFlowStore.memberships.update(assignment.id, { role: nextRole, updatedAt: timestamp() })
     setMessage('Project role updated.')
     await refresh()
     await onDirectoryChanged?.()
@@ -122,12 +140,11 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const toggleUserStatus = async (user: WorkspaceUser) => {
     if (!updateMode) return
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active'
-    setAccountDirectory(current => ({...current, accounts:current.accounts.map(account => account.userId === user.id ? {...account,status:nextStatus} : account)}))
-    await dexieProjectFlowStore.transaction(['users', 'memberships'], async () => {
-      await dexieProjectFlowStore.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
+    await projectFlowStore.transaction(['users', 'memberships'], async () => {
+      await projectFlowStore.users.update(user.id, { status: nextStatus, updatedAt: timestamp() })
       if (nextStatus === 'Inactive') {
-        const current = await dexieProjectFlowStore.memberships.findMany({ userId: user.id })
-        await Promise.all(current.map(item => dexieProjectFlowStore.memberships.update(item.id, {
+        const current = await projectFlowStore.memberships.findMany({ userId: user.id })
+        await Promise.all(current.map(item => projectFlowStore.memberships.update(item.id, {
           active: false,
           updatedAt: timestamp(),
         })))
@@ -162,12 +179,12 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     setBusy(true)
     try {
       const now = timestamp()
-      const existing = await dexieProjectFlowStore.memberships.findOne({ projectId: assignmentProjectId, userId: assignmentUserId })
+      const existing = await projectFlowStore.memberships.findOne({ projectId: assignmentProjectId, userId: assignmentUserId })
       if (existing) {
-        await dexieProjectFlowStore.memberships.upsert({ ...existing, role: assignmentRole, active: true, updatedAt: now })
+        await projectFlowStore.memberships.upsert({ ...existing, role: assignmentRole, active: true, updatedAt: now })
         setMessage('Project assignment updated.')
       } else {
-        await dexieProjectFlowStore.memberships.insert({
+        await projectFlowStore.memberships.insert({
           id: crypto.randomUUID(),
           projectId: assignmentProjectId,
           userId: assignmentUserId,
@@ -189,14 +206,13 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
 
   const deactivateAssignment = async (assignment: ProjectAssignment) => {
     if (!updateMode) return
-    await dexieProjectFlowStore.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
+    await projectFlowStore.memberships.update(assignment.id, { active: false, updatedAt: timestamp() })
     setMessage('Project assignment deactivated.')
     await refresh()
     await onDirectoryChanged?.()
   }
 
   const userName = (id: string) => users.find(user => user.id === id)?.displayName || 'Unknown user'
-  const downloadAccountDirectory = () => { const blob = new Blob([JSON.stringify(accountDirectory,null,2)],{type:'application/json'}); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href=url; link.download='projectflow-accounts.json'; link.click(); URL.revokeObjectURL(url); setMessage('Account JSON downloaded. Publish it to public/data/projectflow-accounts.json through the approved GitHub workflow.') }
   const projectName = (id: string) => {
     const project = projects.find(item => item.id === id)
     return project ? `${project.code} · ${project.name}` : 'Project no longer available'
@@ -210,7 +226,7 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
           <h2>Application users & access</h2>
           <p>Manage application access separately from the employee master. A matching employee email links the records automatically; project roles are assigned to specific projects below.</p>
         </div>
-        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className="secondary-button" onClick={downloadAccountDirectory} disabled={!accountsLoaded}>Download account JSON</button><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'LOCK ACCESS' : 'UPDATE ACCESS'}</button></div>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className={updateMode ? 'secondary-button' : 'primary-button'} onClick={() => setUpdateMode(value => !value)}>{updateMode ? 'LOCK ACCESS' : 'UPDATE ACCESS'}</button></div>
         <div className="role-summary">
           <strong>{users.length}</strong><span>Users</span>
           <strong>{activeUsers.length}</strong><span>Active</span>
@@ -225,13 +241,14 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <p className="page-subtitle" style={{marginTop:10}}>Select every workspace role the person is authorised to use. Project Manager and Backup PM remain project-level roles and are assigned per project in the Project Membership section below.</p>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
-          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>ACTION</th></tr></thead>
+          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>LOCAL LOGIN</th><th>ACTION</th></tr></thead>
           <tbody>{users.map(user => <tr key={user.id} id={'pf-record-'+user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
             <td><div className="workspace-role-checkboxes workspace-role-checkboxes-compact">{workspaceRoles.map(role=><label key={role} title={role}><input type="checkbox" disabled={!updateMode} aria-label={`${role} for ${user.displayName}`} checked={(user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes(role)} onChange={event=>{const current=user.workspaceRoles ?? (user.workspaceRole?[user.workspaceRole]:[]);void changeWorkspaceRole(user,event.target.checked?[...current,role]:current.filter(item=>item!==role))}}/><span>{role}</span></label>)}</div></td>
             <td><span className={`status-chip ${user.status === 'Active' ? 'approved' : 'on-hold'}`}>{user.status}</span></td>
             <td>{assignments.filter(item => item.userId === user.id && item.active !== false).length}</td>
+            <td>{credentialEditUserId === user.id ? <div className="local-login-enrol"><input aria-label="Local login username" value={localUsername} onChange={event=>setLocalUsername(event.target.value)} placeholder="Username"/><input aria-label="Local login password" type="password" autoComplete="new-password" value={localPassword} onChange={event=>setLocalPasswordValue(event.target.value)} placeholder="Password (12+ chars)"/><button type="button" className="text-button" onClick={()=>void saveLocalLogin(user)} disabled={!updateMode}>Save login</button><button type="button" className="text-button" onClick={()=>{setCredentialEditUserId('');setLocalPasswordValue('')}}>Cancel</button></div> : <div className="local-login-status">{localCredentialUsernames[user.id] ? <><span className="status-chip approved">On this device</span><small>{localCredentialUsernames[user.id]}</small></> : <><span className="status-chip on-hold">Not enrolled</span>{updateMode&&user.status==='Active'&&<button type="button" className="text-button" onClick={()=>{setCredentialEditUserId(user.id);setLocalUsername('');setLocalPasswordValue('')}}>Enrol login</button>}</>}</div>}</td>
             <td>{updateMode && <button type="button" className="text-button" onClick={() => void toggleUserStatus(user)}>{user.status === 'Active' ? 'Deactivate' : 'Reactivate'}</button>}</td>
           </tr>)}</tbody>
         </table>
@@ -266,10 +283,10 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
     {(error || message) && <p className={error ? 'inline-error' : 'page-subtitle'} role="status">{error || message}</p>}
     {!updateMode && <p className="page-subtitle" role="status">Read-only view. Select UPDATE ACCESS to enable workspace and project role changes. The edit state applies only to this Administration page.</p>}
     <section className="studio-panel role-security-note">
-      <span className="panel-kicker">CURRENT SECURITY BOUNDARY</span>
-      <h2>Static account directory · MVP security boundary</h2>
-      <p>Login credentials use PBKDF2-SHA-256 with per-account salts. Download the updated account JSON after creating users or changing roles/status, then publish it as public/data/projectflow-accounts.json. The repository is public: hashes and salts are visible and can be attacked offline. Client-side authorization is not a secure boundary; use this only for a controlled MVP, not confidential production data.</p>
-      <p>Deactivating a user also deactivates their project assignments. Reactivating a user does not silently restore those assignments.</p>
+      <span className="panel-kicker">SQLITE IDENTITY & ACCESS</span>
+      <h2>Local credentials · shared account and role profiles</h2>
+      <p>Workspace user profiles, workspace roles and project memberships are stored in the active SQLite database and shared through the encrypted synchronisation protocol. Password credentials are stored separately in this device's SQLite credential table and are never included in business-data sync packages or ordinary backups. Each additional device requires an authorised local login enrolment for that user.</p>
+      <p>Deactivating a user also deactivates their project assignments. Reactivating a user does not silently restore those assignments. The legacy account JSON is accepted only as a one-time migration source and is not used for normal sign-in or role updates.</p>
     </section>
   </div>
 }

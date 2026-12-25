@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { PROJECTFLOW_COLLECTIONS, type ProjectFlowCollectionName } from '../../src/data/storageContracts'
 import { validateProjectFlowBackup, type ValidatedProjectFlowBackup } from '../../src/data/projectFlowBackup'
 import { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
+import { importLegacyProjectFlowAccounts, type LegacyAccountImportReport } from './importLegacyProjectFlowAccounts'
 
 export interface StagedDexieImportReport {
   status: 'staged'
@@ -14,6 +15,7 @@ export interface StagedDexieImportReport {
   recordCounts: Record<ProjectFlowCollectionName, number>
   sqliteIntegrity: string[]
   relationshipChecks: { passed: true; checkedCollectionCount: number }
+  legacyAccountImport?: LegacyAccountImportReport
   activated: false
 }
 
@@ -29,6 +31,7 @@ async function exists(path: string): Promise<boolean> {
 export async function importDexieBackupToStaging(
   input: unknown,
   requestedStagingPath: string,
+  options: { legacyAccountDirectory?: unknown } = {},
 ): Promise<StagedDexieImportReport> {
   if (!requestedStagingPath.trim()) throw new Error('A staging SQLite database path is required.')
   const validated = await validateProjectFlowBackup(input)
@@ -48,6 +51,10 @@ export async function importDexieBackupToStaging(
         await store![collection].insertMany(validated.data[collection] as never[])
       }
     })
+
+    const legacyAccountImport = options.legacyAccountDirectory === undefined
+      ? undefined
+      : await importLegacyProjectFlowAccounts(options.legacyAccountDirectory, store)
 
     const importedCounts = await store.getRecordCounts()
     for (const collection of PROJECTFLOW_COLLECTIONS) {
@@ -74,6 +81,7 @@ export async function importDexieBackupToStaging(
       recordCounts: importedCounts,
       sqliteIntegrity,
       relationshipChecks: { passed: true, checkedCollectionCount: PROJECTFLOW_COLLECTIONS.length },
+      legacyAccountImport,
       activated: false,
     }
   } catch (error) {

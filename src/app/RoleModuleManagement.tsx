@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
+import { projectFlowStore } from '../data/projectFlowRuntime'
 import { projectRoles, roleCanReadModule, workspaceRoles, type UserRole } from '../domain/accessControl'
 
 type ModuleAccessMap = Record<string, boolean>
@@ -51,7 +51,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
   const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig)
 
   const refresh = async () => {
-    const rows = await dexieProjectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' })
+    const rows = await projectFlowStore.audit.list({ where: { type: 'role-module-config' }, orderBy: 'updatedAt', direction: 'desc' })
     const latest = rows[0]
     const loaded = latest ? readConfig(latest.description) : defaultRoleModuleConfig
     setConfig(loaded)
@@ -74,7 +74,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
       const now = new Date().toISOString()
       const changedModules = modules.filter(module => config[selectedRole]?.[module] !== savedConfig[selectedRole]?.[module])
       const changeSummary = changedModules.map(module => `${module} ${config[selectedRole]?.[module] ? 'enabled' : 'disabled'}`).join(', ')
-      await dexieProjectFlowStore.audit.insert({
+      await projectFlowStore.audit.insert({
         id: crypto.randomUUID(), projectId: '__workspace__', type: 'role-module-config',
         title: `Role access updated · ${selectedRole} · ${changeSummary || 'settings saved'}`, status: 'Saved', owner: actorName || activeRole,
         dueDate: '', priority: 'Normal',
