@@ -79,12 +79,12 @@ describe('BrowserSqliteProjectFlowStore', () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
     await store.projects.insert(sampleProject())
-    const captured = await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-a', actorId: 'user-a', deviceName: 'Browser A' })
+    const captured = await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-a', actorId: 'user-a', actorRole: 'Administrator', deviceName: 'Browser A' })
     expect(captured).toBe(1)
     const beforeCredential = await store.listPendingSyncEvents()
     expect(beforeCredential).toHaveLength(1)
     expect(beforeCredential[0].event).toMatchObject({
-      hubId: 'hub-1', sourceDeviceId: 'device-a', actorId: 'user-a',
+      hubId: 'hub-1', sourceDeviceId: 'device-a', actorId: 'user-a', actorRole: 'Administrator',
       entity: 'projects', entityId: 'browser-project', operation: 'upsert',
     })
 
@@ -103,11 +103,11 @@ describe('BrowserSqliteProjectFlowStore', () => {
   it('applies an incoming initial event, records an idempotent receipt and captures later local edits', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
-    await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-b', actorId: 'user-b' })
+    await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-b', actorId: 'user-b', actorRole: 'Administrator' })
     const record = sampleProject('remote-project')
     const event = {
       eventId: 'remote-event-1', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
-      actorId: 'user-a', occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      actorId: 'user-a', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
       entity: 'projects', entityId: record.id, operation: 'upsert',
       baseRevision: 0, revision: 1, record,
     }
@@ -133,13 +133,13 @@ describe('BrowserSqliteProjectFlowStore', () => {
     })
     const first = {
       eventId: 'package-event-1', hubId: 'hub-1', sourceDeviceId: 'device-x', sequence: 1,
-      actorId: 'user-x', occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      actorId: 'user-x', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
       entity: 'projects', entityId: 'package-project', operation: 'upsert',
       baseRevision: 0, revision: 1, record: sampleProject('package-project'),
     }
     const second = {
       eventId: 'package-event-2', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 9,
-      actorId: 'user-z', occurredAtUtc: '2026-12-25T00:01:00.000Z',
+      actorId: 'user-z', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:01:00.000Z',
       entity: 'workItems', entityId: 'package-work', operation: 'upsert',
       baseRevision: 0, revision: 1, record: { id: 'package-work', title: 'Package work' },
     }
@@ -159,11 +159,11 @@ describe('BrowserSqliteProjectFlowStore', () => {
   it('creates a conflict when an incoming event is based on a stale project revision', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
-    await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-b', actorId: 'user-b' })
+    await store.configureSyncIdentity({ hubId: 'hub-1', deviceId: 'device-b', actorId: 'user-b', actorRole: 'Administrator' })
     await store.projects.insert(sampleProject('conflict-project'))
     const incoming = {
       eventId: 'remote-stale-event', hubId: 'hub-1', sourceDeviceId: 'device-a', sequence: 1,
-      actorId: 'user-a', occurredAtUtc: '2026-12-25T00:02:00.000Z',
+      actorId: 'user-a', actorRole: 'Administrator', occurredAtUtc: '2026-12-25T00:02:00.000Z',
       entity: 'projects', entityId: 'conflict-project', operation: 'upsert',
       baseRevision: 0, revision: 1, record: { ...sampleProject('conflict-project'), name: 'Remote version' },
     }
@@ -175,7 +175,7 @@ describe('BrowserSqliteProjectFlowStore', () => {
   it('atomically imports a user profile with a local-only credential', async () => {
     const SQL = await initSqlJs()
     const store = await BrowserSqliteProjectFlowStore.open(new MemorySqliteFileHandle(), { sqlJs: SQL })
-    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a' })
+    await store.configureSyncIdentity({ hubId: 'hub-a', deviceId: 'device-a', actorId: 'owner-a', actorRole: 'Administrator' })
     const user = {
       id: 'browser-atomic', displayName: 'Atomic Browser User', email: 'atomic-browser@example.com',
       workspaceRole: 'PMO' as const, workspaceRoles: ['PMO' as const], status: 'Active' as const,
