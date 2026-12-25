@@ -13,7 +13,7 @@ import {
 } from '../../src/data/storageContracts'
 
 export { PROJECTFLOW_SQLITE_SCHEMA_VERSION as SQLITE_PROJECTFLOW_SCHEMA_VERSION } from '../../src/data/sqliteMigrations'
-import { listAppliedProjectFlowMigrations, migrateProjectFlowSqliteSchema, normalizeProjectFlowUsername, type AppliedSchemaMigration, type LocalCredentialRecord, PROJECTFLOW_SQLITE_SCHEMA_VERSION } from '../../src/data/sqliteMigrations'
+import { listAppliedProjectFlowMigrations, migrateProjectFlowSqliteSchema, normalizeProjectFlowUsername, type AppliedSchemaMigration, type LocalCredentialRecord } from '../../src/data/sqliteMigrations'
 
 type TransactionContext = {
   owner: SqliteProjectFlowStore
@@ -64,10 +64,6 @@ function assertRecordId(id: string): void {
   }
 }
 
-function pragmaNumber(database: Database, pragma: string): number {
-  const value = database.exec('PRAGMA ' + pragma)[0]?.values[0]?.[0]
-  return typeof value === 'number' ? value : Number(value ?? 0)
-}
 
 /**
  * SQLite-backed implementation of the shared ProjectFlow data-store contract.
