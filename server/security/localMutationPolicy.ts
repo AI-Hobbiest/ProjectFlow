@@ -1,6 +1,6 @@
 import { canPerform, type AccessContext, type Permission } from '../../src/domain/accessControl'
 import type { ProjectFlowCollectionName } from '../../src/data/storageContracts'
-import { projectRoles, workspaceRoles, type ProjectRole, type WorkspaceRole } from '../../src/domain/accessControl'
+import { projectRoles, workspaceRoles, type WorkspaceRole } from '../../src/domain/accessControl'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { assertLocalOwnerCanBeManaged, RoleNotAssignedError, validateLocalWorkspaceRoles } from './localAccessPolicy'
 
