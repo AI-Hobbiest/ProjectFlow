@@ -1,0 +1,113 @@
+import type { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
+import { NodeDirectoryProjectFlowSyncHub } from './nodeDirectorySyncHub'
+import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey } from '../../src/sync/deviceKeyVault'
+import { SqliteSyncCoordinator } from '../../src/sync/sqliteSyncCoordinator'
+import { createProjectFlowSyncAuthorizer } from '../../src/sync/projectFlowSyncAuthorization'
+import type { UserRole } from '../../src/domain/accessControl'
+
+export interface NodeProjectFlowSyncConfig {
+  hubId: string
+  hubFolderPath: string
+  sharedSecret: string
+  deviceName: string
+  actorId: string
+  actorRole: UserRole
+  intervalMs?: number
+  onError?: (error: Error) => void
+  onCycle?: (result: Awaited<ReturnType<SqliteSyncCoordinator['run']>>) => void
+}
+
+/**
+ * Local work-laptop scheduler. Runs in the Node local runtime, not the UI tab,
+ * so a two-minute sync cycle continues while the browser window is closed.
+ * It uses the same SQLite file and the same immutable folder hub protocol as
+ * the GitHub-hosted browser installation.
+ */
+export class NodeProjectFlowSyncService {
+  private timer?: ReturnType<typeof setInterval>
+  private coordinator?: SqliteSyncCoordinator
+  private running?: Promise<void>
+  private stopped = true
+
+  constructor(private readonly store: SqliteProjectFlowStore) {}
+
+  async configure(config: NodeProjectFlowSyncConfig): Promise<void> {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = undefined
+    this.coordinator = undefined
+    const hub = await NodeDirectoryProjectFlowSyncHub.open(config.hubFolderPath, config.hubId)
+    const keyManager = new ProjectFlowDeviceKeyManager()
+    const identity = await keyManager.getOrCreateIdentity(
+      this.store,
+      config.hubId,
+      config.deviceName,
+      config.sharedSecret,
+    )
+    await this.store.configureSyncIdentity({
+      hubId: config.hubId,
+      deviceId: identity.deviceId,
+      actorId: config.actorId,
+      actorRole: config.actorRole,
+      deviceName: identity.deviceName,
+    })
+    const encryptionKey = await deriveProjectFlowHubEncryptionKey(config.hubId, config.sharedSecret)
+    const devices = await this.store.listTrustedSyncDevices()
+    const trustedSigningKeys = new Map<string, CryptoKey>()
+    for (const device of devices) {
+      const keyBytes = Buffer.from(device.signingPublicKeySpkiBase64, 'base64')
+      const key = await crypto.subtle.importKey(
+        'spki',
+        keyBytes,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['verify'],
+      )
+      trustedSigningKeys.set(device.signerKeyId, key)
+    }
+    this.coordinator = new SqliteSyncCoordinator({
+      store: this.store,
+      hub,
+      encryptionKey,
+      encryptionKeyId: 'projectflow-hub-key-v1',
+      signingPrivateKey: identity.signingPrivateKey,
+      signerKeyId: identity.signerKeyId,
+      trustedSigningKeys,
+      authorizeIncomingEvent: createProjectFlowSyncAuthorizer(this.store),
+    })
+    this.stopped = false
+    const interval = config.intervalMs ?? 120_000
+    if (!Number.isSafeInteger(interval) || interval < 30_000 || interval > 3_600_000) {
+      throw new Error('The local sync interval must be between 30 seconds and one hour.')
+    }
+    this.timer = setInterval(() => {
+      void this.run('automatic', config)
+    }, interval)
+    // Do not block local application startup on the first network/file sync.
+    void this.run('automatic', config)
+  }
+
+  async runNow(): Promise<void> {
+    await this.run('manual')
+  }
+
+  private async run(trigger: 'manual' | 'automatic', config?: NodeProjectFlowSyncConfig): Promise<void> {
+    if (this.stopped || !this.coordinator) return
+    if (this.running) return this.running
+    this.running = (async () => {
+      try {
+        const result = await this.coordinator!.run(trigger)
+        config?.onCycle?.(result)
+      } catch (cause) {
+        config?.onError?.(cause instanceof Error ? cause : new Error('ProjectFlow local synchronisation failed.'))
+      }
+    })()
+    try { await this.running } finally { this.running = undefined }
+  }
+
+  stop(): void {
+    this.stopped = true
+    if (this.timer) clearInterval(this.timer)
+    this.timer = undefined
+    this.coordinator = undefined
+  }
+}
