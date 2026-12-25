@@ -777,6 +777,30 @@ export class BrowserSqliteProjectFlowStore implements ProjectFlowDataStore, Proj
       ? (localDeleted ? currentJson !== undefined : currentJson !== snapshot)
       : currentJson !== undefined && currentJson !== incomingJson
 
+    const identicalIncomingState = Boolean(state)
+      && !unjournalled
+      && (
+        (event.operation === 'upsert' && !localDeleted
+          && currentJson !== undefined && currentJson === incomingJson)
+        || (event.operation === 'delete' && localDeleted && currentJson === undefined)
+      )
+    if (identicalIncomingState) {
+      if (incomingRevision > localRevision) {
+        const payloadHash = event.operation === 'upsert'
+          ? await this.sha256(incomingJson ?? '')
+          : await this.sha256('deleted:' + collection + ':' + entityId + ':' + incomingRevision)
+        this.database.run(
+          'UPDATE projectflow_sync_record_state SET revision=?,payload_hash=?,updated_at_utc=? WHERE collection=? AND entity_id=?',
+          [incomingRevision, payloadHash, receivedAtUtc, collection, entityId],
+        )
+      }
+      this.database.run(
+        "INSERT INTO projectflow_sync_receipts(event_id,source_device_id,sequence,package_id,result,received_at_utc) VALUES(?,?,?,?, 'applied',?)",
+        [eventId, source, sequence, packageId, receivedAtUtc],
+      )
+      return 'duplicate'
+    }
+
     if (localRevision !== baseRevision || unjournalled) {
       this.database.run(
         'INSERT INTO projectflow_sync_conflicts(conflict_id,event_id,collection,entity_id,local_revision,incoming_base_revision,incoming_revision,local_payload_json,incoming_payload_json,created_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?)',
