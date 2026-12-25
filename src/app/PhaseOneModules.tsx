@@ -11,6 +11,7 @@ import type { Employee, ResourceAllocation } from '../domain/resource'
 import UserRoleManagement from './UserRoleManagement'
 import RoleModuleManagement from './RoleModuleManagement'
 import EmployeeResourceManagement from './EmployeeResourceManagement'
+import SyncManagement from './SyncManagement'
 import { canAccessProject, canPerform, projectRoles, workspaceRoles, type AccessContext, type Permission, type ProjectRole, type UserRole, type WorkspaceRole } from '../domain/accessControl'
 import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 import type { GlobalSearchTarget } from './GlobalSearch'
@@ -41,7 +42,7 @@ const table=(name:FlowCollectionName)=>projectFlowStore[name]
 const ALL_PROJECTS='__ALL_PROJECTS__'
 const now=()=>new Date().toISOString()
 const make=(projectId:string,title:string,type:string,extra:Partial<FlowRecord>={}):FlowRecord=>({id:crypto.randomUUID(),projectId,title,type,status:'Not Started',owner:'',dueDate:'',priority:'Medium',description:'',createdAt:now(),updatedAt:now(),...extra})
-export default function PhaseOneModules({area,onProjects,selectedUserId,activeRole,actorName,previewAllProjects=false,onDirectoryChanged,searchTarget=null,adminSection='Role & Module Management',resourceSection='Employee Directory'}:{area:string;onProjects:()=>void;selectedUserId:string;activeRole:UserRole;actorName?:string;previewAllProjects?:boolean;onDirectoryChanged?:()=>void|Promise<void>;searchTarget?:GlobalSearchTarget|null;adminSection?:string;resourceSection?:'Employee Directory'|'Project Allocations'|'Capacity Planning'}){
+export default function PhaseOneModules({area,onProjects,selectedUserId,activeRole,actorId,actorName,previewAllProjects=false,onDirectoryChanged,searchTarget=null,adminSection='Role & Module Management',resourceSection='Employee Directory'}:{area:string;onProjects:()=>void;selectedUserId:string;activeRole:UserRole;actorId:string;actorName?:string;previewAllProjects?:boolean;onDirectoryChanged?:()=>void|Promise<void>;searchTarget?:GlobalSearchTarget|null;adminSection?:string;resourceSection?:'Employee Directory'|'Project Allocations'|'Capacity Planning'}){
  const active=(areas.includes(area as Area)?area:'Lifecycle Management') as Area
  const [projects,setProjects]=useState<Project[]>([])
  const [directoryUsers,setDirectoryUsers]=useState<WorkspaceUser[]>([])
@@ -254,6 +255,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
    {active==='Administration'?<>
     {adminSection==='Role & Module Management'?<RoleModuleManagement activeRole={activeRole} actorName={actorName} onChanged={onDirectoryChanged}/>:null}
     {adminSection==='User Management'&&activeRole==='Administrator'?<UserRoleManagement onDirectoryChanged={onDirectoryChanged}/>:null}
+    {adminSection==='Data & Sync'&&activeRole==='Administrator'?<SyncManagement actorId={actorId} activeRole={activeRole}/>:null}
     {adminSection==='Workspace Settings'?<section className="studio-panel module-section-card"><span className="panel-kicker">WORKSPACE CONFIGURATION</span><h2>Workspace settings</h2><p>Workspace-level options are grouped here. This release preserves the existing local-first storage, account directory and backup behaviour; no workspace configuration is changed automatically.</p><div className="governance-summary"><div className="governance-summary-card"><span>Storage mode</span><strong>Local-first</strong><small>Current browser-backed hosted mode</small></div><div className="governance-summary-card"><span>Identity model</span><strong>Account directory</strong><small>Local application sign-in foundation</small></div><div className="governance-summary-card"><span>Backups</span><strong>Manual export / restore</strong><small>Existing versioned backup safeguards</small></div></div></section>:null}
    </>:null}
    {active==='Resource Management'?<EmployeeResourceManagement selectedUserId={selectedUserId} activeRole={activeRole} accessContext={accessContext} initialEmployeeId={searchTarget?.kind==='employee'?searchTarget.recordId:undefined} section={resourceSection}/>:null}
