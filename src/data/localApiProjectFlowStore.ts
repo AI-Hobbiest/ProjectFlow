@@ -262,8 +262,10 @@ implements ProjectFlowDataStore, ProjectFlowLocalCredentialStore, ProjectFlowSyn
   }
 
   async upsertLocalUserAndCredential(user: WorkspaceUser, credential: LocalCredentialRecord): Promise<void> {
-    await this.transaction(['users'], async()=>{ await this.users.upsert(user) })
-    await this.upsertLocalCredential(credential)
+    await localProjectFlowRequest('/api/v1/local-users',{
+      method:'POST',
+      body:JSON.stringify({user,credential}),
+    })
   }
   async getLocalCredentialByUsername(_username:string):Promise<LocalCredentialRecord|undefined> { return undefined }
   async getLocalCredentialByUserId(_userId:string):Promise<LocalCredentialRecord|undefined> { return undefined }
