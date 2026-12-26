@@ -192,7 +192,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     return directoryUsers.find(user => user.id === userId)?.displayName || 'Unassigned'
   }
   const filteredProjects = useMemo(() => visibleProjects.filter(p => {
-    const matches = [p.name, p.code, p.sponsor, p.deliveryOwner].join(' ').toLowerCase().includes(query.toLowerCase())
+    const matches = [p.name, p.code, p.projectType || DEFAULT_PROJECT_TYPE, p.sponsor, p.deliveryOwner].join(' ').toLowerCase().includes(query.toLowerCase())
     return matches && (filter === 'All' || p.status === filter)
   }), [visibleProjects, query, filter, directoryUsers])
 
@@ -387,7 +387,7 @@ function Dashboard({ projects, healthAssessments, loading, onCreate, canCreate, 
     <div className="pf-command-grid">
       <section className="pf-panel pf-portfolio-panel">
         <div className="pf-panel-head"><div><span className="pf-panel-code">01 / ACTIVE WORK</span><h2>On the floor</h2><p>Projects currently moving through delivery.</p></div><button onClick={onOpenRegister}>ALL PROJECTS <ArrowRight size={14}/></button></div>
-        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=>{const health=healthOf(p);return <button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(health==='On Track'?'good':health==='At Risk'?'warn':health==='Delayed'?'bad':'unset')}>{health}</span><ArrowRight size={16}/></button>})}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>{canCreate ? "Create a project or open the register to get delivery moving." : "Open the portfolio to review projects available to this role."}</span>{canCreate&&<button onClick={onCreate}>Create project <ArrowRight size={14}/></button>}</div>}
+        {activeProjects.length ? <div className="pf-project-stack">{activeProjects.map((p,i)=>{const health=healthOf(p);return <button key={p.id} className="pf-project-line" onClick={()=>onSelect(p)}><span className="pf-project-index">{String(i+1).padStart(2,'0')}</span><span className="pf-project-main"><strong>{p.name}</strong><small>{p.code} <b>·</b> {p.projectType || DEFAULT_PROJECT_TYPE} <b>·</b> {p.methodology}</small></span><span className={'pf-health-tag '+(health==='On Track'?'good':health==='At Risk'?'warn':health==='Delayed'?'bad':'unset')}>{health}</span><ArrowRight size={16}/></button>})}</div> : <div className="pf-empty"><strong>No active projects yet.</strong><span>{canCreate ? "Create a project or open the register to get delivery moving." : "Open the portfolio to review projects available to this role."}</span>{canCreate&&<button onClick={onCreate}>Create project <ArrowRight size={14}/></button>}</div>}
       </section>
       <section className="pf-panel pf-health-panel">
         <div className="pf-panel-head"><div><span className="pf-panel-code">02 / DELIVERY SIGNAL</span><h2>Portfolio health</h2><p>Derived from schedule, execution and residual-risk evidence.</p></div></div>
