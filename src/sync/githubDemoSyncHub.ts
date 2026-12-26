@@ -53,7 +53,7 @@ export class GitHubDemoProjectFlowSyncHub implements ProjectFlowSyncHub {
   async getHubId(): Promise<string> { return this.hubId }
 
   private path(relative: string): string {
-    return [ROOT, this.hubId, relative].filter(Boolean).map(part => part.split('/').map(encodeURIComponent).join('/')).join('/')
+    return [ROOT, this.hubId, relative].filter(Boolean).join('/')
   }
 
   private async request(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<Response> {
