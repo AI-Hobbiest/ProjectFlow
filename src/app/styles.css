@@ -2552,3 +2552,7 @@ body :where(p,li,dd,dt){line-height:1.55}
 .appearance-popover-heading{display:flex;flex-direction:column;gap:3px}.appearance-popover-heading strong{font-size:13px;color:var(--ink,#263246)}.appearance-popover-heading span{font-size:10px;color:var(--muted,#748094)}
 .nav-subitem{font-size:11px!important;line-height:1.35!important;white-space:normal;overflow-wrap:anywhere}
 .nav-submenu{max-width:calc(100% - 48px)}
+
+
+.project-type-pill{display:inline-flex;align-items:center;max-width:240px;padding:5px 9px;border:1px solid #d9e4f3;border-radius:999px;background:#f2f6fc;color:#425b7b;font-size:10px;font-style:normal;font-weight:700;line-height:1.35;white-space:normal}
+.app-shell.theme-dark .project-type-pill{border-color:#44536a;background:#29364a;color:#d3e2f8}
