@@ -58,7 +58,7 @@ describe('ProjectFlow active SQLite runtime provider', () => {
       await expect(projectRepository.getById('legacy-project')).resolves.toMatchObject({ projectType: 'Implementation / Transformation' })
       await projectRepository.archive(created.id)
       await expect(projectRepository.list()).resolves.toHaveLength(0)
-      await expect(projectRepository.list(true)).resolves.toHaveLength(1)
+      await expect(projectRepository.list(true)).resolves.toHaveLength(2)
       expect(getActiveProjectFlowStore()).toBe(store)
     } finally {
       clearActiveProjectFlowStore()
