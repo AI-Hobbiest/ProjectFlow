@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ClipboardList, Plus, RefreshCw } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Plus, RefreshCw } from 'lucide-react'
 import type { Project } from '../domain/project'
 import type { ProjectHealthAssessment, HealthSignal } from '../domain/projectHealth'
 import type { FlowRecord } from '../domain/flowRecord'
