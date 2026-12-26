@@ -6,7 +6,8 @@ const directories=new Set<string>()
 function response(status:number,value:unknown):Response{return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}})}
 function pathFromUrl(input:RequestInfo|URL):string {
   const url=new URL(String(input))
-  const marker='/contents/'\n  return url.pathname.includes(marker)?decodeURIComponent(url.pathname.split(marker)[1]??'').replace(/\/$/,''):''
+  const marker='/contents/'
+  return url.pathname.includes(marker)?decodeURIComponent(url.pathname.split(marker)[1]??'').replace(/\/$/,''):''
 }
 
 describe('GitHubDemoProjectFlowSyncHub',()=>{
@@ -15,6 +16,7 @@ describe('GitHubDemoProjectFlowSyncHub',()=>{
     vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
       const path=pathFromUrl(input);const method=init?.method??'GET'
       if(method==='GET'){
+        if(!path)return response(200,{full_name:'AI-Hobbiest/ProjectFlow'})
         if(files.has(path))return response(200,{type:'file',encoding:'base64',content:btoa(files.get(path)!)})
         const children=[...directories].filter(value=>value.startsWith(path+'/')&&value.slice(path.length+1).indexOf('/')<0).map(value=>({name:value.slice(path.length+1),type:'dir'}))
         const directFiles=[...files.keys()].filter(value=>value.startsWith(path+'/')&&value.slice(path.length+1).indexOf('/')<0).map(value=>({name:value.slice(path.length+1),type:'file'}))
@@ -39,7 +41,6 @@ describe('GitHubDemoProjectFlowSyncHub',()=>{
     await expect(hub.readAcknowledgement(acknowledgements[0])).resolves.toBe('signed-ack')
     await expect(hub.publishPackage({sourceDeviceId:'device-a',packageId:'package-a',packageSequence:2,encryptedPackage:'tampered'})).rejects.toThrow('different contents')
   })
-
   it('rejects unsafe identifiers and missing credentials',async()=>{
     await expect(GitHubDemoProjectFlowSyncHub.connect({owner:'AI-Hobbiest',repository:'ProjectFlow',branch:'projectflow-demo-data',hubId:'../demo',token:'github_pat_demo_token'})).rejects.toThrow('unsupported characters')
     await expect(GitHubDemoProjectFlowSyncHub.connect({owner:'AI-Hobbiest',repository:'ProjectFlow',branch:'projectflow-demo-data',hubId:'demo',token:''})).rejects.toThrow('fine-grained GitHub token')
