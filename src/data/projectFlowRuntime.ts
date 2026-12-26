@@ -1,4 +1,4 @@
-import { DEFAULT_PROJECT_TYPE, normalizeProjectType, type Project, type ProjectInput } from '../domain/project'
+import { DEFAULT_ENGAGEMENT_MODEL, DEFAULT_PROJECT_TYPE, normalizeEngagementModel, normalizeProjectType, type Project, type ProjectInput } from '../domain/project'
 import type { ProjectRepository } from './projectRepository'
 import type {
   EntityStore,
@@ -60,18 +60,18 @@ export const projectFlowStore: ProjectFlowDataStore = {
 export const projectRepository: ProjectRepository = {
   async list(includeArchived = false): Promise<Project[]> {
     const rows = await projectFlowStore.projects.list({ orderBy: 'updatedAt', direction: 'desc' })
-    const normalized = rows.map(project => ({ ...project, projectType: normalizeProjectType(project.projectType) }))
+    const normalized = rows.map(project => ({ ...project, projectType: normalizeProjectType(project.projectType), engagementModel: normalizeEngagementModel(project.engagementModel) }))
     return includeArchived ? normalized : normalized.filter(project => project.status !== 'Archived')
   },
   getById(id: string) {
-    return projectFlowStore.projects.getById(id).then(project => project ? { ...project, projectType: normalizeProjectType(project.projectType) } : undefined)
+    return projectFlowStore.projects.getById(id).then(project => project ? { ...project, projectType: normalizeProjectType(project.projectType), engagementModel: normalizeEngagementModel(project.engagementModel) } : undefined)
   },
   async create(input: ProjectInput): Promise<Project> {
     const code = input.code.trim().toUpperCase()
     const duplicate = await projectFlowStore.projects.findOne({ code })
     if (duplicate) throw new Error('That project code is already in use. Choose a unique code.')
     const now = new Date().toISOString()
-    const project: Project = { ...input, projectType: normalizeProjectType(input.projectType ?? DEFAULT_PROJECT_TYPE), code, id: crypto.randomUUID(), createdAt: now, updatedAt: now }
+    const project: Project = { ...input, projectType: normalizeProjectType(input.projectType ?? DEFAULT_PROJECT_TYPE), engagementModel: normalizeEngagementModel(input.engagementModel ?? DEFAULT_ENGAGEMENT_MODEL), code, id: crypto.randomUUID(), createdAt: now, updatedAt: now }
     await projectFlowStore.projects.insert(project)
     return project
   },
@@ -81,7 +81,7 @@ export const projectRepository: ProjectRepository = {
     const code = input.code.trim().toUpperCase()
     const duplicate = await projectFlowStore.projects.findOne({ code })
     if (duplicate && duplicate.id !== id) throw new Error('That project code is already in use. Choose a unique code.')
-    const project: Project = { ...existing, ...input, projectType: normalizeProjectType(input.projectType ?? existing.projectType), code, id, updatedAt: new Date().toISOString() }
+    const project: Project = { ...existing, ...input, projectType: normalizeProjectType(input.projectType ?? existing.projectType), engagementModel: normalizeEngagementModel(input.engagementModel ?? existing.engagementModel), code, id, updatedAt: new Date().toISOString() }
     await projectFlowStore.projects.upsert(project)
     return project
   },
