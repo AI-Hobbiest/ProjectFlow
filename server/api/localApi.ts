@@ -1,4 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import type { ProjectFlowDataStore } from '../../src/data/storageContracts'
@@ -23,6 +25,26 @@ import type { NodeProjectFlowSyncService } from '../sync/nodeProjectFlowSyncServ
 import type { EntityStore, ProjectFlowCollectionName, ProjectFlowLocalCredentialStore, ProjectFlowSyncStore } from '../../src/data/storageContracts'
 
 const MAX_BODY_BYTES = 1024 * 1024
+const execFileAsync = promisify(execFile)
+
+async function selectWindowsSyncFolder(): Promise<string | null> {
+  if (process.platform !== 'win32') throw new HttpError(501, 'The folder picker is currently available on Windows local installations only. Enter the synced folder path manually on this platform.')
+  const script = [
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+    '$dialog.Description = "Select the ProjectFlow shared folder inside your locally synchronised OneDrive folder"',
+    '$dialog.ShowNewFolderButton = $true',
+    'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) }',
+    '$dialog.Dispose()',
+  ].join('; ')
+  try {
+    const result = await execFileAsync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], { windowsHide: true, maxBuffer: 1024 * 1024 })
+    const selected = result.stdout.trim()
+    return selected || null
+  } catch {
+    throw new HttpError(500, 'Windows could not open the folder picker. You can still enter the local OneDrive folder path manually.')
+  }
+}
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -716,6 +738,30 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const deviceId = decodeURIComponent(url.pathname.slice('/api/v1/sync/devices/'.length))
         await options.dataStore.revokeSyncDevice(deviceId)
         sendJson(response, 200, { revoked: true })
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/sync/select-folder') {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        requireCsrf(request, activeSession)
+        const user = await options.dataStore.users.getById(session.userId)
+        if (!user || user.id !== ownerUserId || user.status !== 'Active') throw new HttpError(403, 'Only the ProjectFlow Owner can select the shared sync folder.')
+        const selectedPath = await selectWindowsSyncFolder()
+        if (!selectedPath) {
+          sendJson(response, 200, { cancelled: true })
+          return
+        }
+        const folder = resolve(selectedPath)
+        const info = await stat(folder).catch(() => undefined)
+        if (!info?.isDirectory()) throw new HttpError(400, 'The selected location is not an accessible folder.')
+        const databasePath = options.dataStore.databasePath
+        if (databasePath && (folder === resolve(databasePath) || folder.startsWith(resolve(databasePath) + sep) || resolve(databasePath).startsWith(folder + sep))) {
+          throw new HttpError(400, 'Choose a OneDrive sync folder separate from the local SQLite data directory.')
+        }
+        sendJson(response, 200, { cancelled: false, folderPath: folder })
         return
       }
 
