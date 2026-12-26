@@ -15,7 +15,7 @@ export async function createSampleProject():Promise<Project>{
       name:'Core Banking Modernisation – Sample',code:'PF-SAMPLE-001',
       objective:'A realistic sample initiative to explore ProjectFlow lifecycle, work planning, risks and governance.',
       sponsor:'Head of Retail Banking',deliveryOwner:'Jai (Sample Delivery Lead)',
-      projectType:'Implementation / Transformation',engagementModel:'Client-Managed / T&M',methodology:'Hybrid',startDate:'2026-12-01',targetDate:'2027-04-30',
+      projectType:'Implementation / Transformation',methodology:'Hybrid',startDate:'2026-12-01',targetDate:'2027-04-30',
       priority:'High',status:'Active',health:'Not Assessed',
     }
     project=await projectRepository.create(input)
@@ -134,10 +134,21 @@ async function createAdditionalDemoProjects(): Promise<void> {
       ['SMP-L3-01','Aisha Khan','aisha.khan.sample@example.com','Application Engineering','L3 Support Engineer','Bengaluru','Java troubleshooting, root-cause analysis'],
       ['SMP-CHG-01','Rohit Verma','rohit.verma.sample@example.com','Change & Release','Change Coordinator','Hyderabad','Change control, release coordination'],
     ] as const, work:[['Baseline service catalogue and SLAs','Task','Done','Service Delivery Manager','High','2026-12-20',5,'Transition'],['Investigate recurring payment batch failures','Incident','In Progress','L2 Support Analyst','Critical','2027-01-08',8,'Operations'],['Complete root-cause analysis for recurring failures','Problem','Not Started','L3 Support Engineer','High','2027-01-20',8,'Problem Management'],['Review monthly change calendar','Task','Not Started','Change Coordinator','Medium','2027-01-15',3,'Change Management']] as const },
+    { code:'PF-SAMPLE-004', name:'Client-Managed Resource Engagement – Sample', projectType:'Client-Managed / T&M' as const, methodology:'Hybrid' as const, objective:'Demonstrate a client-owned engagement where ProjectFlow tracks the people supplied to work under the client\'s direction across development, testing and analysis.', sponsor:'Client Programme Director', deliveryOwner:'Sample Resource Engagement Lead', targetDate:'2027-06-30', priority:'High' as const, resources:[
+      ['SMP-CM-DEV-01','Aditya Rao','aditya.rao.sample@example.com','Engineering','Developer','Chennai','Java, APIs, SQL'],
+      ['SMP-CM-DEV-02','Kavya Menon','kavya.menon.sample@example.com','Engineering','Senior Developer','Bengaluru','Java, microservices, integration'],
+      ['SMP-CM-QA-01','Ishita Shah','ishita.shah.sample@example.com','Quality Engineering','Tester','Hyderabad','SIT, regression, defect triage'],
+      ['SMP-CM-BA-01','Rohan Iyer','rohan.iyer.sample@example.com','Business Analysis','Business Analyst','Chennai','Requirements, user stories, process mapping'],
+    ] as const, work:[
+      ['Confirm client resource demand and skills','Task','Done','Resource Engagement Lead','High','2026-12-15',3,'Mobilisation'],
+      ['Assign development capacity to client workstream','Task','In Progress','Developer','High','2027-01-15',5,'Development'],
+      ['Support client system integration testing','Task','Not Started','Tester','High','2027-02-15',8,'Testing'],
+      ['Review resource utilisation with client lead','Task','Not Started','Resource Engagement Lead','Medium','2027-01-31',3,'Governance'],
+    ] as const }
   ]
   for (const definition of definitions) {
     let project = (await projectRepository.list(true)).find(item => item.code === definition.code)
-    if (!project) project = await projectRepository.create({ name:definition.name, code:definition.code, objective:definition.objective, sponsor:definition.sponsor, deliveryOwner:definition.deliveryOwner, projectType:definition.projectType, engagementModel:'Client-Managed / T&M', methodology:definition.methodology, startDate:'2026-12-01', targetDate:definition.targetDate, priority:definition.priority, status:'Active', health:'Not Assessed' })
+    if (!project) project = await projectRepository.create({ name:definition.name, code:definition.code, objective:definition.objective, sponsor:definition.sponsor, deliveryOwner:definition.deliveryOwner, projectType:definition.projectType, methodology:definition.methodology, startDate:'2026-12-01', targetDate:definition.targetDate, priority:definition.priority, status:'Active', health:'Not Assessed' })
     else if (project.status === 'Archived') {
       const {id,createdAt,updatedAt,archivedAt,...input}=project
       void id; void createdAt; void updatedAt; void archivedAt

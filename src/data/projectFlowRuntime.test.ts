@@ -40,8 +40,7 @@ describe('ProjectFlow active SQLite runtime provider', () => {
         objective: 'Verify runtime indirection',
         sponsor: 'Sponsor',
         deliveryOwner: 'Owner',
-        projectType: 'Testing',
-        engagementModel: 'Client-Managed / T&M',
+        projectType: 'Client-Managed / T&M',
         methodology: 'Hybrid',
         startDate: '2026-01-01',
         targetDate: '2026-12-31',
@@ -49,7 +48,7 @@ describe('ProjectFlow active SQLite runtime provider', () => {
         status: 'Active',
         health: 'Not Assessed',
       })
-      await expect(projectFlowStore.projects.getById(created.id)).resolves.toMatchObject({ code: 'RUNTIME-001', projectType: 'Testing', engagementModel: 'Client-Managed / T&M' })
+      await expect(projectFlowStore.projects.getById(created.id)).resolves.toMatchObject({ code: 'RUNTIME-001', projectType: 'Client-Managed / T&M' })
       await expect(projectRepository.list()).resolves.toHaveLength(1)
       await projectFlowStore.projects.insert({
         id: 'legacy-project', name: 'Legacy project', code: 'LEGACY-001', objective: '', sponsor: '', deliveryOwner: '',
