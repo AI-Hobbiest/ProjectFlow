@@ -52,7 +52,7 @@ describe('ProjectFlow active SQLite runtime provider', () => {
       await expect(projectRepository.list()).resolves.toHaveLength(1)
       await projectFlowStore.projects.insert({
         id: 'legacy-project', name: 'Legacy project', code: 'LEGACY-001', objective: '', sponsor: '', deliveryOwner: '',
-        methodology: 'Waterfall', startDate: '', targetDate: '', priority: 'Medium', status: 'Active', health: 'Not Assessed',
+        methodology: 'Waterfall', startDate: '', targetDate: '', priority: 'Medium', status: 'Archived', health: 'Not Assessed',
         createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
       })
       await expect(projectRepository.getById('legacy-project')).resolves.toMatchObject({ projectType: 'Implementation / Transformation' })
