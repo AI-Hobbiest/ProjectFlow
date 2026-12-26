@@ -262,7 +262,6 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             {!collapsed && <div className="nav-heading">{({WORKSPACE:'OVERVIEW',DELIVERY:'DELIVERY',CONTROL:'GOVERNANCE',INSIGHTS:'INSIGHTS',SETUP:'ADMINISTRATION'} as Record<string,string>)[group]}</div>}
             {visibleNavigation.filter(n => n.group === group).map(item => {
               const Icon = item.icon
-              const moduleHasSections = ['Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Finance Management'].includes(item.label)
               const moduleSubmenus: Record<string, string[]> = {
                 'Lifecycle Management': ['Stage-gate overview', 'Stage register', 'Stage updates'],
                 'Boards & Work Items': ['Workflow snapshot', 'Work board', 'Bulk work-item import'],
