@@ -46,7 +46,13 @@ export class GitHubDemoProjectFlowSyncHub implements ProjectFlowSyncHub {
     const token = options.token.trim()
     if (!token) throw new Error('Enter a fine-grained GitHub token with Contents read/write access to the ProjectFlow demo repository.')
     const hub = new GitHubDemoProjectFlowSyncHub(owner, repository, branch, hubId, token)
-    await hub.request('GET', '')
+    const repositoryResponse = await hub.request('GET', '')
+    if (!repositoryResponse.ok) throw new Error('The GitHub repository could not be accessed (' + repositoryResponse.status + ').')
+    const branchResponse = await fetch(API + '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repository) + '/branches/' + encodeURIComponent(branch), {
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28' },
+      cache: 'no-store',
+    })
+    if (!branchResponse.ok) throw new Error('The dedicated GitHub data branch is unavailable (' + branchResponse.status + '). Contact the ProjectFlow Owner; do not use main for demo sync.')
     return hub
   }
 
