@@ -6,7 +6,7 @@ const directories=new Set<string>()
 function response(status:number,value:unknown):Response{return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}})}
 function pathFromUrl(input:RequestInfo|URL):string {
   const url=new URL(String(input))
-  return decodeURIComponent(url.pathname.split('/contents/')[1]??'').replace(/\/$/,'')
+  const marker='/contents/'\n  return url.pathname.includes(marker)?decodeURIComponent(url.pathname.split(marker)[1]??'').replace(/\/$/,''):''
 }
 
 describe('GitHubDemoProjectFlowSyncHub',()=>{
