@@ -89,3 +89,7 @@ The GitHub Actions workflow runs unit tests, the browser production build, the l
 - Do not commit SQLite files, backups, sync packages, passwords, Owner keys or other private user data.
 
 See docs/architecture/LOCAL-FIRST-PERSISTENCE-MIGRATION.md for the storage and sync architecture, including current limitations and release gates.
+
+## GitHub demo synchronisation
+
+The GitHub Pages demonstration can exchange encrypted, signed SQLite change packages through the dedicated `projectflow-demo-data` branch. Configure it under Administration → Data & Sync → GitHub demo. This is a package-exchange demonstration, not a central SQLite database. It requires a narrowly scoped fine-grained GitHub token with Contents read/write access; the token is held in page memory only. Because the repository is public, use sample data only. See [GitHub demo sync architecture](docs/architecture/GITHUB-DEMO-SYNC.md) for setup, security boundaries and limitations.

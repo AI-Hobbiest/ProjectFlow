@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Cloud, Download, RefreshCw, ShieldCheck, Upload } from 'lucide-react'
+import { getActiveProjectFlowStore } from '../data/projectFlowRuntime'
+import { ProjectFlowDeviceKeyManager, deriveProjectFlowHubEncryptionKey, deriveProjectFlowHubEncryptionKeyId } from '../sync/deviceKeyVault'
+import { exportProjectFlowDeviceInvitation, trustProjectFlowDevice } from '../sync/deviceTrust'
+import { SqliteSyncCoordinator } from '../sync/sqliteSyncCoordinator'
+import { createProjectFlowSyncAuthorizer } from '../sync/projectFlowSyncAuthorization'
+import { GitHubDemoProjectFlowSyncHub } from '../sync/githubDemoSyncHub'
+import type { ProjectFlowSyncHub } from '../sync/syncHub'
+import type { UserRole } from '../domain/accessControl'
+
+const OWNER = 'AI-Hobbiest'
+const REPOSITORY = 'ProjectFlow'
+const DATA_BRANCH = 'projectflow-demo-data'
+
+type SyncSummary = {
+  outgoingPackagesPublished:number;incomingPackagesDiscovered:number;eventsApplied:number
+  eventsAlreadyApplied:number;conflictsCreated:number;pendingOutgoingPackages:number;pendingIncomingPackages:number
+}
+const emptySummary:SyncSummary={outgoingPackagesPublished:0,incomingPackagesDiscovered:0,eventsApplied:0,eventsAlreadyApplied:0,conflictsCreated:0,pendingOutgoingPackages:0,pendingIncomingPackages:0}
+
+function downloadJson(fileName:string,value:unknown):void {
+  const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'})
+  const url=URL.createObjectURL(blob);const anchor=document.createElement('a')
+  anchor.href=url;anchor.download=fileName;anchor.click();URL.revokeObjectURL(url)
+}
+function base64Bytes(value:string):Uint8Array{return Uint8Array.from(atob(value),character=>character.charCodeAt(0))}
+
+/** GitHub-backed encrypted demo transport. Token and secrets remain in memory only. */
+export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:string;activeRole:UserRole}) {
+  const [hubId,setHubId]=useState('projectflow-demo')
+  const [deviceName,setDeviceName]=useState('ProjectFlow Browser')
+  const [githubToken,setGithubToken]=useState('')
+  const [syncSecret,setSyncSecret]=useState('')
+  const [deviceKeySecret,setDeviceKeySecret]=useState('')
+  const [hub,setHub]=useState<ProjectFlowSyncHub|null>(null)
+  const [identity,setIdentity]=useState<Awaited<ReturnType<ProjectFlowDeviceKeyManager['getOrCreateIdentity']>>|null>(null)
+  const [busy,setBusy]=useState(false);const [syncing,setSyncing]=useState(false)
+  const [error,setError]=useState('');const [message,setMessage]=useState('')
+  const [summary,setSummary]=useState<SyncSummary>(emptySummary);const [lastSyncAt,setLastSyncAt]=useState('')
+  const coordinatorRef=useRef<SqliteSyncCoordinator|null>(null);const runningRef=useRef(false)
+  const keyManager=useMemo(()=>new ProjectFlowDeviceKeyManager(),[])
+
+  const refreshCoordinator=async()=>{
+    if(!hub||!identity||!syncSecret||!actorId){coordinatorRef.current=null;return}
+    const store=getActiveProjectFlowStore()
+    await store.configureSyncIdentity({hubId:await hub.getHubId(),deviceId:identity.deviceId,actorId,actorRole:activeRole,deviceName:identity.deviceName})
+    const key=await deriveProjectFlowHubEncryptionKey(await hub.getHubId(),syncSecret)
+    const trusted=await store.listTrustedSyncDevices();const trustedKeys=new Map<string,CryptoKey>()
+    for(const device of trusted)trustedKeys.set(device.signerKeyId,await crypto.subtle.importKey('spki',base64Bytes(device.signingPublicKeySpkiBase64),{name:'ECDSA',namedCurve:'P-256'},false,['verify']))
+    coordinatorRef.current=new SqliteSyncCoordinator({store,hub,encryptionKey:key,encryptionKeyId:await deriveProjectFlowHubEncryptionKeyId(await hub.getHubId(),syncSecret),signingPrivateKey:identity.signingPrivateKey,signerKeyId:identity.signerKeyId,trustedSigningKeys:trustedKeys,authorizeIncomingEvent:createProjectFlowSyncAuthorizer(store)})
+  }
+
+  const runSync=async(trigger:'manual'|'interval'|'online'='manual')=>{
+    if(runningRef.current||!coordinatorRef.current)return
+    runningRef.current=true;setSyncing(true);setError('')
+    try{const result=await coordinatorRef.current.run(trigger);setSummary(result);setLastSyncAt(new Date().toISOString());setMessage(trigger==='manual'?'GitHub synchronisation completed.':'Automatic GitHub synchronisation completed.')}
+    catch(cause){setError(cause instanceof Error?cause.message:'GitHub synchronisation failed. Local changes remain queued for retry.')}
+    finally{runningRef.current=false;setSyncing(false)}
+  }
+
+  useEffect(()=>{
+    if(!hub||!identity||!syncSecret)return
+    void refreshCoordinator().then(async()=>{
+      const last=await getActiveProjectFlowStore().getSyncMetadata<string>('sync:last-successful-at-utc')
+      if(last)setLastSyncAt(last)
+      await runSync('online')
+    }).catch(cause=>setError(cause instanceof Error?cause.message:'Unable to configure GitHub sync.'))
+  },[hub,identity,syncSecret,actorId,activeRole])
+
+  useEffect(()=>{
+    if(!hub||!identity)return
+    const timer=window.setInterval(()=>{if(navigator.onLine)void runSync('interval')},120000)
+    const online=()=>{void runSync('online')}
+    window.addEventListener('online',online)
+    return()=>{window.clearInterval(timer);window.removeEventListener('online',online)}
+  },[hub,identity,syncSecret,actorId,activeRole])
+
+  const configure=async()=>{
+    setBusy(true);setError('');setMessage('')
+    try{
+      if(!hubId.trim())throw new Error('Enter the shared ProjectFlow demo hub ID.')
+      if(githubToken.trim().length<20)throw new Error('Enter a fine-grained GitHub token with repository Contents read/write access.')
+      if(syncSecret.length<24||deviceKeySecret.length<24)throw new Error('The shared sync secret and local device-key secret must each contain at least 24 characters.')
+      const selectedHub=await GitHubDemoProjectFlowSyncHub.connect({owner:OWNER,repository:REPOSITORY,branch:DATA_BRANCH,hubId:hubId.trim(),token:githubToken.trim()})
+      const store=getActiveProjectFlowStore()
+      const keyId=await deriveProjectFlowHubEncryptionKeyId(hubId.trim(),syncSecret)
+      const previous=await store.getSyncMetadata<string>('sync:encryption-key-id')
+      if(previous&&previous!==keyId)throw new Error('This local database is already enrolled with a different sync key. Use a new hub ID for a separate demo.')
+      const currentIdentity=await keyManager.getOrCreateIdentity(store,hubId.trim(),deviceName,deviceKeySecret)
+      setHub(selectedHub);setIdentity(currentIdentity)
+      await store.configureSyncIdentity({hubId:await selectedHub.getHubId(),deviceId:currentIdentity.deviceId,actorId,actorRole:activeRole,deviceName:currentIdentity.deviceName})
+      setMessage('GitHub demo hub connected. Import the other test device invitation before exchanging project changes.')
+    }catch(cause){setError(cause instanceof Error?cause.message:'Unable to connect to the GitHub demo hub.')}
+    finally{setBusy(false)}
+  }
+
+  const exportInvitation=()=>{
+    if(!identity)return
+    downloadJson('projectflow-device-'+identity.deviceId+'.json',exportProjectFlowDeviceInvitation(identity,hubId.trim()))
+    setMessage('Public device invitation downloaded. It contains no private key or sync secret.')
+  }
+  const importInvitation=async(file?:File)=>{
+    if(!file||!hub)return
+    setBusy(true);setError('')
+    try{await trustProjectFlowDevice(JSON.parse(await file.text()) as unknown,await hub.getHubId(),getActiveProjectFlowStore());setMessage('Device signing key trusted. Run Sync now to exchange events.');await refreshCoordinator()}
+    catch(cause){setError(cause instanceof Error?cause.message:'Unable to trust the device invitation.')}
+    finally{setBusy(false)}
+  }
+
+  return <section className="studio-panel sqlite-sync-management">
+    <div className="studio-panel-heading"><div><span className="panel-kicker">SQLITE · GITHUB DEMO CLOUD EXCHANGE</span><h2><Cloud size={18}/> GitHub demo synchronisation</h2></div><span className="status-chip">{hub?'GitHub hub connected':'Not configured'}</span></div>
+    {!hub&&<div className="sqlite-sync-setup">
+      <p>Each browser keeps its own SQLite database. Encrypted, signed change packages are exchanged through the dedicated <strong>{OWNER}/{REPOSITORY}</strong> branch <strong>{DATA_BRANCH}</strong>. This is a demonstration transport, not a hosted SQLite database service.</p>
+      <label>Demo hub ID<input value={hubId} onChange={event=>setHubId(event.target.value)} placeholder="projectflow-demo"/></label>
+      <label>Device name<input value={deviceName} onChange={event=>setDeviceName(event.target.value)}/></label>
+      <label>Fine-grained GitHub token<input type="password" autoComplete="off" value={githubToken} onChange={event=>setGithubToken(event.target.value)} placeholder="Token scoped to ProjectFlow Contents only"/></label>
+      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Same on every demo device; 24+ characters"/></label>
+      <label>Local device-key unlock secret<input type="password" autoComplete="new-password" value={deviceKeySecret} onChange={event=>setDeviceKeySecret(event.target.value)} placeholder="Unique to this device; 24+ characters"/></label>
+      <button type="button" className="primary-button" disabled={busy||!actorId} onClick={()=>void configure()}><ShieldCheck size={15}/> Connect GitHub demo hub</button>
+      <small>Use a fine-grained token limited to this repository and Contents read/write. The token is kept in page memory only and is not stored in SQLite, local storage or sync packages.</small>
+    </div>}
+    {hub&&identity&&<div className="sqlite-sync-connected">
+      <div className="sqlite-sync-device"><ShieldCheck size={18}/><div><strong>{identity.deviceName}</strong><small>{identity.deviceId}</small></div><span className="status-chip approved">Trusted locally</span></div>
+      <div className="sqlite-sync-actions">
+        <button type="button" className="secondary-button" onClick={exportInvitation}><Download size={14}/> Export device invitation</button>
+        <label className="secondary-button sqlite-sync-import"><Upload size={14}/> Trust another device<input type="file" accept=".json,application/json" disabled={busy} onChange={event=>void importInvitation(event.target.files?.[0])}/></label>
+        <button type="button" className="primary-button" disabled={syncing||busy} onClick={()=>void runSync('manual')}><RefreshCw size={14}/> {syncing?'Synchronising…':'Sync now'}</button>
+      </div>
+      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Re-enter to rebuild sync session"/></label>
+      <div className="sqlite-sync-metrics">
+        <div><strong>{summary.pendingOutgoingPackages}</strong><span>Pending outgoing events</span></div><div><strong>{summary.incomingPackagesDiscovered}</strong><span>Incoming packages found</span></div><div><strong>{summary.eventsApplied}</strong><span>Events applied</span></div><div><strong>{summary.conflictsCreated}</strong><span>Conflicts created</span></div>
+      </div>
+      <small>Active role: {activeRole} · Polling: every 2 minutes while this page is open.</small>
+      {lastSyncAt&&<small>Last successful sync: {new Date(lastSyncAt).toLocaleString()}</small>}
+    </div>}
+    {message&&<div className="database-gate-message success">{message}</div>}
+    {error&&<div className="database-gate-error">{error}</div>}
+    <div className="database-gate-note"><strong>Demo-only security boundary</strong><span>GitHub stores encrypted, signed delta packages and acknowledgements, not a live SQLite file. Package payloads are encrypted before upload. The GitHub repository is public, so treat filenames and commit metadata as visible. Never use real project, corporate, customer or personal data. GitHub tokens must be narrowly scoped and are not persisted by ProjectFlow.</span><span>GitHub Contents API writes are committed to a dedicated data branch; they do not update main or trigger the GitHub Pages deployment workflow. Offline changes remain in the local SQLite outbox and retry when connectivity returns.</span></div>
+  </section>
+}
