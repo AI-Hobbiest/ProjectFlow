@@ -1,5 +1,5 @@
-export type ProjectType = 'Implementation / Transformation' | 'Testing' | 'Production Management / AMS'
-export const projectTypes: readonly ProjectType[] = ['Implementation / Transformation', 'Testing', 'Production Management / AMS']
+export type ProjectType = 'Implementation / Transformation' | 'Testing' | 'Production Management / AMS' | 'Client-Managed / T&M'
+export const projectTypes: readonly ProjectType[] = ['Implementation / Transformation', 'Testing', 'Production Management / AMS', 'Client-Managed / T&M']
 export type EngagementModel = 'Not Specified' | 'Client-Managed / T&M'
 export const engagementModels: readonly EngagementModel[] = ['Not Specified', 'Client-Managed / T&M']
 export const DEFAULT_ENGAGEMENT_MODEL: EngagementModel = 'Not Specified'
