@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readFile, stat } from 'node:fs/promises'
-import { extname, resolve, sep } from 'node:path'
+import { extname, relative, resolve, sep } from 'node:path'
 import type { ProjectFlowDataStore } from '../../src/data/storageContracts'
 import type { WorkspaceUser } from '../../src/domain/workspaceUser'
 import { workspaceRoles, type WorkspaceRole } from '../../src/domain/accessControl'
@@ -26,6 +26,17 @@ import type { EntityStore, ProjectFlowCollectionName, ProjectFlowLocalCredential
 
 const MAX_BODY_BYTES = 1024 * 1024
 const execFileAsync = promisify(execFile)
+
+function isInsideLocalOneDrive(folderPath: string): boolean {
+  const roots = [process.env.OneDrive, process.env.OneDriveCommercial, process.env.OneDriveConsumer]
+    .filter((value): value is string => Boolean(value?.trim()))
+    .map(value => resolve(value))
+  const target = resolve(folderPath)
+  return roots.some(root => {
+    const rel = relative(root, target)
+    return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !resolve(rel).startsWith(sep))
+  })
+}
 
 async function selectWindowsSyncFolder(): Promise<string | null> {
   if (process.platform !== 'win32') throw new HttpError(501, 'The folder picker is currently available on Windows local installations only. Enter the synced folder path manually on this platform.')
@@ -757,6 +768,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const folder = resolve(selectedPath)
         const info = await stat(folder).catch(() => undefined)
         if (!info?.isDirectory()) throw new HttpError(400, 'The selected location is not an accessible folder.')
+        if (!isInsideLocalOneDrive(folder)) throw new HttpError(400, 'Select a folder inside the OneDrive location synchronised by this Windows account.')
         const databasePath = options.dataStore.databasePath
         if (databasePath && (folder === resolve(databasePath) || folder.startsWith(resolve(databasePath) + sep) || resolve(databasePath).startsWith(folder + sep))) {
           throw new HttpError(400, 'Choose a OneDrive sync folder separate from the local SQLite data directory.')
@@ -791,6 +803,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         }
         const folder = resolve(hubFolderPath)
         const info = await stat(folder).catch(() => undefined)
+        if (!isInsideLocalOneDrive(folder)) throw new HttpError(400, 'The sync folder must be inside this Windows account’s locally synchronised OneDrive folder.')
         if (!info?.isDirectory()) throw new HttpError(400, 'The selected sync folder does not exist or is not a directory.')
         const databasePath = options.dataStore.databasePath
         if (databasePath && (folder === resolve(databasePath) || folder.startsWith(resolve(databasePath) + sep) || resolve(databasePath).startsWith(folder + sep))) {
