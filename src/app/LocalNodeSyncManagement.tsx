@@ -92,6 +92,15 @@ export default function LocalNodeSyncManagement({actorId,activeRole}:{actorId:st
     return()=>{active=false;window.clearInterval(timer)}
   },[])
 
+  const selectFolder=async()=>{
+    setBusy(true);setError('');setMessage('')
+    try{
+      const result=await localProjectFlowRequest<{cancelled:boolean;folderPath?:string}>('/api/v1/sync/select-folder',{method:'POST',body:JSON.stringify({})})
+      if(!result.cancelled&&result.folderPath){setHubFolderPath(result.folderPath);setMessage('Folder selected. Complete the remaining sync settings to finish setup.')}
+    }catch(cause){setError(cause instanceof Error?cause.message:'Unable to open the Windows folder picker.')}
+    finally{setBusy(false)}
+  }
+
   const configure=async()=>{
     setBusy(true);setError('');setMessage('')
     try{
@@ -158,8 +167,9 @@ export default function LocalNodeSyncManagement({actorId,activeRole}:{actorId:st
 
     {!status.configured&&<div className="local-node-sync-setup">
       <label>Sync hub ID<input value={hubId} onChange={e=>setHubId(e.target.value)} placeholder="e.g. projectflow-workspace"/></label>
-      <label>OneDrive / SharePoint synced folder path<input value={hubFolderPath} onChange={e=>setHubFolderPath(e.target.value)} placeholder="Paste the local folder path from File Explorer"/></label>
-      <small>Open the synced folder in File Explorer and copy its address. Use the same folder path on each PC where OneDrive / SharePoint has synchronised the shared workspace folder.</small>
+      <label>Shared OneDrive folder</label>
+      <div className="local-node-sync-folder-picker"><input aria-label="Selected OneDrive folder path" value={hubFolderPath} onChange={e=>setHubFolderPath(e.target.value)} placeholder="Select a folder inside your synced OneDrive folder"/><button type="button" className="secondary-button" disabled={busy||!isOwner} onClick={()=>void selectFolder()}><FolderOpen size={15}/> Browse</button></div>
+      <small>Choose a folder inside the OneDrive location shown in Windows File Explorer. Select the same shared folder on every PC. ProjectFlow writes encrypted sync packages here, never the active SQLite database.</small>
       <label>Device name<input value={deviceName} onChange={e=>setDeviceName(e.target.value)} placeholder="e.g. Work Laptop"/></label>
       <label>Shared sync secret<input type="password" autoComplete="new-password" value={sharedSecret} onChange={e=>setSharedSecret(e.target.value)} placeholder="Same secret on every trusted device (24+ characters)"/></label>
       <label>Local device-key unlock secret<input type="password" autoComplete="new-password" value={deviceKeySecret} onChange={e=>setDeviceKeySecret(e.target.value)} placeholder="Unique to this device (24+ characters)"/></label>
