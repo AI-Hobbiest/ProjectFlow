@@ -27,7 +27,7 @@ function downloadJson(fileName:string,value:unknown):void {
 }
 function base64Bytes(value:string):Uint8Array{return Uint8Array.from(atob(value),character=>character.charCodeAt(0))}
 
-/** GitHub-backed encrypted demo transport. Token and secrets remain in memory only. */
+/** GitHub-backed encrypted demo transport with an optional per-browser credential vault. */
 export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:string;activeRole:UserRole}) {
   const [hubId,setHubId]=useState('projectflow-demo')
   const [deviceName,setDeviceName]=useState('ProjectFlow Browser')
