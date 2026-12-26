@@ -52,7 +52,15 @@ export class GitHubDemoProjectFlowSyncHub implements ProjectFlowSyncHub {
       headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28' },
       cache: 'no-store',
     })
-    if (!branchResponse.ok) throw new Error('The dedicated GitHub data branch is unavailable (' + branchResponse.status + '). Contact the ProjectFlow Owner; do not use main for demo sync.')
+    if (!branchResponse.ok) {
+      const raw = await branchResponse.clone().text().catch(() => '')
+      let detail = ''
+      try {
+        const payload = JSON.parse(raw) as { message?: unknown }
+        if (typeof payload.message === 'string') detail = payload.message
+      } catch { /* Ignore non-JSON response bodies. */ }
+      throw new Error('GitHub branch check failed (' + branchResponse.status + '). ' + (detail || 'The dedicated data branch is unavailable.') + ' Contact the ProjectFlow Owner; do not use main for demo sync.')
+    }
     return hub
   }
 
@@ -80,7 +88,25 @@ export class GitHubDemoProjectFlowSyncHub implements ProjectFlowSyncHub {
       cache: 'no-store',
     })
     if (response.status === 401 || response.status === 403) {
-      throw new Error('GitHub rejected the token or repository permission. Use a fine-grained token scoped only to this repository with Contents read/write access.')
+      const raw = await response.clone().text().catch(() => '')
+      let githubMessage = ''
+      try {
+        const payload = JSON.parse(raw) as { message?: unknown }
+        if (typeof payload.message === 'string') githubMessage = payload.message
+      } catch { /* GitHub may return a non-JSON error body. */ }
+      const requestId = response.headers.get('x-github-request-id')
+      const remaining = response.headers.get('x-ratelimit-remaining')
+      const reset = response.headers.get('x-ratelimit-reset')
+      const rateLimitHint = response.status === 403 && (remaining === '0' || /rate limit/i.test(githubMessage))
+        ? ' GitHub rate limit is exhausted; wait for the reset time before retrying.'
+        : ''
+      throw new Error(
+        'GitHub API ' + method + ' ' + (path || 'repository') + ' failed (' + response.status + '). '
+        + (githubMessage || 'GitHub denied this request.') + rateLimitHint
+        + (requestId ? ' Request ID: ' + requestId + '.' : '')
+        + (remaining !== null ? ' Rate-limit remaining: ' + remaining + '.' : '')
+        + (reset ? ' Rate-limit reset (Unix): ' + reset + '.' : '')
+      )
     }
     return response
   }
