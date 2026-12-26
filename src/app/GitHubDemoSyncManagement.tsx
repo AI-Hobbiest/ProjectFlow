@@ -6,6 +6,7 @@ import { exportProjectFlowDeviceInvitation, trustProjectFlowDevice } from '../sy
 import { SqliteSyncCoordinator } from '../sync/sqliteSyncCoordinator'
 import { createProjectFlowSyncAuthorizer } from '../sync/projectFlowSyncAuthorization'
 import { GitHubDemoProjectFlowSyncHub } from '../sync/githubDemoSyncHub'
+import { clearGitHubDemoBrowserConfig, loadGitHubDemoBrowserConfig, saveGitHubDemoBrowserConfig } from '../sync/githubDemoBrowserVault'
 import type { ProjectFlowSyncHub } from '../sync/syncHub'
 import type { UserRole } from '../domain/accessControl'
 
@@ -33,6 +34,8 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
   const [githubToken,setGithubToken]=useState('')
   const [syncSecret,setSyncSecret]=useState('')
   const [deviceKeySecret,setDeviceKeySecret]=useState('')
+  const [rememberBrowser,setRememberBrowser]=useState(true)
+  const [restoring,setRestoring]=useState(true)
   const [hub,setHub]=useState<ProjectFlowSyncHub|null>(null)
   const [identity,setIdentity]=useState<Awaited<ReturnType<ProjectFlowDeviceKeyManager['getOrCreateIdentity']>>|null>(null)
   const [busy,setBusy]=useState(false);const [syncing,setSyncing]=useState(false)
@@ -40,6 +43,25 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
   const [summary,setSummary]=useState<SyncSummary>(emptySummary);const [lastSyncAt,setLastSyncAt]=useState('')
   const coordinatorRef=useRef<SqliteSyncCoordinator|null>(null);const runningRef=useRef(false)
   const keyManager=useMemo(()=>new ProjectFlowDeviceKeyManager(),[])
+
+  useEffect(()=>{
+    let active=true
+    void (async()=>{
+      try{
+        const saved=await loadGitHubDemoBrowserConfig()
+        if(!saved||!active)return
+        setHubId(saved.hubId);setDeviceName(saved.deviceName);setGithubToken(saved.githubToken)
+        setSyncSecret(saved.syncSecret);setDeviceKeySecret(saved.deviceKeySecret)
+        const selectedHub=await GitHubDemoProjectFlowSyncHub.connect({owner:OWNER,repository:REPOSITORY,branch:DATA_BRANCH,hubId:saved.hubId,token:saved.githubToken})
+        const currentIdentity=await keyManager.getOrCreateIdentity(getActiveProjectFlowStore(),saved.hubId,saved.deviceName,saved.deviceKeySecret)
+        if(!active)return
+        setHub(selectedHub);setIdentity(currentIdentity)
+        setMessage('This browser was recognised. GitHub demo connection restored.')
+      }catch(cause){if(active)setError(cause instanceof Error?cause.message:'Unable to restore this browser connection.')}
+      finally{if(active)setRestoring(false)}
+    })()
+    return()=>{active=false}
+  },[keyManager])
 
   const refreshCoordinator=async()=>{
     if(!hub||!identity||!syncSecret||!actorId){coordinatorRef.current=null;return}
@@ -89,6 +111,8 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
       if(previous&&previous!==keyId)throw new Error('This local database is already enrolled with a different sync key. Use a new hub ID for a separate demo.')
       const currentIdentity=await keyManager.getOrCreateIdentity(store,hubId.trim(),deviceName,deviceKeySecret)
       setHub(selectedHub);setIdentity(currentIdentity)
+      if(rememberBrowser){await saveGitHubDemoBrowserConfig({hubId:hubId.trim(),deviceName:currentIdentity.deviceName,githubToken:githubToken.trim(),syncSecret,deviceKeySecret})}
+      else{await clearGitHubDemoBrowserConfig()}
       await store.configureSyncIdentity({hubId:await selectedHub.getHubId(),deviceId:currentIdentity.deviceId,actorId,actorRole:activeRole,deviceName:currentIdentity.deviceName})
       setMessage('GitHub demo hub connected. Import the other test device invitation before exchanging project changes.')
     }catch(cause){setError(cause instanceof Error?cause.message:'Unable to connect to the GitHub demo hub.')}
@@ -118,7 +142,7 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
       <span className={hub?'status-chip approved':'status-chip'}>{hub?'Hub connected':'Setup required'}</span>
     </div>
 
-    {!hub&&<div className="pf-sync-setup-layout">
+    {!hub&&!restoring&&<div className="pf-sync-setup-layout">
       <div className="pf-sync-intro">
         <div className="pf-sync-step">01 · CONNECT THIS DEVICE</div>
         <h3>Set up the GitHub demo hub</h3>
@@ -149,12 +173,14 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
         </label>
       </div>
 
+      <label className="pf-sync-field pf-sync-remember"><span><input type="checkbox" checked={rememberBrowser} onChange={event=>setRememberBrowser(event.target.checked)}/> Remember this browser</span><small>Credentials are encrypted in this browser profile. They are not uploaded to GitHub.</small></label>
       <div className="pf-sync-actions-row">
         <button type="button" className="primary-button" disabled={busy||!actorId} onClick={()=>void configure()}><ShieldCheck size={15}/> {busy?'Connecting…':'Connect GitHub demo hub'}</button>
-        <span>Secrets are not saved by ProjectFlow. Keep them in a password manager so you can enter the shared secret on your second device.</span>
+        <span>{rememberBrowser?'This browser will restore its connection automatically. The second device must be enrolled separately.':'Credentials will not be retained after this session.'}</span>
       </div>
     </div>}
 
+    {restoring&&!hub&&<div className="database-gate-message">Checking for this browser’s saved GitHub demo connection…</div>}
     {hub&&identity&&<div className="sqlite-sync-connected pf-sync-connected">
       <div className="sqlite-sync-device"><ShieldCheck size={18}/><div><strong>{identity.deviceName}</strong><small>{identity.deviceId}</small></div><span className="status-chip approved">Trusted locally</span></div>
       <div className="sqlite-sync-actions">
@@ -162,7 +188,7 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
         <label className="secondary-button sqlite-sync-import"><Upload size={14}/> Trust another device<input type="file" accept=".json,application/json" disabled={busy} onChange={event=>void importInvitation(event.target.files?.[0])}/></label>
         <button type="button" className="primary-button" disabled={syncing||busy} onClick={()=>void runSync('manual')}><RefreshCw size={14}/> {syncing?'Synchronising…':'Sync now'}</button>
       </div>
-      <label className="pf-sync-field pf-sync-reenter-secret"><span>Shared sync secret <small>Re-enter if the page was refreshed</small></span><input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Shared secret used by this hub"/></label>
+      <button type="button" className="secondary-button" disabled={busy||syncing} onClick={()=>void (async()=>{await clearGitHubDemoBrowserConfig();setHub(null);setIdentity(null);setGithubToken('');setSyncSecret('');setDeviceKeySecret('');setMessage('Saved browser connection cleared. This browser can now be enrolled again.');coordinatorRef.current=null})()}>Forget this browser connection</button>
       <div className="sqlite-sync-metrics">
         <div><strong>{summary.pendingOutgoingPackages}</strong><span>Pending outgoing events</span></div><div><strong>{summary.incomingPackagesDiscovered}</strong><span>Incoming packages found</span></div><div><strong>{summary.eventsApplied}</strong><span>Events applied</span></div><div><strong>{summary.conflictsCreated}</strong><span>Conflicts created</span></div>
       </div>
