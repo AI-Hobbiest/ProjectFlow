@@ -68,8 +68,10 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   useEffect(() => {
     if (!pendingModuleAnchor) return
     const targetId = pendingModuleAnchor === 'overview' ? 'module-overview-anchor' : 'module-work-area-anchor'
-    const frame = window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-    setPendingModuleAnchor(null)
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setPendingModuleAnchor(null)
+    })
     return () => window.cancelAnimationFrame(frame)
   }, [active, pendingModuleAnchor])
   const [projects, setProjects] = useState<Project[]>([])
