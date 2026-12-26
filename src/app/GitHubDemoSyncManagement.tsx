@@ -108,34 +108,73 @@ export default function GitHubDemoSyncManagement({actorId,activeRole}:{actorId:s
     finally{setBusy(false)}
   }
 
-  return <section className="studio-panel sqlite-sync-management">
-    <div className="studio-panel-heading"><div><span className="panel-kicker">SQLITE · GITHUB DEMO CLOUD EXCHANGE</span><h2><Cloud size={18}/> GitHub demo synchronisation</h2></div><span className="status-chip">{hub?'GitHub hub connected':'Not configured'}</span></div>
-    {!hub&&<div className="sqlite-sync-setup">
-      <p>Each browser keeps its own SQLite database. Encrypted, signed change packages are exchanged through the dedicated <strong>{OWNER}/{REPOSITORY}</strong> branch <strong>{DATA_BRANCH}</strong>. This is a demonstration transport, not a hosted SQLite database service.</p>
-      <label>Demo hub ID<input value={hubId} onChange={event=>setHubId(event.target.value)} placeholder="projectflow-demo"/></label>
-      <label>Device name<input value={deviceName} onChange={event=>setDeviceName(event.target.value)}/></label>
-      <label>Fine-grained GitHub token<input type="password" autoComplete="off" value={githubToken} onChange={event=>setGithubToken(event.target.value)} placeholder="Token scoped to ProjectFlow Contents only"/></label>
-      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Same on every demo device; 24+ characters"/></label>
-      <label>Local device-key unlock secret<input type="password" autoComplete="new-password" value={deviceKeySecret} onChange={event=>setDeviceKeySecret(event.target.value)} placeholder="Unique to this device; 24+ characters"/></label>
-      <button type="button" className="primary-button" disabled={busy||!actorId} onClick={()=>void configure()}><ShieldCheck size={15}/> Connect GitHub demo hub</button>
-      <small>Use a fine-grained token limited to this repository and Contents read/write. The token is kept in page memory only and is not stored in SQLite, local storage or sync packages.</small>
+  return <section className="studio-panel sqlite-sync-management pf-github-sync">
+    <div className="studio-panel-heading pf-github-sync-heading">
+      <div>
+        <span className="panel-kicker">DEMO CLOUD EXCHANGE · SQLITE SYNC</span>
+        <h2><Cloud size={19}/> GitHub demo synchronisation</h2>
+        <p>Connect this browser to the shared demo hub, then enrol your second device.</p>
+      </div>
+      <span className={hub?'status-chip approved':'status-chip'}>{hub?'Hub connected':'Setup required'}</span>
+    </div>
+
+    {!hub&&<div className="pf-sync-setup-layout">
+      <div className="pf-sync-intro">
+        <div className="pf-sync-step">01 · CONNECT THIS DEVICE</div>
+        <h3>Set up the GitHub demo hub</h3>
+        <p>Each browser keeps its own SQLite database. ProjectFlow exchanges encrypted, signed change packages through the dedicated <strong>{OWNER}/{REPOSITORY}</strong> repository branch <strong>{DATA_BRANCH}</strong>. This is a demo transport, not a central hosted SQLite database.</p>
+      </div>
+
+      <div className="pf-sync-form-grid">
+        <label className="pf-sync-field">
+          <span>Demo hub ID <small>Same on every device</small></span>
+          <input value={hubId} onChange={event=>setHubId(event.target.value)} placeholder="projectflow-demo"/>
+        </label>
+        <label className="pf-sync-field">
+          <span>Device name <small>Identify this browser</small></span>
+          <input value={deviceName} onChange={event=>setDeviceName(event.target.value)} placeholder="e.g. Jai - Desktop"/>
+        </label>
+        <label className="pf-sync-field pf-sync-field-full">
+          <span>GitHub fine-grained token <small>Repository Contents: Read and write</small></span>
+          <input type="password" autoComplete="off" value={githubToken} onChange={event=>setGithubToken(event.target.value)} placeholder="Paste the token generated in GitHub"/>
+          <small className="pf-sync-help">Create it in GitHub: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Settings → Developer settings → Fine-grained tokens → Generate new token</a>. Select only <strong>{OWNER}/{REPOSITORY}</strong>, then grant <strong>Contents: Read and write</strong>.</small>
+        </label>
+        <label className="pf-sync-field">
+          <span>Shared sync secret <small>Same on every device · 24+ characters</small></span>
+          <input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Create your own long random secret"/>
+        </label>
+        <label className="pf-sync-field">
+          <span>Local device-key unlock secret <small>Unique to this device · 24+ characters</small></span>
+          <input type="password" autoComplete="new-password" value={deviceKeySecret} onChange={event=>setDeviceKeySecret(event.target.value)} placeholder="Create a different secret for this device"/>
+        </label>
+      </div>
+
+      <div className="pf-sync-actions-row">
+        <button type="button" className="primary-button" disabled={busy||!actorId} onClick={()=>void configure()}><ShieldCheck size={15}/> {busy?'Connecting…':'Connect GitHub demo hub'}</button>
+        <span>Secrets are not saved by ProjectFlow. Keep them in a password manager so you can enter the shared secret on your second device.</span>
+      </div>
     </div>}
-    {hub&&identity&&<div className="sqlite-sync-connected">
+
+    {hub&&identity&&<div className="sqlite-sync-connected pf-sync-connected">
       <div className="sqlite-sync-device"><ShieldCheck size={18}/><div><strong>{identity.deviceName}</strong><small>{identity.deviceId}</small></div><span className="status-chip approved">Trusted locally</span></div>
       <div className="sqlite-sync-actions">
         <button type="button" className="secondary-button" onClick={exportInvitation}><Download size={14}/> Export device invitation</button>
         <label className="secondary-button sqlite-sync-import"><Upload size={14}/> Trust another device<input type="file" accept=".json,application/json" disabled={busy} onChange={event=>void importInvitation(event.target.files?.[0])}/></label>
         <button type="button" className="primary-button" disabled={syncing||busy} onClick={()=>void runSync('manual')}><RefreshCw size={14}/> {syncing?'Synchronising…':'Sync now'}</button>
       </div>
-      <label>Shared sync secret<input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Re-enter to rebuild sync session"/></label>
+      <label className="pf-sync-field pf-sync-reenter-secret"><span>Shared sync secret <small>Re-enter if the page was refreshed</small></span><input type="password" autoComplete="new-password" value={syncSecret} onChange={event=>setSyncSecret(event.target.value)} placeholder="Shared secret used by this hub"/></label>
       <div className="sqlite-sync-metrics">
         <div><strong>{summary.pendingOutgoingPackages}</strong><span>Pending outgoing events</span></div><div><strong>{summary.incomingPackagesDiscovered}</strong><span>Incoming packages found</span></div><div><strong>{summary.eventsApplied}</strong><span>Events applied</span></div><div><strong>{summary.conflictsCreated}</strong><span>Conflicts created</span></div>
       </div>
-      <small>Active role: {activeRole} · Polling: every 2 minutes while this page is open.</small>
+      <small>Active role: {activeRole} · Automatic polling every 2 minutes while this page is open.</small>
       {lastSyncAt&&<small>Last successful sync: {new Date(lastSyncAt).toLocaleString()}</small>}
     </div>}
+
     {message&&<div className="database-gate-message success">{message}</div>}
     {error&&<div className="database-gate-error">{error}</div>}
-    <div className="database-gate-note"><strong>Demo-only security boundary</strong><span>GitHub stores encrypted, signed delta packages and acknowledgements, not a live SQLite file. Package payloads are encrypted before upload. The GitHub repository is public, so treat filenames and commit metadata as visible. Never use real project, corporate, customer or personal data. GitHub tokens must be narrowly scoped and are not persisted by ProjectFlow.</span><span>GitHub Contents API writes are committed to a dedicated data branch; they do not update main or trigger the GitHub Pages deployment workflow. Offline changes remain in the local SQLite outbox and retry when connectivity returns.</span></div>
+    <div className="pf-sync-security">
+      <div className="pf-sync-security-icon"><ShieldCheck size={17}/></div>
+      <div><strong>Demo-only security boundary</strong><p>GitHub stores encrypted, signed delta packages and acknowledgements, not a live SQLite file. The repository is public, so filenames and commit metadata are visible. Use sample data only. Never enter real project, corporate, customer or personal information. Use a dedicated, narrowly scoped token and revoke it when the demo is finished.</p></div>
+    </div>
   </section>
 }
