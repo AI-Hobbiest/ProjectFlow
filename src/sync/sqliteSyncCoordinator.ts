@@ -41,7 +41,7 @@ interface PendingOutboundPackage {
 const OUTBOUND_INDEX_KEY = 'sync:outbound-package-index'
 const PENDING_OUTBOUND_KEY = 'sync:pending-outbound-package'
 const INCOMING_ACK_PREFIX = 'sync:incoming-ack:'
-const MAX_PACKAGE_ESTIMATED_BYTES = 7 * 1024 * 1024
+const MAX_PACKAGE_ESTIMATED_BYTES = 700 * 1024 // Keep GitHub Contents API payloads below its 1 MB response threshold.
 
 function cryptoProviderOf(options: SqliteSyncCoordinatorOptions): Crypto {
   const provider = options.cryptoProvider ?? globalThis.crypto
