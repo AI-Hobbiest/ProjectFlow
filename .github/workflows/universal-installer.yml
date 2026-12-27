@@ -223,7 +223,7 @@ jobs:
           while IFS="$(printf '\\t')" read -r file bytes expected; do
             [[ -n "$file" ]] || continue
             [[ -f "$file" ]] || { rm -f "$ARCHIVE"; echo "Missing part: $file" >&2; exit 1; }
-            actual_size="$(stat -f%z "$file")"
+            actual_size="$(wc -c < "$file" | tr -d ' ')"
             actual_hash="$(shasum -a 256 "$file" | awk '{print $1}')"
             [[ "$actual_size" == "$bytes" && "$actual_hash" == "$expected" ]] || { rm -f "$ARCHIVE"; echo "Part verification failed: $file" >&2; exit 1; }
             cat "$file" >> "$ARCHIVE"
@@ -253,6 +253,9 @@ jobs:
           if hashlib.sha256(rebuilt).hexdigest()!=m['archiveSha256']: raise SystemExit('Reassembly verification failed.')
           print('Portable ZIP:',len(data),'bytes; parts:',len(parts))
           PY
+          bash -n release/Reassemble-ProjectFlow.command
+          (cd release && bash Reassemble-ProjectFlow.command)
+          pwsh -NoProfile -File release/Reassemble-ProjectFlow.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectFlow-Portable-Universal-Split-Package
