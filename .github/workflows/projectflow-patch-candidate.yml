@@ -37,7 +37,7 @@ jobs:
           path: release/baseline
           run-id: ${{ inputs.previous_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - run: npm ci
+      - run: npm install
       - run: npm test
       - run: npm run build
       - run: npm run build:local
