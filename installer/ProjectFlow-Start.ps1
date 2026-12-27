@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $homePath = Join-Path $env:LOCALAPPDATA 'ProjectFlow'
 $app = Join-Path $root 'App'
