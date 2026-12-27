@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - feature/windows-one-click-installer
 
 permissions:
   contents: read
