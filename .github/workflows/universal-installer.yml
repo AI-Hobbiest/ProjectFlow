@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: Audit shipped production dependencies
+        run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: npm run build
       - run: npm run build:local
