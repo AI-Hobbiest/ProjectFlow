@@ -47,6 +47,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [history, setHistory] = useState<{id:string;title:string;owner:string;updatedAt:string}[]>([])
+  const [historyFilters,setHistoryFilters]=useState<Record<string,string>>({})
   const isProtected = selectedRole === 'Administrator' || (activeRole !== 'Administrator' && protectedRoles.has(selectedRole))
   const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig)
 
