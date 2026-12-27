@@ -53,6 +53,7 @@ Source: "{#SourceDir}\Runtime\*"; DestDir: "{app}\Runtime"; Flags: ignoreversion
 Source: "{#SourceDir}\Start-ProjectFlow.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ProjectFlow-FirstRun.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\installed-version.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; WorkingDir: "{app}"; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
