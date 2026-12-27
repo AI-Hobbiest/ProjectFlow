@@ -102,3 +102,54 @@ describe('ProjectFlow incremental patch engine', () => {
     expect(await readFile(join(f.install, 'installed-version.json'), 'utf8')).toContain('0.1.0')
   })
 })
+
+describe('ProjectFlow delta patch builder', () => {
+  it('includes changed files and deletions only, excluding installed metadata', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'projectflow-delta-test-'))
+    roots.push(root)
+    const previous = join(root, 'previous')
+    const current = join(root, 'current')
+    const output = join(root, 'output')
+    await mkdir(previous, { recursive: true })
+    await mkdir(current, { recursive: true })
+    await writeFile(join(previous, 'installed-version.json'), JSON.stringify({ version: '0.1.0', platform: 'windows-x64' }))
+    await writeFile(join(current, 'installed-version.json'), JSON.stringify({ version: '0.1.1', platform: 'windows-x64' }))
+    await mkdir(join(previous, 'App'), { recursive: true })
+    await mkdir(join(current, 'App'), { recursive: true })
+    await writeFile(join(previous, 'App/index.html'), 'old index')
+    await writeFile(join(current, 'App/index.html'), 'new index')
+    await writeFile(join(previous, 'App/obsolete.js'), 'remove me')
+    await writeFile(join(previous, 'App/unchanged.js'), 'same')
+    await writeFile(join(current, 'App/unchanged.js'), 'same')
+    const result = spawnSync(process.execPath, [
+      'scripts/create-projectflow-patch.mjs', previous, current, '0.1.0', '0.1.1', 'windows-x64', output,
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+    expect(result.status).toBe(0)
+    const manifest = JSON.parse(await readFile(join(output, 'patch-manifest.json'), 'utf8'))
+    expect(manifest.files).toEqual(expect.arrayContaining([
+      expect.objectContaining({ operation: 'put', path: 'App/index.html' }),
+      expect.objectContaining({ operation: 'delete', path: 'App/obsolete.js' }),
+    ]))
+    expect(manifest.files.some(file => file.path === 'App/unchanged.js')).toBe(false)
+    expect(manifest.files.some(file => file.path === 'installed-version.json')).toBe(false)
+  })
+
+  it('requires a full installer when the bundled Node runtime changes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'projectflow-runtime-delta-test-'))
+    roots.push(root)
+    const previous = join(root, 'previous')
+    const current = join(root, 'current')
+    const output = join(root, 'output')
+    await mkdir(join(previous, 'Runtime'), { recursive: true })
+    await mkdir(join(current, 'Runtime'), { recursive: true })
+    await writeFile(join(previous, 'installed-version.json'), JSON.stringify({ version: '0.1.0', platform: 'windows-x64' }))
+    await writeFile(join(current, 'installed-version.json'), JSON.stringify({ version: '0.1.1', platform: 'windows-x64' }))
+    await writeFile(join(previous, 'Runtime/node.exe'), 'old runtime')
+    await writeFile(join(current, 'Runtime/node.exe'), 'new runtime')
+    const result = spawnSync(process.execPath, [
+      'scripts/create-projectflow-patch.mjs', previous, current, '0.1.0', '0.1.1', 'windows-x64', output,
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('Bundled runtime changes require a full installer')
+  })
+})
