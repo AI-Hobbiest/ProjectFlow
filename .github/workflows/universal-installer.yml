@@ -1,0 +1,165 @@
+name: Build ProjectFlow Universal Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/universal-installer-patch-updates
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Stage Windows payload and bundled Node.js
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $PWD 'release/win'
+          $app = Join-Path $root 'App'
+          $runtime = Join-Path $root 'Runtime'
+          New-Item -ItemType Directory -Force -Path $app, $runtime | Out-Null
+          Copy-Item dist (Join-Path $app 'dist') -Recurse
+          New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
+          Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
+          Copy-Item scripts/projectflow-owner.mjs (Join-Path $app 'scripts/projectflow-owner.mjs')
+          Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
+          Copy-Item package.json (Join-Path $app 'package.json')
+          $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
+          $node = $index | Where-Object { $_.version -match '^v22\.' -and $_.lts } | Select-Object -First 1
+          if (-not $node) { throw 'Node.js 22 LTS was not found.' }
+          $zip = "node-$($node.version)-win-x64.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/$($node.version)/$zip" -OutFile (Join-Path $env:RUNNER_TEMP $zip)
+          Expand-Archive (Join-Path $env:RUNNER_TEMP $zip) (Join-Path $env:RUNNER_TEMP 'node') -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP "node/node-$($node.version)-win-x64/*") $runtime -Recurse -Force
+          Copy-Item installer/Start-ProjectFlow.cmd $root
+          Copy-Item installer/ProjectFlow-FirstRun.cmd $root
+          Set-Content (Join-Path $root 'VERSION.txt') (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & (Join-Path $runtime 'node.exe') --check (Join-Path $app 'scripts/projectflow-owner.mjs')
+      - name: Compile Windows installer
+        run: |
+          choco install innosetup --yes --no-progress
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\win" "/DOutputDir=$PWD\release" "/DProductVersion=$version" installer/ProjectFlow-Setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer compilation failed.' }
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-windows-installer
+          path: release/ProjectFlow-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Stage Apple Silicon app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          ROOT="$PWD/release/macos-root"
+          APP="$ROOT/ProjectFlow.app/Contents"
+          mkdir -p "$APP/MacOS" "$APP/Resources/App/dist-local" "$APP/Resources/App/scripts" "$APP/Resources/App/node_modules"
+          cp -R dist "$APP/Resources/App/dist"
+          cp dist-local/localServer.js "$APP/Resources/App/dist-local/"
+          cp scripts/projectflow-owner.mjs "$APP/Resources/App/scripts/"
+          cp -R node_modules/sql.js "$APP/Resources/App/node_modules/"
+          cp package.json "$APP/Resources/App/package.json"
+          NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);console.log(a.find(x=>/^v22\\./.test(x.version)&&x.lts).version)})")"
+          curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
+          mkdir -p "$APP/Resources/Runtime"
+          tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
+          cp -R "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64" "$APP/Resources/Runtime/Node"
+          ln -s "Node/bin/node" "$APP/Resources/Runtime/bin"
+          cp installer/macOS/ProjectFlow "$APP/MacOS/ProjectFlow"
+          cp installer/macOS/Info.plist "$APP/Info.plist"
+          chmod 755 "$APP/MacOS/ProjectFlow"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Info.plist"
+          mkdir -p release
+          pkgbuild --root "$ROOT" --identifier com.projectflow.local --version "$VERSION" --install-location /Applications release/ProjectFlow-Setup.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-macos-arm64-installer
+          path: release/ProjectFlow-Setup.pkg
+          if-no-files-found: error
+          retention-days: 30
+
+  universal:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: projectflow-windows-installer
+          path: release/Windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: projectflow-macos-arm64-installer
+          path: release/macOS
+      - name: Create universal archive, checksums and transport parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release/package
+          cp installer/Setup-ProjectFlow.cmd release/package/
+          cp installer/Setup-ProjectFlow.command release/package/
+          cp -R release/Windows release/package/
+          cp -R release/macOS release/package/
+          VERSION="$(node -p "require('./package.json').version")"
+          cat > release/package/release-manifest.json <<EOF
+          {
+            "product": "ProjectFlow",
+            "version": "$VERSION",
+            "platforms": ["windows-x64", "macos-arm64"],
+            "windowsInstaller": "Windows/ProjectFlow-Setup.exe",
+            "macosInstaller": "macOS/ProjectFlow-Setup.pkg",
+            "updates": "Use platform-specific incremental patches for routine enhancements."
+          }
+          EOF
+          cd release/package
+          zip -qr "../ProjectFlow-Universal-Setup-v$VERSION.zip" .
+          cd ..
+          sha256sum "ProjectFlow-Universal-Setup-v$VERSION.zip" > "ProjectFlow-Universal-Setup-v$VERSION.zip.sha256"
+          split -b 9500000 -d -a 2 "ProjectFlow-Universal-Setup-v$VERSION.zip" "ProjectFlow-Universal-Setup-v$VERSION.part"
+          printf 'Universal package: %s bytes\n' "$(stat -c%s "ProjectFlow-Universal-Setup-v$VERSION.zip")"
+          for f in ProjectFlow-Universal-Setup-v$VERSION.part*; do
+            test "$(stat -c%s "$f")" -le 10000000
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Universal-Setup
+          path: |
+            release/ProjectFlow-Universal-Setup-v*.zip
+            release/ProjectFlow-Universal-Setup-v*.zip.sha256
+            release/ProjectFlow-Universal-Setup-v*.part*
+          if-no-files-found: error
+          retention-days: 30
