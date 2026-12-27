@@ -29,6 +29,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
   const [localUsername, setLocalUsername] = useState('')
   const [localPassword, setLocalPasswordValue] = useState('')
   const [updateMode, setUpdateMode] = useState(false)
+  const [userFilters,setUserFilters]=useState<Record<string,string>>({})
+  const [membershipFilters,setMembershipFilters]=useState<Record<string,string>>({})
   const [username, setUsername] = useState('')
   const [initialPassword, setInitialPassword] = useState('')
   const assignableProjectRoles = projectRoles.filter(role => !['Business Analyst','Developer','Tester'].includes(role))
@@ -245,8 +247,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       <p className="page-subtitle" style={{marginTop:10}}>Select every workspace role the person is authorised to use. Project Manager and Backup PM remain project-level roles and are assigned per project in the Project Membership section below.</p>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
-          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>LOCAL LOGIN</th><th>ACTION</th></tr></thead>
-          <tbody>{users.map(user => <tr key={user.id} id={'pf-record-'+user.id}>
+          <thead><tr><th>USER</th><th>EMPLOYEE PROFILE</th><th>WORKSPACE ROLES</th><th>STATUS</th><th>PROJECT ASSIGNMENTS</th><th>LOCAL LOGIN</th><th>ACTION</th></tr><tr className="column-filter-row">{[['displayName','User'],['email','Email'],['employeeId','Employee profile'],['workspaceRoles','Workspace roles'],['status','Status']].map(([key,label])=><th key={key}><input aria-label={`Filter ${label}`} placeholder={`Filter ${label.toLowerCase()}`} value={userFilters[key]||''} onChange={e=>setUserFilters(current=>({...current,[key]:e.target.value}))}/></th>)}<th/><th><button type="button" className="text-button" onClick={()=>setUserFilters({})}>Clear</button></th></tr></thead>
+          <tbody>{users.filter(user=>Object.entries(userFilters).every(([key,value])=>{if(!value.trim())return true;const field=key==='employeeId'?(employees.find(employee=>employee.id===user.employeeId)?.employeeCode||''):key==='workspaceRoles'?(user.workspaceRoles??(user.workspaceRole?[user.workspaceRole]:[])).join(' '):String((user as unknown as Record<string,unknown>)[key]??'');return field.toLowerCase().includes(value.trim().toLowerCase())}).map(user => <tr key={user.id} id={'pf-record-'+user.id}>
             <td><strong>{user.displayName}</strong><div className="project-code">{user.email}</div></td>
             <td>{employees.find(employee=>employee.id===user.employeeId)?.employeeCode || 'Not linked'}</td>
             <td><div className="workspace-role-checkboxes workspace-role-checkboxes-compact">{workspaceRoles.map(role=><label key={role} title={role}><input type="checkbox" disabled={!updateMode} aria-label={`${role} for ${user.displayName}`} checked={(user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes(role)} onChange={event=>{const current=user.workspaceRoles ?? (user.workspaceRole?[user.workspaceRole]:[]);void changeWorkspaceRole(user,event.target.checked?[...current,role]:current.filter(item=>item!==role))}}/><span>{role}</span></label>)}</div></td>
@@ -273,8 +275,8 @@ export default function UserRoleManagement({ onDirectoryChanged }: { onDirectory
       </form>
       <div className="table-wrap" style={{ marginTop: 16 }}>
         <table>
-          <thead><tr><th>USER</th><th>PROJECT</th><th>PROJECT ROLE</th><th>STATUS</th><th>ACTION</th></tr></thead>
-          <tbody>{assignments.map(assignment => <tr key={assignment.id}>
+          <thead><tr><th>USER</th><th>PROJECT</th><th>PROJECT ROLE</th><th>STATUS</th><th>ACTION</th></tr><tr className="column-filter-row">{[['user','User'],['project','Project'],['role','Project role'],['active','Status']].map(([key,label])=><th key={key}><input aria-label={`Filter ${label}`} placeholder={`Filter ${label.toLowerCase()}`} value={membershipFilters[key]||''} onChange={e=>setMembershipFilters(current=>({...current,[key]:e.target.value}))}/></th>)}<th><button type="button" className="text-button" onClick={()=>setMembershipFilters({})}>Clear</button></th></tr></thead>
+          <tbody>{assignments.filter(assignment=>Object.entries(membershipFilters).every(([key,value])=>{if(!value.trim())return true;const field=key==='user'?userName(assignment.userId):key==='project'?projectName(assignment.projectId):key==='active'?(assignment.active===false?'Inactive':'Active'):String((assignment as unknown as Record<string,unknown>)[key]??'');return field.toLowerCase().includes(value.trim().toLowerCase())}).map(assignment => <tr key={assignment.id}>
             <td>{userName(assignment.userId)}</td><td>{projectName(assignment.projectId)}</td><td>{assignableProjectRoles.includes(assignment.role) ? <select className="role-select" title={updateMode?'Change project role':'Select UPDATE ACCESS to change role'} disabled={!updateMode} aria-label={`Project role for ${userName(assignment.userId)}`} value={assignment.role} onChange={event=>void changeProjectRole(assignment,event.target.value)}>{assignableProjectRoles.map(role=><option key={role} value={role}>{role}</option>)}</select> : <span className="role-label">{assignment.role} · resource designation</span>}</td>
             <td><span className={`status-chip ${assignment.active === false ? 'on-hold' : 'approved'}`}>{assignment.active === false ? 'Inactive' : 'Active'}</span></td>
             <td>{updateMode && assignment.active !== false && <button type="button" className="text-button" onClick={() => void deactivateAssignment(assignment)}>Deactivate</button>}</td>
