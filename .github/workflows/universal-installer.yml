@@ -128,7 +128,7 @@ jobs:
           cp installer/portable/Stop-ProjectFlow.command "$ROOT/"
           cp installer/portable/Apply-ProjectFlow-Patch.command "$ROOT/"
           cp installer/portable/README.txt "$ROOT/README.txt"
-          chmod +x "$ROOT/Start-ProjectFlow.command" "$ROOT/Stop-ProjectFlow.command"
+          chmod +x "$ROOT/Start-ProjectFlow.command" "$ROOT/Stop-ProjectFlow.command" "$ROOT/Apply-ProjectFlow-Patch.command"
           printf 'Apple Silicon macOS (arm64)\n' > "$ROOT/PLATFORM.txt"
           "$RUNTIME/bin/node" --check "$APP/dist-local/localServer.js"
           "$RUNTIME/bin/node" --version
