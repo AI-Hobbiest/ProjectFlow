@@ -54,17 +54,27 @@ jobs:
           cp -R node_modules/sql.js release/current/node_modules/
           cp package.json release/current/package.json
           printf '{"product":"ProjectFlow","version":"%s","platform":"%s"}\n' "$VERSION" "${{ inputs.platform }}" > release/current/installed-version.json
-      - name: Build exact-version application delta
+      - name: Build Windows delta ZIP
+        if: inputs.platform == 'windows-x64'
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $baseline = 'release/baseline/ProjectFlow/App'
+          if (-not (Test-Path (Join-Path $baseline 'installed-version.json'))) { throw 'Portable baseline App folder is missing.' }
+          node scripts/create-projectflow-patch.mjs $baseline release/current '${{ inputs.from_version }}' $version windows-x64 release/patch
+          Compress-Archive -Path release/patch/* -DestinationPath "release/ProjectFlow-Patch-windows-x64-${{ inputs.from_version }}-to-$version.zip"
+          Get-FileHash "release/ProjectFlow-Patch-windows-x64-${{ inputs.from_version }}-to-$version.zip" -Algorithm SHA256 | Format-List
+      - name: Build Apple Silicon delta ZIP
+        if: inputs.platform == 'macos-arm64'
         shell: bash
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
           BASELINE="release/baseline/ProjectFlow/App"
           test -f "$BASELINE/installed-version.json"
-          node scripts/create-projectflow-patch.mjs "$BASELINE" release/current "${{ inputs.from_version }}" "$VERSION" "${{ inputs.platform }}" release/patch
-          cd release
-          zip -qr "ProjectFlow-Patch-${{ inputs.platform }}-${{ inputs.from_version }}-to-$VERSION.zip" patch
-          sha256sum "ProjectFlow-Patch-${{ inputs.platform }}-${{ inputs.from_version }}-to-$VERSION.zip"
+          node scripts/create-projectflow-patch.mjs "$BASELINE" release/current "${{ inputs.from_version }}" "$VERSION" macos-arm64 release/patch
+          ditto -c -k --sequesterRsrc release/patch "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip"
+          shasum -a 256 "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectFlow-Portable-Patch-${{ inputs.platform }}
