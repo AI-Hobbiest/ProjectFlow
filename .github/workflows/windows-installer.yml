@@ -75,7 +75,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\installer-payload" "/DOutputDir=$PWD\release" "release\ProjectFlow-Setup.iss"
+          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\installer-payload" "/DOutputDir=$PWD\release" "/DProductVersion=$((Get-Content package.json -Raw | ConvertFrom-Json).version)" "release\ProjectFlow-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
       - name: Split distribution into files below 10 MB
@@ -105,10 +105,14 @@ jobs:
             reassemble = 'Run Reassemble-ProjectFlow.ps1 from the folder containing all parts and this manifest.'
           }
           $manifest | ConvertTo-Json -Depth 8 | Set-Content 'release/parts-manifest.json' -Encoding utf8
+            release/Reassemble-ProjectFlow.ps1
           if (($parts | Where-Object { $_.bytes -gt 10000000 }).Count -gt 0) { throw 'A distribution part exceeds 10 MB.' }
           Write-Host "Installer bytes: $($bytes.Length); parts: $($parts.Count)"
 
-      - name: Include reassembly helper\n        shell: pwsh\n        run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'\n\n      - name: Include reassembly helper
+        shell: pwsh
+        run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'
+
+      - name: Include reassembly helper
         shell: pwsh
         run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'
 
