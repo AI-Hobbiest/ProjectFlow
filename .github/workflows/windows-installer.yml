@@ -51,34 +51,33 @@ jobs:
           Copy-Item 'scripts/projectflow-owner.mjs' (Join-Path $app 'scripts/projectflow-owner.mjs')
           Copy-Item 'node_modules/sql.js' (Join-Path $app 'node_modules/sql.js') -Recurse
           $package = Get-Content 'package.json' -Raw | ConvertFrom-Json
-          $package | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $app 'package.json') -Encoding utf8
           $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
           $nodeRelease = $index | Where-Object { $_.version -match '^v22\.' -and $_.lts } | Select-Object -First 1
           if (-not $nodeRelease) { throw 'Could not resolve a supported Node.js 22 LTS release.' }
           $nodeZip = "node-$($nodeRelease.version)-win-x64.zip"
-          $nodeUrl = "https://nodejs.org/dist/$($nodeRelease.version)/$nodeZip"
           $download = Join-Path $env:RUNNER_TEMP $nodeZip
-          Invoke-WebRequest -Uri $nodeUrl -OutFile $download
-          Expand-Archive -Path $download -DestinationPath (Join-Path $env:RUNNER_TEMP 'node-runtime') -Force
-          Copy-Item (Join-Path $env:RUNNER_TEMP "node-runtime/node-$($nodeRelease.version)-win-x64/*") $runtime -Recurse -Force
+          Invoke-WebRequest -Uri "https://nodejs.org/dist/$($nodeRelease.version)/$nodeZip" -OutFile $download
+          $nodeExtract = Join-Path $env:RUNNER_TEMP 'node-runtime'
+          Expand-Archive -Path $download -DestinationPath $nodeExtract -Force
+          $nodeRoot = Join-Path $nodeExtract "node-$($nodeRelease.version)-win-x64"
+          Copy-Item (Join-Path $nodeRoot '*') $runtime -Recurse -Force
           Copy-Item 'installer/Start-ProjectFlow.cmd' (Join-Path $root 'Start-ProjectFlow.cmd')
           Copy-Item 'installer/ProjectFlow-FirstRun.cmd' (Join-Path $root 'ProjectFlow-FirstRun.cmd')
-          Copy-Item 'installer/ProjectFlow-Setup.iss' (Join-Path $PWD 'release/ProjectFlow-Setup.iss')
           Set-Content (Join-Path $root 'VERSION.txt') $package.version -Encoding ascii
-          "::notice::Bundled Node.js $($nodeRelease.version)" | Write-Host
-          Write-Host "Staged ProjectFlow $($package.version) with $($nodeRelease.version)."
+          Write-Host "Staged ProjectFlow $($package.version) with Node.js $($nodeRelease.version)."
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
-      - name: Compile branded installer
+      - name: Compile Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\installer-payload" "/DOutputDir=$PWD\release" "/DProductVersion=$((Get-Content package.json -Raw | ConvertFrom-Json).version)" "release\ProjectFlow-Setup.iss"
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\installer-payload" "/DOutputDir=$PWD\release" "/DProductVersion=$version" "installer\ProjectFlow-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
-      - name: Split distribution into files below 10 MB
+      - name: Split installer into files below 10 MB
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -91,9 +90,11 @@ jobs:
             $length = [Math]::Min($chunkSize, $bytes.Length - $offset)
             $partNumber = $parts.Count + 1
             $partName = 'ProjectFlow-Setup.part{0:D2}.bin' -f $partNumber
-            $path = Join-Path 'release' $partName
-            [System.IO.File]::WriteAllBytes((Join-Path $PWD $path), $bytes[$offset..($offset + $length - 1)])
-            $parts += [PSCustomObject]@{ file = $partName; bytes = $length; sha256 = (Get-FileHash (Join-Path $PWD $path) -Algorithm SHA256).Hash }
+            $partPath = Join-Path $PWD (Join-Path 'release' $partName)
+            $chunk = New-Object byte[] $length
+            [Array]::Copy($bytes, $offset, $chunk, 0, $length)
+            [System.IO.File]::WriteAllBytes($partPath, $chunk)
+            $parts += [PSCustomObject]@{ file = $partName; bytes = $length; sha256 = (Get-FileHash $partPath -Algorithm SHA256).Hash }
           }
           $manifest = [PSCustomObject]@{
             product = 'ProjectFlow'
@@ -102,17 +103,13 @@ jobs:
             installerSha256 = (Get-FileHash $installer -Algorithm SHA256).Hash
             maxPartBytes = $chunkSize
             parts = $parts
-            reassemble = 'Run Reassemble-ProjectFlow.ps1 from the folder containing all parts and this manifest.'
+            reassemble = 'Run Reassemble-ProjectFlow.ps1 from this folder after downloading every part.'
           }
           $manifest | ConvertTo-Json -Depth 8 | Set-Content 'release/parts-manifest.json' -Encoding utf8
-            release/Reassemble-ProjectFlow.ps1
           if (($parts | Where-Object { $_.bytes -gt 10000000 }).Count -gt 0) { throw 'A distribution part exceeds 10 MB.' }
           Write-Host "Installer bytes: $($bytes.Length); parts: $($parts.Count)"
 
-        shell: pwsh
-        run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'
-
-      - name: Include reassembly helper
+      - name: Include checksum-verified reassembly helper
         shell: pwsh
         run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'
 
@@ -124,6 +121,6 @@ jobs:
             release/ProjectFlow-Setup.exe
             release/ProjectFlow-Setup.part*.bin
             release/parts-manifest.json
-            release/Reassemble-ProjectFlow.ps1\n            release/Reassemble-ProjectFlow.ps1
+            release/Reassemble-ProjectFlow.ps1
           if-no-files-found: error
           retention-days: 30
