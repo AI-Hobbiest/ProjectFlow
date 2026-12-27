@@ -28,7 +28,8 @@
     "recharts": "^2.15.0",
     "sql.js": "1.17.0",
     "zustand": "^5.0.2",
-    "xlsx": "npm:@e965/xlsx@0.20.3"
+    "xlsx": "npm:@e965/xlsx@0.20.3",
+    "pptxgenjs": "^3.12.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
