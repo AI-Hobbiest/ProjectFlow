@@ -257,11 +257,26 @@ async function provision(keyDir, dataDir) {
   let displayName
   let email
   let password
+  const inputFromStdin = process.argv.includes('--input-stdin')
+    ? await new Promise((resolvePromise, rejectPromise) => {
+      let content = ''
+      stdin.setEncoding('utf8')
+      stdin.on('data', chunk => { content += chunk })
+      stdin.on('end', () => {
+        try { resolvePromise(JSON.parse(content)) } catch { rejectPromise(new Error('The secure setup input was invalid.')) }
+      })
+      stdin.on('error', rejectPromise)
+    })
+    : undefined
   if (importedOwnerProfile) {
     username = importedOwnerProfile.username
     displayName = importedOwnerProfile.displayName
     email = importedOwnerProfile.email
     stdout.write('Using the copied, signed ProjectFlow Owner identity. Only this installation password will be created here.\\n')
+  } else if (inputFromStdin) {
+    username = String(inputFromStdin.username ?? '').trim()
+    displayName = String(inputFromStdin.displayName ?? '').trim()
+    email = String(inputFromStdin.email ?? '').trim().toLowerCase()
   } else {
     const rl = createInterface({ input: stdin, output: stdout })
     try {
@@ -273,8 +288,8 @@ async function provision(keyDir, dataDir) {
       rl.close()
     }
   }
-  password = await promptHidden('Choose this installation password (12+ characters): ')
-  const confirmation = await promptHidden('Confirm password: ')
+  password = inputFromStdin?.password ?? await promptHidden('Choose this installation password (12+ characters): ')
+  const confirmation = inputFromStdin?.confirmation ?? await promptHidden('Confirm password: ')
   if (password !== confirmation) throw new Error('Passwords do not match.')
   if (password.length < 12 || password.length > 256) throw new Error('Password must contain between 12 and 256 characters.')
   if (username.length < 3 || username.length > 64 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
