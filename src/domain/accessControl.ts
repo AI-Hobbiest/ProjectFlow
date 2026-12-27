@@ -71,14 +71,14 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'project.manageMembers', 'project.manageLifecycle',
     'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
     'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
-    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+    'governance.read', 'governance.manage', 'approval.review', 'finance.read', 'finance.manage', 'reports.read',
   ],
   'Client Partner': [
     'project.read', 'project.create', 'project.edit', 'project.archive',
     'project.manageMembers', 'project.manageLifecycle',
     'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
     'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
-    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+    'governance.read', 'governance.manage', 'approval.review', 'finance.read', 'finance.manage', 'reports.read',
   ],
   PMO: [
     'project.read', 'workItem.read', 'risk.read', 'governance.read', 'reports.read',
@@ -88,13 +88,13 @@ const grants: Record<UserRole, readonly Permission[]> = {
     'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
     'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
     'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
-    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+    'governance.read', 'governance.manage', 'approval.review', 'finance.read', 'finance.manage', 'reports.read',
   ],
   'Backup PM': [
     'project.read', 'project.edit', 'project.manageMembers', 'project.manageLifecycle',
     'workItem.read', 'workItem.create', 'workItem.edit', 'workItem.delete',
     'resource.read', 'resource.assign', 'risk.read', 'risk.manage',
-    'governance.read', 'governance.manage', 'approval.review', 'reports.read',
+    'governance.read', 'governance.manage', 'approval.review', 'finance.read', 'finance.manage', 'reports.read',
   ],
   'Team Member': [
     'project.read', 'workItem.read', 'workItem.editAssigned', 'resource.read',
@@ -187,6 +187,7 @@ export function getAvailableRoles(
 }
 
 export function canAccessProject(context: AccessContext, projectId: string): boolean {
+  if (context.previewAllProjects && !context.activeProjectRole) return true
   if (!context.activeProjectRole && hasWorkspaceWideProjectAccess(context.workspaceRole)) return true
   return getProjectRole(context, projectId) !== undefined
 }

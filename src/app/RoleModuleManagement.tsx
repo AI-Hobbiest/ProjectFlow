@@ -15,8 +15,8 @@ const roles = [...workspaceRoles, ...projectRoles] as UserRole[]
 const allEnabled = () => Object.fromEntries(modules.map(module => [module, true]))
 export const defaultRoleModuleConfig: RoleModuleConfig = {
   Administrator: allEnabled(),
-  'Delivery Partner': Object.fromEntries(modules.map(m => [m, m !== 'Finance Management'])),
-  'Client Partner': Object.fromEntries(modules.map(m => [m, m !== 'Finance Management'])),
+  'Delivery Partner': allEnabled(),
+  'Client Partner': allEnabled(),
   PMO: Object.fromEntries(modules.map(m => [m, ['Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Finance Management','Resource Management'].includes(m)])),
   'Project Manager': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'].includes(m)])),
   'Backup PM': Object.fromEntries(modules.map(m => [m, ['My Delivery Cockpit','Projects & Portfolio','Lifecycle Management','Boards & Work Items','Timeline & Planning','Risk Management','Governance Centre','Delivery Intelligence','Project Health','Reports & Analytics','Resource Management'].includes(m)])),
@@ -47,6 +47,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [history, setHistory] = useState<{id:string;title:string;owner:string;updatedAt:string}[]>([])
+  const [historyFilters,setHistoryFilters]=useState<Record<string,string>>({})
   const isProtected = selectedRole === 'Administrator' || (activeRole !== 'Administrator' && protectedRoles.has(selectedRole))
   const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig)
 
@@ -119,7 +120,7 @@ export default function RoleModuleManagement({ activeRole, actorName, onChanged 
     </section>
     <section className="studio-panel">
       <span className="panel-kicker">CHANGE HISTORY</span><h2>Recent access changes</h2>
-      {history.length ? <div className="table-wrap"><table><thead><tr><th>CHANGE</th><th>UPDATED BY</th><th>DATE</th></tr></thead><tbody>{history.map(item=><tr key={item.id}><td>{item.title}</td><td>{item.owner}</td><td>{new Date(item.updatedAt).toLocaleString()}</td></tr>)}</tbody></table></div> : <p className="page-subtitle">No role access changes recorded yet. Default role settings are currently in effect.</p>}
+      {history.length ? <div className="table-wrap"><table><thead><tr><th>CHANGE</th><th>UPDATED BY</th><th>DATE</th></tr><tr className="column-filter-row">{[['title','Change'],['owner','Updated by'],['updatedAt','Date']].map(([key,label])=><th key={key}><input aria-label={`Filter ${label}`} placeholder={`Filter ${label.toLowerCase()}`} value={historyFilters[key]||''} onChange={e=>setHistoryFilters(current=>({...current,[key]:e.target.value}))}/>{key==='updatedAt'&&<button type="button" className="text-button" onClick={()=>setHistoryFilters({})}>Clear</button>}</th>)}</tr></thead><tbody>{history.filter(item=>Object.entries(historyFilters).every(([key,value])=>!value.trim()||String((item as unknown as Record<string,unknown>)[key]??'').toLowerCase().includes(value.trim().toLowerCase()))).map(item=><tr key={item.id}><td>{item.title}</td><td>{item.owner}</td><td>{new Date(item.updatedAt).toLocaleString()}</td></tr>)}</tbody></table></div> : <p className="page-subtitle">No role access changes recorded yet. Default role settings are currently in effect.</p>}
       <p className="page-subtitle">Administrator has full configuration authority. Client Partner and Delivery Partner can configure PMO and project-level roles, but cannot modify Administrator, Client Partner or Delivery Partner access.</p>
     </section>
   </div>

@@ -2556,3 +2556,5 @@ body :where(p,li,dd,dt){line-height:1.55}
 
 .project-type-pill{display:inline-flex;align-items:center;max-width:240px;padding:5px 9px;border:1px solid #d9e4f3;border-radius:999px;background:#f2f6fc;color:#425b7b;font-size:10px;font-style:normal;font-weight:700;line-height:1.35;white-space:normal}
 .app-shell.theme-dark .project-type-pill{border-color:#44536a;background:#29364a;color:#d3e2f8}
+
+.creator-attribution{font-size:10px;color:#98a2b3;letter-spacing:.1px}.column-filter-row th{padding:5px 7px;background:var(--surface-soft)}.column-filter-row input{width:100%;min-width:72px;padding:6px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:10px}.column-filter-row input:focus{outline:2px solid var(--accent);outline-offset:1px}
