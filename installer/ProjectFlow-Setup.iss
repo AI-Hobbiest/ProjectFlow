@@ -55,11 +55,11 @@ Source: "{#SourceDir}\ProjectFlow-FirstRun.cmd"; DestDir: "{app}"; Flags: ignore
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ProjectFlow"; Filename: "{app}\ProjectFlow-FirstRun.cmd"; WorkingDir: "{app}"; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
-Name: "{autodesktop}\ProjectFlow"; Filename: "{app}\ProjectFlow-FirstRun.cmd"; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
+Name: "{group}\ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; WorkingDir: "{app}"; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
+Name: "{autodesktop}\ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
 
 [Run]
-Filename: "{app}\ProjectFlow-FirstRun.cmd"; Description: "Launch ProjectFlow"; Flags: postinstall nowait skipifsilent
+Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; Description: "Launch ProjectFlow"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 ; User data, Owner keys and SQLite databases are deliberately retained.
