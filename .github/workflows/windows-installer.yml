@@ -80,7 +80,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\installer-payload" "/DOutputDir=$PWD\release" "/DProductVersion=$version" "installer\ProjectFlow-Setup.iss"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\installer-payload" "/DOutputDir=$PWD\release" "/DProductVersion=$version" "installer\ProjectFlow-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
       - name: Split installer into files below 10 MB
