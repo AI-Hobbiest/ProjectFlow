@@ -60,6 +60,9 @@ async function main() {
   if (installed.version !== manifest.fromVersion) {
     fail('This patch requires ProjectFlow ' + manifest.fromVersion + ', but this installation is ' + installed.version + '.')
   }
+  if (installed.platform !== manifest.platform) {
+    fail('This patch is for ' + manifest.platform + ', not the installed platform ' + installed.platform + '.')
+  }
   const dataRoot = DATA_ROOT || resolve(INSTALL_ROOT, '..', '..', 'ProjectFlow-UserData')
   if (isInside(INSTALL_ROOT, dataRoot) || isInside(dataRoot, INSTALL_ROOT)) {
     fail('The user data directory must remain separate from the application installation.')
