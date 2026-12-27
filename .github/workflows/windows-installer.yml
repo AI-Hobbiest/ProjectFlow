@@ -64,6 +64,12 @@ jobs:
           Copy-Item 'installer/Start-ProjectFlow.cmd' (Join-Path $root 'Start-ProjectFlow.cmd')
           Copy-Item 'installer/ProjectFlow-FirstRun.cmd' (Join-Path $root 'ProjectFlow-FirstRun.cmd')
           Set-Content (Join-Path $root 'VERSION.txt') $package.version -Encoding ascii
+          & (Join-Path $runtime 'node.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Node.js failed its startup check.' }
+          if (-not (Test-Path (Join-Path $app 'package.json'))) { throw 'The local runtime ESM package metadata is missing.' }
+          if (-not (Test-Path (Join-Path $app 'node_modules/sql.js/dist/sql-wasm.wasm'))) { throw 'The SQL.js WebAssembly runtime is missing.' }
+          & (Join-Path $runtime 'node.exe') --check (Join-Path $app 'scripts/projectflow-owner.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Owner provisioning utility syntax check failed.' }
           Write-Host "Staged ProjectFlow $($package.version) with Node.js $($nodeRelease.version)."
 
       - name: Install Inno Setup
@@ -112,6 +118,17 @@ jobs:
       - name: Include checksum-verified reassembly helper
         shell: pwsh
         run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'
+
+      - name: Verify split reassembly and installer checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & 'release/Reassemble-ProjectFlow.ps1' -ManifestPath 'release/parts-manifest.json' -OutputPath 'release/ProjectFlow-Setup-Reassembled.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Distribution reassembly validation failed.' }
+          $expected = (Get-Content 'release/parts-manifest.json' -Raw | ConvertFrom-Json).installerSha256
+          $actual = (Get-FileHash 'release/ProjectFlow-Setup-Reassembled.exe' -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw 'Reassembled installer checksum mismatch.' }
+          Remove-Item 'release/ProjectFlow-Setup-Reassembled.exe' -Force
 
       - name: Upload installer and split parts
         uses: actions/upload-artifact@v4
