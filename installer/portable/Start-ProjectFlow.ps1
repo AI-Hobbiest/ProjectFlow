@@ -33,12 +33,12 @@ if (Test-Path $pidFile) {
 $previousHome = $env:PROJECTFLOW_HOME
 $env:PROJECTFLOW_HOME = $data
 try {
-  $p = Start-Process -FilePath $runtime -ArgumentList ('"' + $server + '"') -WorkingDirectory $app -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $data 'runtime.log') -RedirectStandardError (Join-Path $data 'runtime-error.log')
+  $p = Start-Process -FilePath $runtime -ArgumentList ('"' + $server + '"') -WorkingDirectory $app -NoNewWindow -PassThru
 } finally { $env:PROJECTFLOW_HOME = $previousHome }
 Set-Content -Path $pidFile -Value $p.Id
 for ($i=0; $i -lt 60; $i++) {
-  if ($p.HasExited) { Remove-Item $pidFile -Force -ErrorAction SilentlyContinue; throw 'ProjectFlow stopped during startup. Check Data/runtime-error.log.' }
-  try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:4173/' -TimeoutSec 2 | Out-Null; Start-Process 'http://127.0.0.1:4173/'; exit 0 } catch { Start-Sleep -Seconds 1 }
+  if ($p.HasExited) { Remove-Item $pidFile -Force -ErrorAction SilentlyContinue; throw 'ProjectFlow stopped during startup. Review the runtime messages in this window.' }
+  try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:4173/' -TimeoutSec 2 | Out-Null; Start-Process 'http://127.0.0.1:4173/'; Wait-Process -Id $p.Id; Remove-Item $pidFile -Force -ErrorAction SilentlyContinue; exit 0 } catch { Start-Sleep -Seconds 1 }
 }
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
