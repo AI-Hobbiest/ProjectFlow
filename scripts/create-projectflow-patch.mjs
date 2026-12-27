@@ -52,6 +52,9 @@ for (const path of [...newFiles].sort()) {
   const oldPath = join(previousRoot, path)
   const unchanged = oldFiles.has(path) && await hash(source) === await hash(oldPath)
   if (unchanged) continue
+  if (path.startsWith('Runtime/') || path.startsWith('Resources/Runtime/')) {
+    throw new Error('Bundled runtime changes require a full installer; routine application patches cannot replace the active Node.js runtime.')
+  }
   const destination = join(payloadRoot, path)
   await mkdir(dirname(destination), { recursive: true })
   await cp(source, destination)
@@ -60,7 +63,12 @@ for (const path of [...newFiles].sort()) {
 for (const path of [...oldFiles].sort()) {
   if (path.toLowerCase() === 'installed-version.json') continue
   if (protectedPath(path)) throw new Error('Previous payload contains protected user data: ' + path)
-  if (!newFiles.has(path)) files.push({ operation: 'delete', path })
+  if (!newFiles.has(path)) {
+    if (path.startsWith('Runtime/') || path.startsWith('Resources/Runtime/')) {
+      throw new Error('Removing bundled runtime files requires a full installer.')
+    }
+    files.push({ operation: 'delete', path })
+  }
 }
 if (!files.length) throw new Error('No application files changed; no patch is required.')
 const manifest = {
