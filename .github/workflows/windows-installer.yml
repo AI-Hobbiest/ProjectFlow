@@ -50,6 +50,7 @@ jobs:
           Copy-Item 'scripts/projectflow-owner.mjs' (Join-Path $app 'scripts/projectflow-owner.mjs')
           Copy-Item 'node_modules/sql.js' (Join-Path $app 'node_modules/sql.js') -Recurse
           $package = Get-Content 'package.json' -Raw | ConvertFrom-Json
+          Copy-Item 'package.json' (Join-Path $app 'package.json')
           $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
           $nodeRelease = $index | Where-Object { $_.version -match '^v22\.' -and $_.lts } | Select-Object -First 1
           if (-not $nodeRelease) { throw 'Could not resolve a supported Node.js 22 LTS release.' }
