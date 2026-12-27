@@ -67,6 +67,12 @@ jobs:
           path: release/ProjectFlow-Setup.exe
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-baseline-windows-x64
+          path: release/win
+          if-no-files-found: error
+          retention-days: 90
 
   macos:
     runs-on: macos-15
@@ -115,6 +121,12 @@ jobs:
           path: release/ProjectFlow-Setup.pkg
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-baseline-macos-arm64
+          path: release/macos-root/ProjectFlow.app/Contents
+          if-no-files-found: error
+          retention-days: 90
 
   universal:
     needs: [windows, macos]
