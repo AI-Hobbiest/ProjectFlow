@@ -62,7 +62,7 @@ if [[ -f "$PIDFILE" ]]; then
 fi
 cd "$APP"
 export PROJECTFLOW_HOME="$DATA"
-SHELL_COMMAND="cd $(printf '%q' "$APP"); export PROJECTFLOW_HOME=$(printf '%q' "$DATA"); echo \\$\\$ > $(printf '%q' "$PIDFILE"); exec $(printf '%q' "$RUNTIME") $(printf '%q' "$APP/dist-local/localServer.js")"
+SHELL_COMMAND="cd $(printf '%q' "$APP"); export PROJECTFLOW_HOME=$(printf '%q' "$DATA"); echo \$\$ > $(printf '%q' "$PIDFILE"); exec $(printf '%q' "$RUNTIME") $(printf '%q' "$APP/dist-local/localServer.js")"
 osascript - "$SHELL_COMMAND" <<'APPLESCRIPT'
 on run argv
   tell application "Terminal"
@@ -75,5 +75,5 @@ for _ in {1..60}; do
   if curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1; then open http://127.0.0.1:4173/; exit 0; fi
   sleep 1
 done
-osascript -e 'display alert "ProjectFlow did not start" message "Review Data/runtime.log."'
+osascript -e 'display alert "ProjectFlow did not start" message "Check the ProjectFlow Terminal window for details."'
 exit 1
