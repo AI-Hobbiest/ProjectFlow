@@ -53,10 +53,14 @@ Source: "{#SourceDir}\Runtime\*"; DestDir: "{app}\Runtime"; Flags: ignoreversion
 Source: "{#SourceDir}\Start-ProjectFlow.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ProjectFlow-FirstRun.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ProjectFlow-Setup-Owner.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\ProjectFlow-Start.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\ProjectFlow-Stop.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\Stop-ProjectFlow.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\installed-version.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{group}\Stop ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\Stop-ProjectFlow.cmd"""; WorkingDir: "{app}"; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
 Name: "{group}\ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; WorkingDir: "{app}"; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
 Name: "{autodesktop}\ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{sys}\imageres.dll"; IconIndex: 15
 
