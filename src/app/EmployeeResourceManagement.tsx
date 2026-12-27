@@ -55,7 +55,7 @@ export default function EmployeeResourceManagement({ selectedUserId, activeRole,
   const filteredEmployees=employees.filter(item=>Object.entries(employeeFilters).every(([key,value])=>!value.trim()||String((item as unknown as Record<string,unknown>)[key]??'').toLowerCase().includes(value.trim().toLowerCase())))
   const canAssign = Boolean(accessContext && visibleProjects.some(project => canPerform(accessContext, project.id, 'resource.assign')))
   const scopedAllocationRows = allocations.filter(item => visibleProjects.some(project => project.id === item.projectId))
-  const filteredAllocations=scopedAllocationRows.filter(item=>Object.entries(allocationFilters).every(([key,value])=>{if(!value.trim())return true;const field=key==='employee'?(employeeName(item.employeeId)):key==='project'?(projectName(item.projectId)):String((item as unknown as Record<string,unknown>)[key]??'');return field.toLowerCase().includes(value.trim().toLowerCase())}))
+  const filteredAllocations=scopedAllocationRows.filter(item=>Object.entries(allocationFilters).every(([key,value])=>{if(!value.trim())return true;const field=key==='employee'?(employees.find(person=>person.id===item.employeeId)?.fullName||''):key==='project'?((projects.find(project=>project.id===item.projectId)?.code||'')+' '+(projects.find(project=>project.id===item.projectId)?.name||'')):String((item as unknown as Record<string,unknown>)[key]??'');return field.toLowerCase().includes(value.trim().toLowerCase())}))
   const scopedEmployeeIds = new Set(scopedAllocationRows.map(item => item.employeeId))
   const visibleActiveEmployees = canManagePool ? activeEmployees : activeEmployees.filter(item => scopedEmployeeIds.has(item.id))
   const today = new Date().toISOString().slice(0, 10)
