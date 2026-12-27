@@ -72,7 +72,7 @@ jobs:
           BASELINE="release/baseline/ProjectFlow/App"
           test -f "$BASELINE/installed-version.json"
           node scripts/create-projectflow-patch.mjs "$BASELINE" release/current "${{ inputs.from_version }}" "$VERSION" macos-arm64 release/patch
-          ditto -c -k --sequesterRsrc release/patch "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip"
+          (cd release/patch && zip -qr "../ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip" .)
           shasum -a 256 "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip"
       - uses: actions/upload-artifact@v4
         with:
