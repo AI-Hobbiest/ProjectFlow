@@ -252,7 +252,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
       <aside className={`app-sidebar command-sidebar ${collapsed ? 'sidebar-collapsed' : ''} ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
         <div className="brand command-brand">
           <div className="brand-mark command-mark"><Command size={19}/></div>
-          {!collapsed && <div className="command-wordmark"><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">MAKE DELIVERY MOVE</div>{workspaceBranding.organizationName&&<div className="brand-caption workspace-organisation-name">{workspaceBranding.organizationName}</div>}</div>{!collapsed&&workspaceBranding.organizationLogo&&<img className="workspace-organisation-logo" src={workspaceBranding.organizationLogo} alt="Organisation logo"/>}}
+          {!collapsed && <div className="command-wordmark"><div className="brand-name">projectflow<span>.</span></div><div className="brand-caption">MAKE DELIVERY MOVE</div>{workspaceBranding.organizationName&&<div className="brand-caption workspace-organisation-name">{workspaceBranding.organizationName}</div>}</div>{!collapsed&&workspaceBranding.organizationLogo&&<img className="workspace-organisation-logo" src={workspaceBranding.organizationLogo} alt="Organisation logo"/>}
           <button className="icon-button sidebar-toggle command-toggle" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle navigation"><Menu size={18}/></button>
         </div>
         <div className="workspace-switch command-workspace">
