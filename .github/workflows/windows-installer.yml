@@ -108,13 +108,18 @@ jobs:
           if (($parts | Where-Object { $_.bytes -gt 10000000 }).Count -gt 0) { throw 'A distribution part exceeds 10 MB.' }
           Write-Host "Installer bytes: $($bytes.Length); parts: $($parts.Count)"
 
-      - name: Include reassembly helper\n        shell: pwsh\n        run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'\n\n      - name: Upload installer and split parts
+      - name: Include reassembly helper\n        shell: pwsh\n        run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'\n\n      - name: Include reassembly helper
+        shell: pwsh
+        run: Copy-Item 'installer/Reassemble-ProjectFlow.ps1' 'release/Reassemble-ProjectFlow.ps1'
+
+      - name: Upload installer and split parts
         uses: actions/upload-artifact@v4
         with:
           name: ProjectFlow-Windows-Installer
           path: |
             release/ProjectFlow-Setup.exe
             release/ProjectFlow-Setup.part*.bin
-            release/parts-manifest.json\n            release/Reassemble-ProjectFlow.ps1
+            release/parts-manifest.json
+            release/Reassemble-ProjectFlow.ps1\n            release/Reassemble-ProjectFlow.ps1
           if-no-files-found: error
           retention-days: 30
