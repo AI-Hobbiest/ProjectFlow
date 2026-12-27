@@ -121,6 +121,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
           cp -R "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64" "$ROOT/Resources/Runtime/Node"
           ln -s "Node/bin" "$ROOT/Resources/Runtime/bin"
+          lipo -archs "$ROOT/Resources/Runtime/bin/node" | grep -q arm64
           cp installer/macOS/ProjectFlow "$ROOT/MacOS/ProjectFlow"
           cp installer/macOS/Info.plist "$ROOT/Info.plist"
           chmod 755 "$ROOT/MacOS/ProjectFlow"
