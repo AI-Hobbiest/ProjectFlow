@@ -127,7 +127,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
   const assignedWorkspaceRoles = selectedUser?.workspaceRoles ?? account.workspaceRoles ?? (selectedUser?.workspaceRole ? [selectedUser.workspaceRole] : account.workspaceRole ? [account.workspaceRole] : [])
   const adminAccount = assignedWorkspaceRoles.includes('Administrator')
   const availableRoles = useMemo<UserRole[]>(() => {
-    return getAvailableRoles(assignedWorkspaceRoles, memberships, selectedUserId, selected?.id)
+    return adminAccount ? [...workspaceRoles, ...projectRoles] : getAvailableRoles(assignedWorkspaceRoles, memberships, selectedUserId, selected?.id)
   }, [adminAccount, memberships, selectedUserId, assignedWorkspaceRoles.join('|'), selected?.id])
   useEffect(() => { if (availableRoles.length && !availableRoles.includes(activeRole)) setActiveRole(availableRoles[0]) }, [availableRoles.join('|')])
   useEffect(() => { if (activeRole !== 'Administrator' && ['User Management','Workspace Settings','Data & Sync'].includes(adminSection)) setAdminSection('Role & Module Management') }, [activeRole, adminSection])
@@ -339,7 +339,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
           ) : (
             <PhaseOneModules area={active} onProjects={() => setActive('Projects & Portfolio')} selectedUserId={selectedUserId} activeRole={activeRole} actorId={account.userId} actorName={account.displayName} previewAllProjects={previewAllProjects} onDirectoryChanged={refresh} searchTarget={searchTarget} adminSection={adminSection} resourceSection={resourceSection}/>
           )}
-          <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span></footer>
+          <footer className="app-footer"><span>PROJECTFLOW <b>0.3.0</b></span><span>Local-first foundation <i/> Data stored on this device</span><span className="creator-attribution">Concept, Design & Developed By - JP Ganathe</span></footer>
         </div>
       </main>
 
