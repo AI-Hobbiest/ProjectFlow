@@ -2,9 +2,6 @@ name: Build ProjectFlow Universal Installer
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/universal-installer-patch-updates
   pull_request:
     branches:
       - main
@@ -221,6 +218,11 @@ jobs:
           for f in ProjectFlow-Universal-Setup-v$VERSION.part*; do
             test "$(stat -c%s "$f")" -le 10000000
           done
+          mkdir -p ../verify-universal
+          cp "ProjectFlow-Universal-Setup-v$VERSION.zip" parts-manifest.json ProjectFlow-Universal-Setup-v$VERSION.part* Reassemble-Universal-ProjectFlow.command ../verify-universal/
+          (cd ../verify-universal && bash ./Reassemble-Universal-ProjectFlow.command)
+          cmp "ProjectFlow-Universal-Setup-v$VERSION.zip" ../verify-universal/ProjectFlow-Universal-Setup.zip
+          echo 'Universal archive reassembly and whole-archive checksum verification passed.'
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectFlow-Universal-Setup
