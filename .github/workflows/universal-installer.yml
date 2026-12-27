@@ -140,6 +140,8 @@ jobs:
           mkdir -p release/package
           cp installer/Setup-ProjectFlow.cmd release/package/
           cp installer/Setup-ProjectFlow.command release/package/
+          cp installer/UNIVERSAL-SETUP-README.txt release/package/README.txt
+          chmod +x release/package/Setup-ProjectFlow.command
           cp -R release/Windows release/package/
           cp -R release/macOS release/package/
           VERSION="$(node -p "require('./package.json').version")"
@@ -162,6 +164,7 @@ jobs:
           cp ../installer/Reassemble-Universal-ProjectFlow.ps1 .
           cp ../installer/Reassemble-Universal-ProjectFlow.command .
           cp ../installer/UNIVERSAL-SETUP-README.txt .
+          chmod +x Reassemble-Universal-ProjectFlow.command
           printf 'Universal package: %s bytes\n' "$(stat -c%s "ProjectFlow-Universal-Setup-v$VERSION.zip")"
           for f in ProjectFlow-Universal-Setup-v$VERSION.part*; do
             test "$(stat -c%s "$f")" -le 10000000
