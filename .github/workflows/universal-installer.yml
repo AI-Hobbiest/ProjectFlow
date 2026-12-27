@@ -188,10 +188,10 @@ jobs:
           Supported: Windows 10/11 x64 and Apple Silicon macOS (arm64). Intel Mac is not supported.
           Download all numbered .part files, parts-manifest.json and both reassembly helper scripts into one folder.
           Windows: run Reassemble-ProjectFlow.ps1. macOS: run Reassemble-ProjectFlow.command. Each part and the complete ZIP are SHA-256 verified before extraction.
-          Extract ProjectFlow-Portable.zip. On Windows run Start-ProjectFlow.cmd; on macOS run Start-ProjectFlow.command.
+          Extract ProjectFlow-Portable.zip. Windows: open Windows/ProjectFlow and run Start-ProjectFlow.cmd. macOS: open macOS/ProjectFlow and run Start-ProjectFlow.command.
           Node.js 22 LTS and SQL.js are bundled. No installer, administrator elevation, separate Node.js/SQLite install, npm install or internet access is required after download.
           Keep App, Runtime and Data together on a local disk, outside OneDrive/SharePoint. Do not sync the live SQLite database or Owner private key; use ProjectFlow encrypted delta-sync.
-          Routine application patches update App only. Data and Runtime remain untouched. A runtime upgrade uses a full portable package: stop ProjectFlow, back up Data, extract over the existing folder, and never delete or replace the existing Data folder.
+          Routine application patches update App only. Extract the platform patch ZIP into Patch inside that platform's ProjectFlow folder, then run Apply-ProjectFlow-Patch.cmd or Apply-ProjectFlow-Patch.command. Data and Runtime remain untouched. A runtime upgrade uses a full portable package: stop ProjectFlow, back up Data, extract over the existing folder, and never delete or replace the existing Data folder.
           SHA-256 verifies package integrity, not publisher identity. No EXE/PKG installer or code-signing/notarisation is used.
           EOF
           cat > release/Reassemble-ProjectFlow.ps1 <<'EOF'
