@@ -72,8 +72,11 @@ jobs:
           $installer = Join-Path $PWD 'release/ProjectFlow-Setup.exe'
           $install = Join-Path $env:LOCALAPPDATA 'Programs/ProjectFlow'
           $userData = Join-Path $env:LOCALAPPDATA 'ProjectFlow'
-          & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER
-          if ($LASTEXITCODE -ne 0) { throw 'Windows installer smoke-test installation failed.' }
+          $setup = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=' + (Join-Path $env:RUNNER_TEMP 'projectflow-setup.log')) -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+            Get-Content (Join-Path $env:RUNNER_TEMP 'projectflow-setup.log') -Tail 80 -ErrorAction SilentlyContinue
+            throw "Windows installer smoke-test installation failed with exit code $($setup.ExitCode)."
+          }
           & (Join-Path $install 'Runtime/node.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'Installed bundled Node.js failed.' }
           if (-not (Test-Path (Join-Path $install 'App/scripts/apply-projectflow-patch.mjs'))) { throw 'Installed patch engine is missing.' }
