@@ -46,7 +46,6 @@ APPLESCRIPT
   if ! printf '%s\\0' "$USERNAME" "$DISPLAY_NAME" "$EMAIL_ADDRESS" "$PASSWORD_VALUE" "$CONFIRMATION_VALUE" |
     "$RUNTIME" -e 'let b=[];process.stdin.on("data",x=>b.push(x)).on("end",()=>{const a=Buffer.concat(b).toString("utf8").split("\\0");process.stdout.write(JSON.stringify(Object.fromEntries(["username","displayName","email","password","confirmation"].map((k,i)=>[k,a[i]||""]))))})' |
     "$RUNTIME" "$APP/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$BUSINESS" --input-stdin >"$DATA/setup.log" 2>&1; then
-    "$RUNTIME" "$APP/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$BUSINESS" --input-stdin >"$DATA/setup.log" 2>&1; then
     unset PASSWORD_VALUE CONFIRMATION_VALUE
     osascript -e 'display alert "ProjectFlow Owner setup failed" message "Review Data/setup.log and retry."'
     exit 1
