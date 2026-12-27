@@ -37,6 +37,7 @@ const oldFiles = new Set(await walk(previousRoot))
 const newFiles = new Set(await walk(currentRoot))
 const files = []
 for (const path of [...newFiles].sort()) {
+  if (path.toLowerCase() === 'installed-version.json') continue
   if (protectedPath(path)) throw new Error('Application payload contains protected user data: ' + path)
   const source = join(currentRoot, path)
   const oldPath = join(previousRoot, path)
@@ -48,6 +49,7 @@ for (const path of [...newFiles].sort()) {
   files.push({ operation: 'put', path, sha256: await hash(source) })
 }
 for (const path of [...oldFiles].sort()) {
+  if (path.toLowerCase() === 'installed-version.json') continue
   if (protectedPath(path)) throw new Error('Previous payload contains protected user data: ' + path)
   if (!newFiles.has(path)) files.push({ operation: 'delete', path })
 }
