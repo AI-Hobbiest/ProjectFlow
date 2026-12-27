@@ -61,6 +61,26 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSourceDir=$PWD\release\win" "/DOutputDir=$PWD\release" "/DProductVersion=$version" installer/ProjectFlow-Setup.iss
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer compilation failed.' }
         shell: pwsh
+      - name: Smoke-test Windows install and data-preserving uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $PWD 'release/ProjectFlow-Setup.exe'
+          $install = Join-Path $env:LOCALAPPDATA 'Programs/ProjectFlow'
+          $userData = Join-Path $env:LOCALAPPDATA 'ProjectFlow'
+          & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer smoke-test installation failed.' }
+          & (Join-Path $install 'Runtime/node.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed bundled Node.js failed.' }
+          if (-not (Test-Path (Join-Path $install 'App/scripts/apply-projectflow-patch.mjs'))) { throw 'Installed patch engine is missing.' }
+          if (-not (Test-Path (Join-Path $install 'installed-version.json'))) { throw 'Installed version metadata is missing.' }
+          $sentinel = Join-Path $userData 'data/uninstall-preservation-test.txt'
+          New-Item -ItemType Directory -Force -Path (Split-Path $sentinel) | Out-Null
+          Set-Content -Path $sentinel -Value 'preserve-user-data'
+          & (Join-Path $install 'unins000.exe') /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          if ($LASTEXITCODE -ne 0) { throw 'Windows uninstall smoke test failed.' }
+          if (-not (Test-Path $sentinel)) { throw 'Uninstall removed user data; release blocked.' }
+          Remove-Item -LiteralPath $sentinel -Force
       - uses: actions/upload-artifact@v4
         with:
           name: projectflow-windows-installer
@@ -82,8 +102,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+      - run: npm install
       - run: npm test
       - run: npm run build
       - run: npm run build:local
@@ -116,6 +135,15 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Info.plist"
           mkdir -p release
           pkgbuild --root "$ROOT" --identifier com.projectflow.local --version "$VERSION" --install-location /Applications release/ProjectFlow-Setup.pkg
+          bash -n "$APP/MacOS/ProjectFlow"
+          plutil -lint "$APP/Info.plist"
+          sudo installer -pkg release/ProjectFlow-Setup.pkg -target /
+          INSTALLED_NODE="/Applications/ProjectFlow.app/Contents/Resources/Runtime/bin/node"
+          "$INSTALLED_NODE" --version
+          "$INSTALLED_NODE" --check "/Applications/ProjectFlow.app/Contents/Resources/App/dist-local/localServer.js"
+          lipo -archs "$INSTALLED_NODE" | grep -q arm64
+          test -f "/Applications/ProjectFlow.app/Contents/installed-version.json"
+          sudo rm -rf "/Applications/ProjectFlow.app"
       - uses: actions/upload-artifact@v4
         with:
           name: projectflow-macos-arm64-installer
