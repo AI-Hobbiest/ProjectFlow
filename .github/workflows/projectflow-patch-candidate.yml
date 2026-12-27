@@ -30,7 +30,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.platform == 'windows-x64' && 'projectflow-portable-windows-x64' || 'projectflow-portable-macos-arm64' }}
