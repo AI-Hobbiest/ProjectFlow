@@ -1,0 +1,147 @@
+name: Build ProjectFlow Incremental Patch Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform
+        type: choice
+        required: true
+        options:
+          - windows-x64
+          - macos-arm64
+      from_version:
+        description: Exact version represented by the previous baseline artifact
+        type: string
+        required: true
+      previous_run_id:
+        description: Successful universal-installer workflow run ID containing the baseline artifact
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    if: inputs.platform == 'windows-x64'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: projectflow-baseline-windows-x64
+          path: release/baseline
+          run-id: \${{ inputs.previous_run_id }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Stage current Windows application payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $PWD 'release/current'
+          $app = Join-Path $root 'App'
+          $runtime = Join-Path $root 'Runtime'
+          New-Item -ItemType Directory -Force -Path $app, $runtime | Out-Null
+          Copy-Item dist (Join-Path $app 'dist') -Recurse
+          New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
+          Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
+          Copy-Item scripts/projectflow-owner.mjs (Join-Path $app 'scripts/projectflow-owner.mjs')
+          Copy-Item scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts/apply-projectflow-patch.mjs')
+          Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
+          Copy-Item package.json (Join-Path $app 'package.json')
+          $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
+          $node = $index | Where-Object { $_.version -match '^v22\.' -and $_.lts } | Select-Object -First 1
+          $zip = "node-$($node.version)-win-x64.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/$($node.version)/$zip" -OutFile (Join-Path $env:RUNNER_TEMP $zip)
+          Expand-Archive (Join-Path $env:RUNNER_TEMP $zip) (Join-Path $env:RUNNER_TEMP 'node') -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP "node/node-$($node.version)-win-x64/*") $runtime -Recurse -Force
+          Copy-Item installer/Start-ProjectFlow.cmd $root
+          Copy-Item installer/ProjectFlow-FirstRun.cmd $root
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          @{ product = 'ProjectFlow'; version = $version; platform = 'windows-x64' } | ConvertTo-Json | Set-Content (Join-Path $root 'installed-version.json')
+      - name: Build delta patch candidate
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -eq '\${{ inputs.from_version }}') { throw 'The current version must be newer than the baseline version.' }
+          node scripts/create-projectflow-patch.mjs release/baseline release/current '\${{ inputs.from_version }}' $version windows-x64 release/patch
+          Compress-Archive -Path release/patch/* -DestinationPath "release/ProjectFlow-Patch-windows-x64-\${{ inputs.from_version }}-to-$version-UNSIGNED-CANDIDATE.zip"
+          Get-FileHash "release/ProjectFlow-Patch-windows-x64-\${{ inputs.from_version }}-to-$version-UNSIGNED-CANDIDATE.zip" -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Patch-windows-x64-UNSIGNED-CANDIDATE
+          path: release/ProjectFlow-Patch-windows-x64-*-UNSIGNED-CANDIDATE.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  macos:
+    if: inputs.platform == 'macos-arm64'
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: projectflow-baseline-macos-arm64
+          path: release/baseline
+          run-id: \${{ inputs.previous_run_id }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Stage current Apple Silicon application payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          ROOT="$PWD/release/current"
+          APP="$ROOT/Resources/App"
+          mkdir -p "$ROOT/MacOS" "$APP/dist-local" "$APP/scripts" "$APP/node_modules" "$ROOT/Resources/Runtime"
+          cp -R dist "$APP/dist"
+          cp dist-local/localServer.js "$APP/dist-local/"
+          cp scripts/projectflow-owner.mjs "$APP/scripts/"
+          cp scripts/apply-projectflow-patch.mjs "$APP/scripts/"
+          cp -R node_modules/sql.js "$APP/node_modules/"
+          cp package.json "$APP/package.json"
+          NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);console.log(a.find(x=>/^v22\\./.test(x.version)&&x.lts).version)})")"
+          curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
+          tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
+          cp -R "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64" "$ROOT/Resources/Runtime/Node"
+          ln -s "Node/bin" "$ROOT/Resources/Runtime/bin"
+          cp installer/macOS/ProjectFlow "$ROOT/MacOS/ProjectFlow"
+          cp installer/macOS/Info.plist "$ROOT/Info.plist"
+          chmod 755 "$ROOT/MacOS/ProjectFlow"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$ROOT/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$ROOT/Info.plist"
+          printf '{"product":"ProjectFlow","version":"%s","platform":"macos-arm64"}\n' "$VERSION" > "$ROOT/installed-version.json"
+      - name: Build delta patch candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$VERSION" == "\${{ inputs.from_version }}" ]]; then
+            echo "The current version must be newer than the baseline version."
+            exit 1
+          fi
+          node scripts/create-projectflow-patch.mjs release/baseline release/current "\${{ inputs.from_version }}" "$VERSION" macos-arm64 release/patch
+          ditto -c -k --sequesterRsrc release/patch "release/ProjectFlow-Patch-macos-arm64-\${{ inputs.from_version }}-to-$VERSION-UNSIGNED-CANDIDATE.zip"
+          shasum -a 256 "release/ProjectFlow-Patch-macos-arm64-\${{ inputs.from_version }}-to-$VERSION-UNSIGNED-CANDIDATE.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Patch-macos-arm64-UNSIGNED-CANDIDATE
+          path: release/ProjectFlow-Patch-macos-arm64-*-UNSIGNED-CANDIDATE.zip
+          if-no-files-found: error
+          retention-days: 30
