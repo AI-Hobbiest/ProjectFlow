@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { access, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const PATCH_ROOT = resolve(process.argv[2] ?? '')
 const INSTALL_ROOT = resolve(process.argv[3] ?? '')
@@ -70,14 +69,19 @@ async function main() {
   const seen = new Set()
   for (const item of manifest.files) {
     const relative = safeRelativePath(item.path)
-    if (seen.has(relative) || !/^[a-f0-9]{64}$/i.test(item.sha256 ?? '')) fail('Patch file list contains a duplicate or invalid hash.')
+    if (seen.has(relative) || !['put', 'delete'].includes(item.operation)) fail('Patch file list contains a duplicate or unsupported operation.')
     seen.add(relative)
     const source = resolve(PATCH_ROOT, 'payload', relative)
     const target = resolve(INSTALL_ROOT, relative)
     if (!isInside(PATCH_ROOT, source) || !isInside(INSTALL_ROOT, target)) fail('Patch path escaped its allowed folder.')
-    if (!await exists(source) || (await stat(source)).isDirectory()) fail('Patch payload is missing: ' + relative)
-    if ((await sha256(source)).toLowerCase() !== item.sha256.toLowerCase()) fail('Patch payload checksum failed: ' + relative)
-    entries.push({ relative, source, target })
+    if (item.operation === 'put') {
+      if (!/^[a-f0-9]{64}$/i.test(item.sha256 ?? '')) fail('Patch file hash is invalid: ' + relative)
+      if (!await exists(source) || (await stat(source)).isDirectory()) fail('Patch payload is missing: ' + relative)
+      if ((await sha256(source)).toLowerCase() !== item.sha256.toLowerCase()) fail('Patch payload checksum failed: ' + relative)
+    } else if (await exists(source)) {
+      fail('Delete operation unexpectedly contains a payload file: ' + relative)
+    }
+    entries.push({ relative, operation: item.operation, source, target })
   }
 
   const backupDir = join(backupRoot, new Date().toISOString().replace(/[:.]/g, '-'))
@@ -96,10 +100,14 @@ async function main() {
     }
 
     for (const entry of entries) {
-      await mkdir(dirname(entry.target), { recursive: true })
-      const temporary = entry.target + '.projectflow-update.tmp'
-      await copyFile(entry.source, temporary)
-      await rename(temporary, entry.target)
+      if (entry.operation === 'delete') {
+        await rm(entry.target, { force: true })
+      } else {
+        await mkdir(dirname(entry.target), { recursive: true })
+        const temporary = entry.target + '.projectflow-update.tmp'
+        await copyFile(entry.source, temporary)
+        await rename(temporary, entry.target)
+      }
     }
 
     const nextVersion = {
