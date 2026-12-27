@@ -42,7 +42,7 @@ Manifest schema:
 }
 ```
 
-Each patch is tied to an exact source version and one platform. No wildcard overwrite and no full app payload are allowed. The patch builder compares the previous approved release payload with the new payload and includes only files whose bytes changed. If a required dependency or runtime component changes, only that changed component is added; it must not force a full installer unless the update is explicitly classified as a major runtime migration.
+Each patch is tied to an exact source version and one platform. No wildcard overwrite and no full app payload are allowed. The patch builder compares the previous approved release payload with the new payload and includes only files whose bytes changed. Bundled Node.js runtime changes are deliberately excluded from incremental patches and require a full installer, because the running updater cannot safely replace its own executable on every platform. Routine application/UI enhancements remain small file-level patches.
 
 ## Apply and rollback contract
 
@@ -56,7 +56,7 @@ Each patch is tied to an exact source version and one platform. No wildcard over
 8. On any failure, restore all original files and keep user data untouched.
 9. Run post-update health checks before declaring success.
 
-The initial patch engine enforces file allowlisting, hashes, exact version matching, protected data paths and rollback. Release signing, runtime-stop coordination, migration hooks and automated post-update health checks remain required before patches are approved for end-user distribution.
+The initial patch engine enforces file allowlisting, hashes, exact version/platform matching, protected data paths and rollback. One-click platform patch launchers are included. Release signing, pinned public-key verification, runtime-stop coordination and automated post-update health checks remain required before patches are approved for end-user distribution.
 
 ## Release policy
 
