@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { access, copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 const PATCH_ROOT = resolve(process.argv[2] ?? '')
 const INSTALL_ROOT = resolve(process.argv[3] ?? '')
@@ -16,8 +16,9 @@ function fail(message) {
 }
 
 function isInside(parent, candidate) {
-  const relative = candidate.slice(parent.length)
-  return candidate !== parent && (relative.startsWith(sep) || relative.startsWith('/'))
+  const relativePath = relative(parent, candidate)
+  return relativePath !== '' && relativePath !== '..'
+    && !relativePath.startsWith('..' + sep) && !isAbsolute(relativePath)
 }
 
 function safeRelativePath(value) {
