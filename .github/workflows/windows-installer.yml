@@ -60,11 +60,12 @@ jobs:
           $download = Join-Path $env:RUNNER_TEMP $nodeZip
           Invoke-WebRequest -Uri $nodeUrl -OutFile $download
           Expand-Archive -Path $download -DestinationPath (Join-Path $env:RUNNER_TEMP 'node-runtime') -Force
-          Copy-Item (Join-Path $env:RUNNER_TEMP "node-runtime/node-$($nodeRelease.version)-win-x64/node.exe") (Join-Path $runtime 'node.exe')
+          Copy-Item (Join-Path $env:RUNNER_TEMP "node-runtime/node-$($nodeRelease.version)-win-x64/*") $runtime -Recurse -Force
           Copy-Item 'installer/Start-ProjectFlow.cmd' (Join-Path $root 'Start-ProjectFlow.cmd')
           Copy-Item 'installer/ProjectFlow-FirstRun.cmd' (Join-Path $root 'ProjectFlow-FirstRun.cmd')
           Copy-Item 'installer/ProjectFlow-Setup.iss' (Join-Path $PWD 'release/ProjectFlow-Setup.iss')
           Set-Content (Join-Path $root 'VERSION.txt') $package.version -Encoding ascii
+          "::notice::Bundled Node.js $($nodeRelease.version)" | Write-Host
           Write-Host "Staged ProjectFlow $($package.version) with $($nodeRelease.version)."
 
       - name: Install Inno Setup
