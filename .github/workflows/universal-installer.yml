@@ -146,6 +146,7 @@ jobs:
           mkdir -p "$OWNER"
           "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" keygen --key-dir "$OWNER"
           printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' | "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$ROOT/Data/data" --input-stdin
+          cd "$ROOT/App"
           "$NODE" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow.log" 2>&1 &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true' EXIT
