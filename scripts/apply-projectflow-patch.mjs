@@ -83,14 +83,24 @@ async function main() {
       const sourceInfo = await lstat(source)
       if (sourceInfo.isSymbolicLink() || !sourceInfo.isFile()) fail('Patch payload must be a regular file: ' + relative)
       if ((await sha256(source)).toLowerCase() !== item.sha256.toLowerCase()) fail('Patch payload checksum failed: ' + relative)
-      let parent = dirname(target)
-      while (isInside(INSTALL_ROOT, parent)) {
-        if (await exists(parent) && (await lstat(parent)).isSymbolicLink()) fail('Installation path contains a symbolic link: ' + relative)
-        parent = dirname(parent)
-      }
-      if (await exists(target) && (await lstat(target)).isSymbolicLink()) fail('Refusing to replace a symbolic link: ' + relative)
     } else if (await exists(source)) {
       fail('Delete operation unexpectedly contains a payload file: ' + relative)
+    }
+
+    // Validate every destination (including deletes) before the first write.
+    let parent = dirname(target)
+    while (isInside(INSTALL_ROOT, parent)) {
+      if (await exists(parent)) {
+        const parentInfo = await lstat(parent)
+        if (parentInfo.isSymbolicLink()) fail('Installation path contains a symbolic link: ' + relative)
+        if (!parentInfo.isDirectory()) fail('Installation path parent is not a directory: ' + relative)
+      }
+      parent = dirname(parent)
+    }
+    if (await exists(target)) {
+      const targetInfo = await lstat(target)
+      if (targetInfo.isSymbolicLink()) fail('Refusing to modify a symbolic link: ' + relative)
+      if (!targetInfo.isFile()) fail('Patch target must be a regular file: ' + relative)
     }
     entries.push({ relative, operation: item.operation, source, target })
   }
@@ -132,15 +142,28 @@ async function main() {
     await writeFile(tempVersion, JSON.stringify(nextVersion, null, 2) + '\n', 'utf8')
     await rename(tempVersion, VERSION_FILE)
   } catch (error) {
+    const rollbackErrors = []
     for (const item of backedUp.reverse()) {
-      if (item.backup) {
-        await mkdir(dirname(item.target), { recursive: true })
-        await copyFile(item.backup, item.target)
-      } else {
-        await rm(item.target, { force: true })
+      try {
+        if (item.backup) {
+          await mkdir(dirname(item.target), { recursive: true })
+          await copyFile(item.backup, item.target)
+        } else {
+          // A failed later write may have a non-directory ancestor. In that case
+          // there is no created target to remove; do not abort restoration of
+          // earlier files.
+          await rm(item.target, { force: true }).catch(rollbackError => {
+            if (!['ENOENT', 'ENOTDIR'].includes(rollbackError?.code)) throw rollbackError
+          })
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError))
       }
     }
-    throw new Error('Patch failed; original application files were restored. ' + (error instanceof Error ? error.message : 'Unknown error'))
+    const rollbackStatus = rollbackErrors.length
+      ? ' Rollback also reported: ' + rollbackErrors.join('; ')
+      : ' Original application files were restored.'
+    throw new Error('Patch failed.' + rollbackStatus + ' ' + (error instanceof Error ? error.message : 'Unknown error'))
   }
 
   process.stdout.write('ProjectFlow updated to ' + manifest.toVersion + '. User data was not modified.\n')
