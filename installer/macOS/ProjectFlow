@@ -17,7 +17,7 @@ on run argv
   set nodePath to item 2 of argv
   set ownerPath to item 3 of argv
   set dataPath to item 4 of argv
-  set shellCommand to "cd " & quoted form of appPath & " && if [ ! -f " & quoted form of (ownerPath & "/owner-private.pem") & " ]; then " & quoted form of nodePath & " scripts/projectflow-owner.mjs keygen --key-dir " & quoted form of ownerPath & "; fi && " & quoted form of nodePath & " scripts/projectflow-owner.mjs provision --key-dir " & quoted form of ownerPath & " --data-dir " & quoted form of (dataPath & "/data")
+  set shellCommand to "cd " & quoted form of appPath & " && if [ ! -f " & quoted form of (ownerPath & "/owner-private.pem") & " ]; then " & quoted form of nodePath & " scripts/projectflow-owner.mjs keygen --key-dir " & quoted form of ownerPath & "; fi && " & quoted form of nodePath & " scripts/projectflow-owner.mjs provision --key-dir " & quoted form of ownerPath & " --data-dir " & quoted form of (dataPath & "/data") & " && open -a ProjectFlow"
   tell application "Terminal" to activate
   tell application "Terminal" to do script shellCommand
 end run
