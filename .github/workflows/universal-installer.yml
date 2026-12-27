@@ -55,6 +55,9 @@ jobs:
           Copy-Item installer/Start-ProjectFlow.cmd $root
           Copy-Item installer/ProjectFlow-FirstRun.cmd $root
           Copy-Item installer/ProjectFlow-Setup-Owner.ps1 $root
+          Copy-Item installer/ProjectFlow-Start.ps1 $root
+          Copy-Item installer/ProjectFlow-Stop.ps1 $root
+          Copy-Item installer/Stop-ProjectFlow.cmd $root
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           Set-Content (Join-Path $root 'VERSION.txt') $version
           @{ product = 'ProjectFlow'; version = $version; platform = 'windows-x64' } | ConvertTo-Json | Set-Content (Join-Path $root 'installed-version.json')
