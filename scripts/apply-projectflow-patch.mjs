@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { access, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 
 const PATCH_ROOT = resolve(process.argv[2] ?? '')
@@ -79,8 +79,16 @@ async function main() {
     if (!isInside(PATCH_ROOT, source) || !isInside(INSTALL_ROOT, target)) fail('Patch path escaped its allowed folder.')
     if (item.operation === 'put') {
       if (!/^[a-f0-9]{64}$/i.test(item.sha256 ?? '')) fail('Patch file hash is invalid: ' + relative)
-      if (!await exists(source) || (await stat(source)).isDirectory()) fail('Patch payload is missing: ' + relative)
+      if (!await exists(source)) fail('Patch payload is missing: ' + relative)
+      const sourceInfo = await lstat(source)
+      if (sourceInfo.isSymbolicLink() || !sourceInfo.isFile()) fail('Patch payload must be a regular file: ' + relative)
       if ((await sha256(source)).toLowerCase() !== item.sha256.toLowerCase()) fail('Patch payload checksum failed: ' + relative)
+      let parent = dirname(target)
+      while (isInside(INSTALL_ROOT, parent)) {
+        if (await exists(parent) && (await lstat(parent)).isSymbolicLink()) fail('Installation path contains a symbolic link: ' + relative)
+        parent = dirname(parent)
+      }
+      if (await exists(target) && (await lstat(target)).isSymbolicLink()) fail('Refusing to replace a symbolic link: ' + relative)
     } else if (await exists(source)) {
       fail('Delete operation unexpectedly contains a payload file: ' + relative)
     }
