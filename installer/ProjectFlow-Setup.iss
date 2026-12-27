@@ -61,5 +61,4 @@ Name: "{autodesktop}\ProjectFlow"; Filename: "{cmd}"; Parameters: "/c ""{app}\Pr
 [Run]
 Filename: "{cmd}"; Parameters: "/c ""{app}\ProjectFlow-FirstRun.cmd"""; Description: "Launch ProjectFlow"; Flags: postinstall nowait skipifsilent
 
-[UninstallDelete]
-; User data, Owner keys and SQLite databases are deliberately retained.
+; User data, Owner keys and SQLite databases are deliberately retained outside {app}.
