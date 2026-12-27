@@ -52,6 +52,7 @@ Source: "{#SourceDir}\App\*"; DestDir: "{app}\App"; Flags: ignoreversion recurse
 Source: "{#SourceDir}\Runtime\*"; DestDir: "{app}\Runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\Start-ProjectFlow.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ProjectFlow-FirstRun.cmd"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\ProjectFlow-Setup-Owner.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\VERSION.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\installed-version.json"; DestDir: "{app}"; Flags: ignoreversion
 
