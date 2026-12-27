@@ -15,6 +15,7 @@ if not exist "%PF_APP%\dist\index.html" (
 )
 cd /d "%PF_APP%"
 set "PROJECTFLOW_HOME=%PF_HOME%"
+start "" powershell.exe -NoProfile -WindowStyle Hidden -Command "$u='http://127.0.0.1:4173'; for($i=0;$i -lt 60;$i++){try{Invoke-WebRequest -UseBasicParsing $u -TimeoutSec 2 | Out-Null; Start-Process $u; exit}catch{Start-Sleep -Seconds 1}}"
 "%PF_NODE%" "%PF_APP%\dist-local\localServer.js"
 if errorlevel 1 (
   echo.
