@@ -56,6 +56,7 @@ jobs:
           Copy-Item installer/portable/ProjectFlow-Setup-Owner.ps1 $root
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.cmd $root
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.ps1 $root
+          Copy-Item installer/portable/README.txt (Join-Path $root 'README.txt')
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           @{ product = 'ProjectFlow'; version = $version; platform = 'windows-x64' } | ConvertTo-Json | Set-Content (Join-Path $app 'installed-version.json')
           & (Join-Path $runtime 'node.exe') --check (Join-Path $app 'dist-local/localServer.js')
@@ -123,6 +124,7 @@ jobs:
           cp installer/portable/Start-ProjectFlow.command "$ROOT/"
           cp installer/portable/Stop-ProjectFlow.command "$ROOT/"
           cp installer/portable/Apply-ProjectFlow-Patch.command "$ROOT/"
+          cp installer/portable/README.txt "$ROOT/README.txt"
           chmod +x "$ROOT/Start-ProjectFlow.command" "$ROOT/Stop-ProjectFlow.command"
           printf 'Apple Silicon macOS (arm64)\n' > "$ROOT/PLATFORM.txt"
           "$RUNTIME/bin/node" --check "$APP/dist-local/localServer.js"
