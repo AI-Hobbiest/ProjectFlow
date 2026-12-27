@@ -107,6 +107,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
           cp -R "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64" "$APP/Resources/Runtime/Node"
           ln -s "Node/bin" "$APP/Resources/Runtime/bin"
+          lipo -archs "$APP/Resources/Runtime/bin/node" | grep -q arm64
           printf '{"product":"ProjectFlow","version":"%s","platform":"macos-arm64"}\n' "$VERSION" > "$APP/installed-version.json"
           cp installer/macOS/ProjectFlow "$APP/MacOS/ProjectFlow"
           cp installer/macOS/Info.plist "$APP/Info.plist"
