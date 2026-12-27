@@ -38,6 +38,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
           Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
           Copy-Item scripts/projectflow-owner.mjs (Join-Path $app 'scripts/projectflow-owner.mjs')
+          Copy-Item scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts/apply-projectflow-patch.mjs')
           Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
           Copy-Item package.json (Join-Path $app 'package.json')
           $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
@@ -49,7 +50,9 @@ jobs:
           Copy-Item (Join-Path $env:RUNNER_TEMP "node/node-$($node.version)-win-x64/*") $runtime -Recurse -Force
           Copy-Item installer/Start-ProjectFlow.cmd $root
           Copy-Item installer/ProjectFlow-FirstRun.cmd $root
-          Set-Content (Join-Path $root 'VERSION.txt') (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Set-Content (Join-Path $root 'VERSION.txt') $version
+          @{ product = 'ProjectFlow'; version = $version; platform = 'windows-x64' } | ConvertTo-Json | Set-Content (Join-Path $root 'installed-version.json')
           & (Join-Path $runtime 'node.exe') --check (Join-Path $app 'scripts/projectflow-owner.mjs')
       - name: Compile Windows installer
         run: |
@@ -89,6 +92,7 @@ jobs:
           cp -R dist "$APP/Resources/App/dist"
           cp dist-local/localServer.js "$APP/Resources/App/dist-local/"
           cp scripts/projectflow-owner.mjs "$APP/Resources/App/scripts/"
+          cp scripts/apply-projectflow-patch.mjs "$APP/Resources/App/scripts/"
           cp -R node_modules/sql.js "$APP/Resources/App/node_modules/"
           cp package.json "$APP/Resources/App/package.json"
           NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);console.log(a.find(x=>/^v22\\./.test(x.version)&&x.lts).version)})")"
@@ -96,7 +100,8 @@ jobs:
           mkdir -p "$APP/Resources/Runtime"
           tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
           cp -R "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64" "$APP/Resources/Runtime/Node"
-          ln -s "Node/bin/node" "$APP/Resources/Runtime/bin"
+          ln -s "Node/bin" "$APP/Resources/Runtime/bin"
+          printf '{"product":"ProjectFlow","version":"%s","platform":"macos-arm64"}\n' "$VERSION" > "$APP/installed-version.json"
           cp installer/macOS/ProjectFlow "$APP/MacOS/ProjectFlow"
           cp installer/macOS/Info.plist "$APP/Info.plist"
           chmod 755 "$APP/MacOS/ProjectFlow"
@@ -117,6 +122,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           name: projectflow-windows-installer
