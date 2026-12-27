@@ -62,8 +62,15 @@ if [[ -f "$PIDFILE" ]]; then
 fi
 cd "$APP"
 export PROJECTFLOW_HOME="$DATA"
-nohup "$RUNTIME" "$APP/dist-local/localServer.js" >"$DATA/runtime.log" 2>&1 &
-echo $! > "$PIDFILE"
+SHELL_COMMAND="cd $(printf '%q' "$APP"); export PROJECTFLOW_HOME=$(printf '%q' "$DATA"); echo \\$\\$ > $(printf '%q' "$PIDFILE"); exec $(printf '%q' "$RUNTIME") $(printf '%q' "$APP/dist-local/localServer.js")"
+osascript - "$SHELL_COMMAND" <<'APPLESCRIPT'
+on run argv
+  tell application "Terminal"
+    activate
+    do script (item 1 of argv)
+  end tell
+end run
+APPLESCRIPT
 for _ in {1..60}; do
   if curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1; then open http://127.0.0.1:4173/; exit 0; fi
   sleep 1
