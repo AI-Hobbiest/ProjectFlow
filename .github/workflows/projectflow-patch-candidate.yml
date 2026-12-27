@@ -37,8 +37,8 @@ jobs:
         with:
           name: projectflow-baseline-windows-x64
           path: release/baseline
-          run-id: \${{ inputs.previous_run_id }}
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.previous_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: npm install
       - run: npm test
       - run: npm run build
@@ -76,10 +76,10 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($version -eq '\${{ inputs.from_version }}') { throw 'The current version must be newer than the baseline version.' }
-          node scripts/create-projectflow-patch.mjs release/baseline release/current '\${{ inputs.from_version }}' $version windows-x64 release/patch
-          Compress-Archive -Path release/patch/* -DestinationPath "release/ProjectFlow-Patch-windows-x64-\${{ inputs.from_version }}-to-$version-UNSIGNED-CANDIDATE.zip"
-          Get-FileHash "release/ProjectFlow-Patch-windows-x64-\${{ inputs.from_version }}-to-$version-UNSIGNED-CANDIDATE.zip" -Algorithm SHA256 | Format-List
+          if ($version -eq '${{ inputs.from_version }}') { throw 'The current version must be newer than the baseline version.' }
+          node scripts/create-projectflow-patch.mjs release/baseline release/current '${{ inputs.from_version }}' $version windows-x64 release/patch
+          Compress-Archive -Path release/patch/* -DestinationPath "release/ProjectFlow-Patch-windows-x64-${{ inputs.from_version }}-to-$version-UNSIGNED-CANDIDATE.zip"
+          Get-FileHash "release/ProjectFlow-Patch-windows-x64-${{ inputs.from_version }}-to-$version-UNSIGNED-CANDIDATE.zip" -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectFlow-Patch-windows-x64-UNSIGNED-CANDIDATE
@@ -100,8 +100,8 @@ jobs:
         with:
           name: projectflow-baseline-macos-arm64
           path: release/baseline
-          run-id: \${{ inputs.previous_run_id }}
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.previous_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: npm install
       - run: npm test
       - run: npm run build
@@ -137,13 +137,13 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
-          if [[ "$VERSION" == "\${{ inputs.from_version }}" ]]; then
+          if [[ "$VERSION" == "${{ inputs.from_version }}" ]]; then
             echo "The current version must be newer than the baseline version."
             exit 1
           fi
-          node scripts/create-projectflow-patch.mjs release/baseline release/current "\${{ inputs.from_version }}" "$VERSION" macos-arm64 release/patch
-          ditto -c -k --sequesterRsrc release/patch "release/ProjectFlow-Patch-macos-arm64-\${{ inputs.from_version }}-to-$VERSION-UNSIGNED-CANDIDATE.zip"
-          shasum -a 256 "release/ProjectFlow-Patch-macos-arm64-\${{ inputs.from_version }}-to-$VERSION-UNSIGNED-CANDIDATE.zip"
+          node scripts/create-projectflow-patch.mjs release/baseline release/current "${{ inputs.from_version }}" "$VERSION" macos-arm64 release/patch
+          ditto -c -k --sequesterRsrc release/patch "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION-UNSIGNED-CANDIDATE.zip"
+          shasum -a 256 "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION-UNSIGNED-CANDIDATE.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectFlow-Patch-macos-arm64-UNSIGNED-CANDIDATE
