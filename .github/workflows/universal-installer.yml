@@ -158,6 +158,10 @@ jobs:
           cd ..
           sha256sum "ProjectFlow-Universal-Setup-v$VERSION.zip" > "ProjectFlow-Universal-Setup-v$VERSION.zip.sha256"
           split -b 9500000 -d -a 2 "ProjectFlow-Universal-Setup-v$VERSION.zip" "ProjectFlow-Universal-Setup-v$VERSION.part"
+          node ../scripts/create-universal-parts-manifest.mjs "ProjectFlow-Universal-Setup-v$VERSION.zip" .
+          cp ../installer/Reassemble-Universal-ProjectFlow.ps1 .
+          cp ../installer/Reassemble-Universal-ProjectFlow.command .
+          cp ../installer/UNIVERSAL-SETUP-README.txt .
           printf 'Universal package: %s bytes\n' "$(stat -c%s "ProjectFlow-Universal-Setup-v$VERSION.zip")"
           for f in ProjectFlow-Universal-Setup-v$VERSION.part*; do
             test "$(stat -c%s "$f")" -le 10000000
