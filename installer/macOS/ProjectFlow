@@ -11,8 +11,17 @@ if [[ ! -x "$RUNTIME" || ! -f "$APP/dist-local/localServer.js" ]]; then
   exit 1
 fi
 if [[ ! -f "$OWNER/owner-private.pem" || ! -f "$DATA/data/security.sqlite" ]]; then
-  COMMAND="cd \"$APP\" && \"$RUNTIME\" scripts/projectflow-owner.mjs keygen --key-dir \"$OWNER\" && \"$RUNTIME\" scripts/projectflow-owner.mjs provision --key-dir \"$OWNER\" --data-dir \"$DATA/data\""
-  osascript -e 'tell application "Terminal" to activate' -e "tell application \"Terminal\" to do script \"$COMMAND\""
+  osascript - "$APP" "$RUNTIME" "$OWNER" "$DATA" <<'APPLESCRIPT'
+on run argv
+  set appPath to item 1 of argv
+  set nodePath to item 2 of argv
+  set ownerPath to item 3 of argv
+  set dataPath to item 4 of argv
+  set shellCommand to "cd " & quoted form of appPath & " && if [ ! -f " & quoted form of (ownerPath & "/owner-private.pem") & " ]; then " & quoted form of nodePath & " scripts/projectflow-owner.mjs keygen --key-dir " & quoted form of ownerPath & "; fi && " & quoted form of nodePath & " scripts/projectflow-owner.mjs provision --key-dir " & quoted form of ownerPath & " --data-dir " & quoted form of (dataPath & "/data")
+  tell application "Terminal" to activate
+  tell application "Terminal" to do script shellCommand
+end run
+APPLESCRIPT
   exit 0
 fi
 cd "$APP"
