@@ -39,13 +39,43 @@ on run argv
   set passwordValue to text returned of r
   set r to display dialog "Confirm your ProjectFlow password." default answer "" with hidden answer with title "ProjectFlow Owner Setup"
   set confirmationValue to text returned of r
-  return userName & tab & displayName & tab & emailAddress & tab & passwordValue & tab & confirmationValue
+  set separator to character id 31
+  return userName & separator & displayName & separator & emailAddress & separator & passwordValue & separator & confirmationValue
 end run
 APPLESCRIPT
   )"; then
     exit 0
   fi
-  IFS=$'\t' read -r USERNAME DISPLAY_NAME EMAIL_ADDRESS PASSWORD_VALUE CONFIRMATION_VALUE <<< "$INPUT"
+  IFS=
+  unset INPUT
+  if ! printf '%s\0' "$USERNAME" "$DISPLAY_NAME" "$EMAIL_ADDRESS" "$PASSWORD_VALUE" "$CONFIRMATION_VALUE" |
+    python3 -c 'import json,sys; a=sys.stdin.buffer.read().split(b"\0"); print(json.dumps(dict(zip(("username","displayName","email","password","confirmation"),[x.decode() for x in a[:5]]))))' |
+    "$RUNTIME" "$APP/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$DATA/data" --input-stdin >"$DATA/setup.log" 2>&1; then
+    unset PASSWORD_VALUE CONFIRMATION_VALUE
+    osascript -e 'display alert "ProjectFlow Owner setup failed" message "The Owner account was not created. Review the setup log in ProjectFlow Application Support and retry."'
+    exit 1
+  fi
+  unset PASSWORD_VALUE CONFIRMATION_VALUE
+fi
+
+cd "$APP"
+export PROJECTFLOW_HOME="$DATA"
+if /usr/bin/curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1; then
+  /usr/bin/open http://127.0.0.1:4173/
+  exit 0
+fi
+nohup "$RUNTIME" "$APP/dist-local/localServer.js" >"$DATA/runtime.log" 2>&1 &
+echo $! > "$DATA/runtime.pid"
+for _ in {1..60}; do
+  if /usr/bin/curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+    /usr/bin/open http://127.0.0.1:4173/
+    exit 0
+  fi
+  sleep 1
+done
+osascript -e 'display alert "ProjectFlow did not start" message "Check the runtime log in ProjectFlow Application Support."'
+exit 1
+\x1f' read -r USERNAME DISPLAY_NAME EMAIL_ADDRESS PASSWORD_VALUE CONFIRMATION_VALUE <<< "$INPUT"
   unset INPUT
   if ! printf '%s\0' "$USERNAME" "$DISPLAY_NAME" "$EMAIL_ADDRESS" "$PASSWORD_VALUE" "$CONFIRMATION_VALUE" |
     python3 -c 'import json,sys; a=sys.stdin.buffer.read().split(b"\0"); print(json.dumps(dict(zip(("username","displayName","email","password","confirmation"),[x.decode() for x in a[:5]]))))' |
