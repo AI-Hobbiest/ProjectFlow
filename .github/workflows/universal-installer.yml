@@ -70,6 +70,11 @@ jobs:
           $root = Join-Path $PWD 'release/Windows/ProjectFlow'
           $env:PROJECTFLOW_HOME = Join-Path $root 'Data'
           $node = Join-Path $root 'Runtime/node.exe'
+          $ownerScript = Join-Path $root 'App/scripts/projectflow-owner.mjs'
+          & $node $ownerScript keygen --key-dir (Join-Path $root 'Data/Owner')
+          $ownerInput = @{ username='ci-owner'; displayName='CI Owner'; email='ci@example.invalid'; password='CI-Only-Portable-Test-Password-2026!'; confirmation='CI-Only-Portable-Test-Password-2026!' } | ConvertTo-Json -Compress
+          $ownerInput | & $node $ownerScript provision --key-dir (Join-Path $root 'Data/Owner') --data-dir (Join-Path $root 'Data/data') --input-stdin
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Owner provisioning smoke test failed.' }
           $server = Join-Path $root 'App/dist-local/localServer.js'
           $p = Start-Process -FilePath $node -ArgumentList ('"' + $server + '"') -WorkingDirectory (Join-Path $root 'App') -PassThru -WindowStyle Hidden
           try {
@@ -136,7 +141,12 @@ jobs:
           set -euo pipefail
           ROOT="$PWD/release/macOS/ProjectFlow"
           export PROJECTFLOW_HOME="$ROOT/Data"
-          "$ROOT/Runtime/bin/node" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow.log" 2>&1 &
+          NODE="$ROOT/Runtime/bin/node"
+          OWNER="$ROOT/Data/Owner"
+          mkdir -p "$OWNER"
+          "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" keygen --key-dir "$OWNER"
+          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' | "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$ROOT/Data/data" --input-stdin
+          "$NODE" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow.log" 2>&1 &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true' EXIT
           for _ in {1..40}; do
