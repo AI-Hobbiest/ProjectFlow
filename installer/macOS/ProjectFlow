@@ -26,7 +26,12 @@ APPLESCRIPT
 fi
 cd "$APP"
 export PROJECTFLOW_HOME="$DATA"
+if /usr/bin/curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1; then
+  /usr/bin/open http://127.0.0.1:4173/
+  exit 0
+fi
 nohup "$RUNTIME" "$APP/dist-local/localServer.js" >"$DATA/runtime.log" 2>&1 &
+echo $! > "$DATA/runtime.pid"
 for _ in {1..60}; do
   if /usr/bin/curl -fsS http://127.0.0.1:4173/ >/dev/null; then
     /usr/bin/open http://127.0.0.1:4173/
