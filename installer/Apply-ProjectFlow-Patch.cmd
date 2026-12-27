@@ -13,9 +13,9 @@ if not exist "%PF_ENGINE%" (
   pause
   exit /b 1
 )
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 4173 -State Listen -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }"
+call "%PF_ROOT%\Stop-ProjectFlow.cmd"
 if errorlevel 1 (
-  echo Close ProjectFlow before applying this update, then run this file again.
+  echo ProjectFlow could not be stopped safely. The patch was not applied.
   pause
   exit /b 1
 )
