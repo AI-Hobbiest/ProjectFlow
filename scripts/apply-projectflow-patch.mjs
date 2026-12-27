@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { access, copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 
 const PATCH_ROOT = resolve(process.argv[2] ?? '')
