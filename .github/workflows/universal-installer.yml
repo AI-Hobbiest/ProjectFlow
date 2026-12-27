@@ -215,20 +215,22 @@ jobs:
           set -euo pipefail
           HERE="$(cd "$(dirname "$0")" && pwd)"
           cd "$HERE"
-          python3 - <<'PY'
-          import hashlib,json,os
-          m=json.load(open('parts-manifest.json',encoding='utf-8'))
-          out=m['archive']
-          h=hashlib.sha256()
-          with open(out,'wb') as target:
-            for p in m['parts']:
-              data=open(p['file'],'rb').read()
-              if len(data)!=p['bytes'] or hashlib.sha256(data).hexdigest()!=p['sha256']: raise SystemExit('Part checksum/size mismatch: '+p['file'])
-              target.write(data); h.update(data)
-          if h.hexdigest()!=m['archiveSha256']:
-            os.remove(out); raise SystemExit('Archive checksum mismatch.')
-          print('Verified '+out)
-          PY
+          MANIFEST="parts-manifest.json"
+          ARCHIVE="$(sed -n 's/^[[:space:]]*"archive": "\\([^"]*\\)",/\\1/p' "$MANIFEST")"
+          EXPECTED="$(sed -n 's/^[[:space:]]*"archiveSha256": "\\([^"]*\\)",/\\1/p' "$MANIFEST")"
+          [[ -n "$ARCHIVE" && -n "$EXPECTED" ]] || { echo 'Invalid parts manifest.' >&2; exit 1; }
+          : > "$ARCHIVE"
+          while IFS="$(printf '\\t')" read -r file bytes expected; do
+            [[ -n "$file" ]] || continue
+            [[ -f "$file" ]] || { rm -f "$ARCHIVE"; echo "Missing part: $file" >&2; exit 1; }
+            actual_size="$(stat -f%z "$file")"
+            actual_hash="$(shasum -a 256 "$file" | awk '{print $1}')"
+            [[ "$actual_size" == "$bytes" && "$actual_hash" == "$expected" ]] || { rm -f "$ARCHIVE"; echo "Part verification failed: $file" >&2; exit 1; }
+            cat "$file" >> "$ARCHIVE"
+          done < <(awk '/"file":/ {gsub(/[",]/,"",$2); file=$2} /"bytes":/ {gsub(/[",]/,"",$2); bytes=$2} /"sha256":/ {gsub(/[",]/,"",$2); sha=$2; print file "\\t" bytes "\\t" sha}' "$MANIFEST")
+          actual_archive="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+          if [[ "$actual_archive" != "$EXPECTED" ]]; then rm -f "$ARCHIVE"; echo 'Archive checksum mismatch.' >&2; exit 1; fi
+          echo "Verified $ARCHIVE"
           EOF
           chmod +x release/Reassemble-ProjectFlow.command
           cd release
