@@ -21,14 +21,19 @@ if not exist "%PF_OWNER%\owner-private.pem" (
     exit /b 1
   )
 )
-if not exist "%PF_HOME%\data\security.sqlite" if not exist "%PF_OWNER%\owner-profile.json" (
-  echo.
-  echo Set up your ProjectFlow Owner account. Your password is entered locally and hidden.
-  "%PF_NODE%" "%PF_APP%\scripts\projectflow-owner.mjs" provision --data-dir "%PF_DATA%"
-  if errorlevel 1 (
-    echo Owner setup did not complete. Run ProjectFlow again to retry safely.
-    pause
-    exit /b 1
-  )
+if not exist "%PF_HOME%\data\security.sqlite" goto ProvisionOwner
+if not exist "%PF_OWNER%\owner-profile.json" goto ProvisionOwner
+goto StartRuntime
+
+:ProvisionOwner
+echo.
+echo Set up your ProjectFlow Owner account. Your password is entered locally and hidden.
+"%PF_NODE%" "%PF_APP%\scripts\projectflow-owner.mjs" provision --data-dir "%PF_DATA%"
+if errorlevel 1 (
+  echo Owner setup did not complete. Run ProjectFlow again to retry safely.
+  pause
+  exit /b 1
 )
+
+:StartRuntime
 call "%~dp0Start-ProjectFlow.cmd"
