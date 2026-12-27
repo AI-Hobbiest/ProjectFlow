@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+APP_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+RUNTIME="$APP_ROOT/Resources/Runtime/bin/node"
+APP="$APP_ROOT/Resources/App"
+DATA="$HOME/Library/Application Support/ProjectFlow"
+OWNER="$DATA/Owner"
+mkdir -p "$DATA/data" "$OWNER"
+if [[ ! -x "$RUNTIME" || ! -f "$APP/dist-local/localServer.js" ]]; then
+  osascript -e 'display alert "ProjectFlow needs repair" message "The local runtime files are missing. Reinstall ProjectFlow."'
+  exit 1
+fi
+if [[ ! -f "$OWNER/owner-private.pem" || ! -f "$DATA/data/security.sqlite" ]]; then
+  COMMAND="cd \"$APP\" && \"$RUNTIME\" scripts/projectflow-owner.mjs keygen --key-dir \"$OWNER\" && \"$RUNTIME\" scripts/projectflow-owner.mjs provision --key-dir \"$OWNER\" --data-dir \"$DATA/data\""
+  osascript -e 'tell application "Terminal" to activate' -e "tell application \"Terminal\" to do script \"$COMMAND\""
+  exit 0
+fi
+cd "$APP"
+export PROJECTFLOW_HOME="$DATA"
+nohup "$RUNTIME" "$APP/dist-local/localServer.js" >"$DATA/runtime.log" 2>&1 &
+for _ in {1..60}; do
+  if /usr/bin/curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+    /usr/bin/open http://127.0.0.1:4173/
+    exit 0
+  fi
+  sleep 1
+done
+osascript -e 'display alert "ProjectFlow did not start" message "Check the ProjectFlow runtime log in ~/Library/Application Support/ProjectFlow/runtime.log."'
+exit 1
