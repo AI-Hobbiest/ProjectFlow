@@ -27,13 +27,13 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesInstallIn64BitMode=x64compatible
+
 UninstallDisplayName=ProjectFlow — Delivery Management System
 Uninstallable=yes
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
-WizardResizable=yes
 WizardSizePercent=110
 
 [Languages]
