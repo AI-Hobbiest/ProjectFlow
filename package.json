@@ -43,5 +43,8 @@
     "vite": "^6.4.6",
     "vitest": "^5.1.2",
     "esbuild": "^0.25.0"
+  },
+  "overrides": {
+    "image-size": "^2.4.0"
   }
 }
