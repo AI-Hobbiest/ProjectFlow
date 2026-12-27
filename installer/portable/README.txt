@@ -21,6 +21,8 @@ Keep the complete ProjectFlow folder together on a local disk. Do not put the li
 Updates
 - Routine application updates are delivered as platform-specific delta patches.
 - Stop ProjectFlow before applying a patch.
+- Extract the platform patch ZIP into a folder named Patch inside the ProjectFlow folder.
+- Windows: double-click Apply-ProjectFlow-Patch.cmd. macOS: double-click Apply-ProjectFlow-Patch.command.
 - Application patches change App only; Data and Runtime are not overwritten.
 - A Node.js runtime upgrade requires a new full portable package.
 - For a full-package upgrade: stop ProjectFlow, back up Data, then extract the new package over the existing ProjectFlow folder. Allow App and Runtime to be replaced, but do not delete, rename or replace your existing Data folder.
