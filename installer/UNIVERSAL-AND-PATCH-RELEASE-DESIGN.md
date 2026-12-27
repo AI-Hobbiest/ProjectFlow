@@ -56,7 +56,7 @@ Each patch is tied to an exact source version and one platform. No wildcard over
 8. On any failure, restore all original files and keep user data untouched.
 9. Run post-update health checks before declaring success.
 
-The initial patch engine enforces file allowlisting, hashes, exact version/platform matching, protected data paths and rollback. One-click platform patch launchers are included. Release signing, pinned public-key verification, runtime-stop coordination and automated post-update health checks remain required before patches are approved for end-user distribution.
+The patch engine enforces file allowlisting, hashes, exact version/platform matching, protected data paths, destination-path preflight checks and rollback. One-click Windows and macOS patch launchers stop the local runtime, apply the patch, and restart ProjectFlow. The Windows runtime is launched hidden in the background with PID/log tracking and a health check; the macOS app uses a background process with PID tracking and a health check. Windows first-run Owner provisioning uses a native dialog with masked password fields; macOS uses native dialogs with masked password fields. Credentials are passed to the provisioning process over standard input, not command-line arguments. Automated post-update health checks and cryptographic patch authenticity verification still need final release hardening.
 
 ## Release policy
 
@@ -69,4 +69,4 @@ The initial patch engine enforces file allowlisting, hashes, exact version/platf
 
 ## Current limitations
 
-The Windows installer work is in draft PR #70. The macOS Apple Silicon package and GUI-first Owner setup are not yet complete. The patch engine is a foundation, not a claim that unattended end-user updates are already production-ready. macOS package signing/notarization and real-device installation tests are release gates.
+The Windows installer and universal installer/patch work are tracked in draft PRs #70 and #71. CI has validated the Windows installer, including a silent install/uninstall data-preservation smoke test. The Apple Silicon job must pass the full regression suite before the `.pkg` and combined universal archive can be generated. Patch candidates are unsigned: before end-user patch distribution, configure a protected private signing key in GitHub Actions and pin the corresponding public key in the updater; SHA-256 checks alone detect corruption but do not prove publisher authenticity. Windows code signing and Apple Developer ID signing/notarization are not configured. Clean Windows 10/11 and Apple Silicon hardware install/upgrade acceptance, plus two-device OneDrive/SharePoint sync acceptance, remain release gates. Bundled Node.js runtime changes require a full installer; routine app/UI changes use small platform-specific delta patches.
