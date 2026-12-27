@@ -12,6 +12,15 @@ const currentRoot = resolve(currentArg)
 const outputRoot = resolve(outputArg)
 const payloadRoot = join(outputRoot, 'payload')
 
+const previousMetadata = JSON.parse(await readFile(join(previousRoot, 'installed-version.json'), 'utf8'))
+const currentMetadata = JSON.parse(await readFile(join(currentRoot, 'installed-version.json'), 'utf8'))
+if (previousMetadata.version !== fromVersion || currentMetadata.version !== toVersion) {
+  throw new Error('Baseline/current payload version metadata does not match the requested patch versions.')
+}
+if (previousMetadata.platform !== platform || currentMetadata.platform !== platform) {
+  throw new Error('Baseline/current payload platform metadata does not match the requested patch platform.')
+}
+
 async function walk(root, folder = root) {
   const result = []
   for (const entry of await readdir(folder, { withFileTypes: true })) {
