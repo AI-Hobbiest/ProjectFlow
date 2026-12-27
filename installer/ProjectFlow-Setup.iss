@@ -13,7 +13,7 @@
 [Setup]
 AppId={{B7D2F6B4-7B41-4A63-A44A-8D3E5B26C2C1}
 AppName={#ProductName}
-AppVersion=0.1.0
+AppVersion={#ProductVersion}
 AppPublisher={#ProductPublisher}
 AppPublisherURL=https://ai-hobbiest.github.io/ProjectFlow/
 DefaultDirName={autopf}\\ProjectFlow
