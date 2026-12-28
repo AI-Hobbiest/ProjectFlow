@@ -14,6 +14,8 @@
     "local:owner:provision": "node scripts/projectflow-owner.mjs provision",
     "local:bootstrap:publish": "node scripts/create-projectflow-bootstrap.mjs",
     "local:bootstrap:import": "node scripts/projectflow-bootstrap.mjs",
+    "local:enrolment:invite": "node scripts/projectflow-enrolment.mjs invite",
+    "local:enrolment:enrol": "node scripts/projectflow-enrolment.mjs enrol",
     "build:local": "esbuild server/localServer.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-local/localServer.js",
     "local": "npm run build && npm run build:local && node dist-local/localServer.js"
   },
