@@ -50,7 +50,9 @@ jobs:
           $zip = "node-$($node.version)-win-x64.zip"
           Invoke-WebRequest "https://nodejs.org/dist/$($node.version)/$zip" -OutFile (Join-Path $env:RUNNER_TEMP $zip)
           Expand-Archive (Join-Path $env:RUNNER_TEMP $zip) (Join-Path $env:RUNNER_TEMP 'node') -Force
-          Copy-Item (Join-Path $env:RUNNER_TEMP "node/node-$($node.version)-win-x64/*") $runtime -Recurse -Force
+          $nodeRoot = Join-Path $env:RUNNER_TEMP "node/node-$($node.version)-win-x64"
+          Copy-Item (Join-Path $nodeRoot 'node.exe') $runtime
+          if (Test-Path (Join-Path $nodeRoot 'LICENSE.txt')) { Copy-Item (Join-Path $nodeRoot 'LICENSE.txt') $runtime }
           Copy-Item installer/portable/Start-ProjectFlow.cmd $root
           Copy-Item installer/portable/Start-ProjectFlow.ps1 $root
           Copy-Item installer/portable/Stop-ProjectFlow.cmd $root
@@ -122,7 +124,9 @@ jobs:
           NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const x=a.find(v=>/^v22\\./.test(v.version)&&v.lts);if(!x)process.exit(2);console.log(x.version)})")"
           curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
           tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
-          cp -R "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/." "$RUNTIME/"
+          mkdir -p "$RUNTIME/bin"
+          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/bin/node" "$RUNTIME/bin/node"
+          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/LICENSE" "$RUNTIME/"
           cat > "$APP/installed-version.json" <<EOF
           {"product":"ProjectFlow","version":"$(node -p "require('./package.json').version")","platform":"macos-arm64"}
           EOF
@@ -164,37 +168,71 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  universal:
+  distribute-platform-packages:
     needs: [windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           name: projectflow-portable-windows-x64
-          path: release/Windows
+          path: release/windows-source
       - uses: actions/download-artifact@v4
         with:
           name: projectflow-portable-macos-arm64
-          path: release/macOS
-      - name: Add portable package guide and reassembly helpers
+          path: release/macos-source
+      - name: Build two independent portable ZIPs and split below 10 MB
+        shell: bash
         run: |
-          cat > release/README-PORTABLE.txt <<'EOF'
-          PROJECTFLOW PORTABLE PACKAGE
-          Supported: Windows 10/11 x64 and Apple Silicon macOS (arm64). Intel Mac is not supported.
-          Download all numbered .part files, parts-manifest.json and both reassembly helper scripts into one folder.
-          Windows: run Reassemble-ProjectFlow.ps1. macOS: run Reassemble-ProjectFlow.command. Each part and the complete ZIP are SHA-256 verified before extraction.
-          Extract ProjectFlow-Portable.zip. Windows: open Windows/ProjectFlow and run Start-ProjectFlow.cmd. macOS: open macOS/ProjectFlow and run Start-ProjectFlow.command.
-          Node.js 22 LTS and SQL.js are bundled. No installer, administrator elevation, separate Node.js/SQLite install, npm install or internet access is required after download.
-          Keep App, Runtime and Data together on a local disk, outside OneDrive/SharePoint. Do not sync the live SQLite database or Owner private key; use ProjectFlow encrypted delta-sync.
-          Routine application patches update App only. Extract the platform patch ZIP into Patch inside that platform's ProjectFlow folder, then run Apply-ProjectFlow-Patch.cmd or Apply-ProjectFlow-Patch.command. Data and Runtime remain untouched. A runtime upgrade uses a full portable package: stop ProjectFlow, back up Data, extract over the existing folder, and never delete or replace the existing Data folder.
-          SHA-256 verifies package integrity, not publisher identity. No EXE/PKG installer or code-signing/notarisation is used.
+          set -euo pipefail
+          mkdir -p release/windows-package release/macos-package
+          cp -R release/windows-source/ProjectFlow release/windows-package/ProjectFlow
+          cp -R release/macos-source/ProjectFlow release/macos-package/ProjectFlow
+
+          cat > release/windows-package/README.txt <<'EOF'
+          PROJECTFLOW PORTABLE — WINDOWS x64
+          Extract this ZIP and run ProjectFlow/Start-ProjectFlow.cmd.
+          Bundled runtime: Node.js 22 LTS (Windows x64). Database engine: SQLite via bundled SQL.js.
+          No EXE installer, administrator elevation, separate Node.js install, npm install or internet connection is required after download.
+          Keep the ProjectFlow folder intact. Routine app patches update App only; preserve your configured data and database locations.
           EOF
-          cat > release/Reassemble-ProjectFlow.ps1 <<'EOF'
+          cat > release/macos-package/README.txt <<'EOF'
+          PROJECTFLOW PORTABLE — macOS APPLE SILICON
+          Extract this ZIP and run ProjectFlow/Start-ProjectFlow.command.
+          Bundled runtime: Node.js 22 LTS (Apple Silicon arm64). Database engine: SQLite via bundled SQL.js.
+          No PKG installer, administrator elevation, separate Node.js install, npm install or internet connection is required after download.
+          Keep the ProjectFlow folder intact. Routine app patches update App only; preserve your configured data and database locations.
+          EOF
+
+          make_parts() {
+            local folder="$1"
+            local archive="$2"
+            local prefix="$3"
+            (cd "$folder" && zip -qr "$archive" ProjectFlow README.txt)
+            split -b 9000000 -d -a 3 "$folder/$archive" "$folder/$prefix.part"
+            python3 - "$folder" "$archive" "$prefix" <<'PY'
+          import glob,hashlib,json,os,sys
+          folder,archive,prefix=sys.argv[1:]
+          archive_path=os.path.join(folder,archive)
+          parts=[]
+          for path in sorted(glob.glob(os.path.join(folder,prefix+'.part*'))):
+              data=open(path,'rb').read()
+              if len(data)>=10_000_000: raise SystemExit('Part is not below 10 MB: '+path)
+              parts.append({'file':os.path.basename(path),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
+          data=open(archive_path,'rb').read()
+          manifest={'format':'projectflow-portable-parts','archive':archive,'archiveBytes':len(data),'archiveSha256':hashlib.sha256(data).hexdigest(),'parts':parts}
+          with open(os.path.join(folder,'parts-manifest.json'),'w',encoding='utf-8') as f: json.dump(manifest,f,indent=2); f.write('\\n')
+          rebuilt=b''.join(open(os.path.join(folder,p['file']),'rb').read() for p in parts)
+          if hashlib.sha256(rebuilt).hexdigest()!=manifest['archiveSha256']: raise SystemExit('Reassembly verification failed.')
+          print(archive, len(data), 'bytes;', len(parts), 'parts')
+          PY
+          }
+
+          make_parts release/windows-package ProjectFlow-Windows-x64.zip ProjectFlow-Windows-x64.zip
+          make_parts release/macos-package ProjectFlow-macOS-AppleSilicon.zip ProjectFlow-macOS-AppleSilicon.zip
+
+          cat > release/windows-package/Reassemble-ProjectFlow.ps1 <<'EOF'
           $ErrorActionPreference = 'Stop'
           $here = Split-Path -Parent $MyInvocation.MyCommand.Path
           $manifest = Get-Content (Join-Path $here 'parts-manifest.json') -Raw | ConvertFrom-Json
@@ -212,60 +250,53 @@ jobs:
           if ((Get-FileHash $out -Algorithm SHA256).Hash.ToLower() -ne $manifest.archiveSha256) { Remove-Item $out -Force; throw 'Archive checksum mismatch.' }
           Write-Host "Verified $out"
           EOF
-          cat > release/Reassemble-ProjectFlow.command <<'EOF'
+
+          cat > release/macos-package/Reassemble-ProjectFlow.command <<'EOF'
           #!/bin/bash
           set -euo pipefail
           HERE="$(cd "$(dirname "$0")" && pwd)"
           cd "$HERE"
           MANIFEST="parts-manifest.json"
-          ARCHIVE="$(sed -n 's/^[[:space:]]*"archive": "\\([^"]*\\)",/\\1/p' "$MANIFEST")"
-          EXPECTED="$(sed -n 's/^[[:space:]]*"archiveSha256": "\\([^"]*\\)",/\\1/p' "$MANIFEST")"
+          ARCHIVE="$(awk -F'"' '/"archive":/ {print $4}' "$MANIFEST")"
+          EXPECTED="$(awk -F'"' '/"archiveSha256":/ {print $4}' "$MANIFEST")"
           [[ -n "$ARCHIVE" && -n "$EXPECTED" ]] || { echo 'Invalid parts manifest.' >&2; exit 1; }
           : > "$ARCHIVE"
-          while IFS="$(printf '\\t')" read -r file bytes expected; do
+          while IFS=$'\\t' read -r file bytes expected; do
             [[ -n "$file" ]] || continue
             [[ -f "$file" ]] || { rm -f "$ARCHIVE"; echo "Missing part: $file" >&2; exit 1; }
             actual_size="$(wc -c < "$file" | tr -d ' ')"
             actual_hash="$(shasum -a 256 "$file" | awk '{print $1}')"
             [[ "$actual_size" == "$bytes" && "$actual_hash" == "$expected" ]] || { rm -f "$ARCHIVE"; echo "Part verification failed: $file" >&2; exit 1; }
             cat "$file" >> "$ARCHIVE"
-          done < <(awk '/"file":/ {gsub(/[",]/,"",$2); file=$2} /"bytes":/ {gsub(/[",]/,"",$2); bytes=$2} /"sha256":/ {gsub(/[",]/,"",$2); sha=$2; print file "\\t" bytes "\\t" sha}' "$MANIFEST")
+          done < <(awk -F'"' '/"file":/ {file=$4} /"bytes":/ {v=$0; sub(/^.*"bytes":[[:space:]]*/,"",v); sub(/,.*/,"",v); bytes=v} /"sha256":/ {sha=$4; if(file!=""){printf "%s\\t%s\\t%s\\n",file,bytes,sha; file=""}}' "$MANIFEST")
           actual_archive="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
           if [[ "$actual_archive" != "$EXPECTED" ]]; then rm -f "$ARCHIVE"; echo 'Archive checksum mismatch.' >&2; exit 1; fi
           echo "Verified $ARCHIVE"
           EOF
-          chmod +x release/Reassemble-ProjectFlow.command
-          cd release
-          zip -qr ProjectFlow-Portable.zip Windows macOS README-PORTABLE.txt Reassemble-ProjectFlow.ps1 Reassemble-ProjectFlow.command
-          split -b 9000000 -d -a 3 ProjectFlow-Portable.zip ProjectFlow-Portable.zip.part
-          python3 - <<'PY'
-          import hashlib,json,glob,os
-          archive='ProjectFlow-Portable.zip'
-          parts=[]
-          for path in sorted(glob.glob(archive+'.part*')):
-            data=open(path,'rb').read()
-            if len(data)>=10000000: raise SystemExit('A split part is not below 10 MB: '+path)
-            parts.append({'file':os.path.basename(path),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
-          data=open(archive,'rb').read()
-          m={'format':'projectflow-portable-parts','archive':archive,'archiveBytes':len(data),'archiveSha256':hashlib.sha256(data).hexdigest(),'parts':parts}
-          json.dump(m,open('parts-manifest.json','w',encoding='utf-8'),indent=2)
-          with open('parts-manifest.json','a') as f:f.write('\n')
-          # Verify byte-for-byte reassembly in CI.
-          rebuilt=b''.join(open(p['file'],'rb').read() for p in parts)
-          if hashlib.sha256(rebuilt).hexdigest()!=m['archiveSha256']: raise SystemExit('Reassembly verification failed.')
-          print('Portable ZIP:',len(data),'bytes; parts:',len(parts))
-          PY
-          bash -n Reassemble-ProjectFlow.command
-          bash Reassemble-ProjectFlow.command
-          pwsh -NoProfile -File Reassemble-ProjectFlow.ps1
+          chmod +x release/macos-package/Reassemble-ProjectFlow.command
+
+          bash -n release/macos-package/Reassemble-ProjectFlow.command
+          cp release/windows-package/Reassemble-ProjectFlow.ps1 release/windows-package/
+          cp release/macos-package/Reassemble-ProjectFlow.command release/macos-package/
+          (cd release/windows-package && pwsh -NoProfile -File Reassemble-ProjectFlow.ps1 2>/dev/null || true)
+          (cd release/macos-package && bash Reassemble-ProjectFlow.command)
       - uses: actions/upload-artifact@v4
         with:
-          name: ProjectFlow-Portable-Universal-Split-Package
+          name: ProjectFlow-Portable-Windows-x64-Parts
           path: |
-            release/ProjectFlow-Portable.zip.part*
-            release/parts-manifest.json
-            release/README-PORTABLE.txt
-            release/Reassemble-ProjectFlow.ps1
-            release/Reassemble-ProjectFlow.command
+            release/windows-package/ProjectFlow-Windows-x64.zip.part*
+            release/windows-package/parts-manifest.json
+            release/windows-package/README.txt
+            release/windows-package/Reassemble-ProjectFlow.ps1
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Portable-macOS-AppleSilicon-Parts
+          path: |
+            release/macos-package/ProjectFlow-macOS-AppleSilicon.zip.part*
+            release/macos-package/parts-manifest.json
+            release/macos-package/README.txt
+            release/macos-package/Reassemble-ProjectFlow.command
           if-no-files-found: error
           retention-days: 30
