@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, pbkdf2Sync, randomBytes, sign, verify } from 'node:crypto'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import initSqlJs from 'sql.js'
 
@@ -158,7 +158,14 @@ async function enrol() {
     credentials.run('INSERT INTO projectflow_local_security_metadata VALUES (?, ?)', ['owner_public_key_sha256', p.ownerPublicKeySha256])
     credentials.run('INSERT INTO projectflow_local_security_metadata VALUES (?, ?)', ['local_device_user_id', p.userId])
     await mkdir(dataDir, { recursive: true })
-    await writeFile(credentialPath, credentials.export(), { flag: 'wx', mode: 0o600 })
+    const temporaryCredentialPath = credentialPath + '.enrolment.tmp'
+    try {
+      await writeFile(temporaryCredentialPath, credentials.export(), { flag: 'wx', mode: 0o600 })
+      await rename(temporaryCredentialPath, credentialPath)
+    } catch (error) {
+      await rm(temporaryCredentialPath, { force: true }).catch(() => undefined)
+      throw error
+    }
   } finally { credentials.close() }
   process.stdout.write('This installation is enrolled for ' + p.displayName + ' (' + p.userId + '). The workspace Owner was not recreated.\n')
 }
