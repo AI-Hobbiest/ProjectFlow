@@ -109,6 +109,13 @@ async function bootstrap() {
     files[name] = bytes
   }
   const owner = await validateOwnerProfile(files['owner-profile.json'], files['owner-public.pem'])
+  const { signatureBase64Url, ...signedManifest } = manifest
+  let manifestSignatureValid = false
+  try {
+    manifestSignatureValid = typeof signatureBase64Url === 'string'
+      && verify(null, Buffer.from(JSON.stringify(signedManifest)), createPublicKey(files['owner-public.pem'].toString('utf8')), Buffer.from(signatureBase64Url, 'base64url'))
+  } catch { manifestSignatureValid = false }
+  if (!manifestSignatureValid) fail('Bootstrap manifest Owner signature verification failed.')
   if (manifest.ownerUserId !== owner.userId) fail('Bootstrap manifest Owner identity does not match the signed Owner profile.')
   const SQL = await initSqlJs()
   await validateBusinessDatabase(SQL, files['projectflow.sqlite'], owner.userId)
