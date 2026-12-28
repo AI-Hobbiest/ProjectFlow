@@ -276,9 +276,7 @@ jobs:
           chmod +x release/macos-package/Reassemble-ProjectFlow.command
 
           bash -n release/macos-package/Reassemble-ProjectFlow.command
-          cp release/windows-package/Reassemble-ProjectFlow.ps1 release/windows-package/
-          cp release/macos-package/Reassemble-ProjectFlow.command release/macos-package/
-          (cd release/windows-package && pwsh -NoProfile -File Reassemble-ProjectFlow.ps1 2>/dev/null || true)
+          (cd release/windows-package && pwsh -NoProfile -File Reassemble-ProjectFlow.ps1)
           (cd release/macos-package && bash Reassemble-ProjectFlow.command)
       - uses: actions/upload-artifact@v4
         with:
