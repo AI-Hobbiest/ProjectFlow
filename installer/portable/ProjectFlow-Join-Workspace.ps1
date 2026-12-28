@@ -104,8 +104,8 @@ $confirmation.Clear()
 try {
   $data = Join-Path $DataDirectory 'data'
   Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-bootstrap.mjs'), '--source', $bootstrapFolder, '--data-dir', $data) | Out-Null
-  $input = @{ password = $secret; confirmation = $secret } | ConvertTo-Json -Compress
-  Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-enrolment.mjs'), 'enrol', '--bootstrap-dir', (Join-Path $DataDirectory 'Owner'), '--invitation', $invitation, '--data-dir', $data) $input | Out-Null
+  $securePayload = @{ password = $secret; confirmation = $secret } | ConvertTo-Json -Compress
+  Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-enrolment.mjs'), 'enrol', '--bootstrap-dir', (Join-Path $DataDirectory 'Owner'), '--invitation', $invitation, '--data-dir', $data) $securePayload | Out-Null
   [System.Windows.Forms.MessageBox]::Show('Workspace verified and this device enrolled. ProjectFlow will now start.', 'ProjectFlow', 'OK', 'Information') | Out-Null
   exit 0
 } catch {
@@ -113,5 +113,5 @@ try {
   exit 1
 } finally {
   $secret = $null
-  $input = $null
+  $securePayload = $null
 }
