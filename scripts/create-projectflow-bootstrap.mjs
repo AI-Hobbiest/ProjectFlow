@@ -23,7 +23,7 @@ async function main() {
   const publicKeyPath = required(arg('--owner-public-key'), '--owner-public-key')
   const privateKeyPath = required(arg('--owner-private-key'), '--owner-private-key')
   const output = required(arg('--output'), '--output')
-  const [database, profileBytes, publicKeyBytes, privateKeyBytes] = await Promise.all([
+  let [database, profileBytes, publicKeyBytes, privateKeyBytes] = await Promise.all([
     readFile(databasePath), readFile(profilePath), readFile(publicKeyPath), readFile(privateKeyPath),
   ])
   let profile
@@ -60,6 +60,16 @@ async function main() {
     if (admins.length !== 1 || String(admins[0][0]) !== payload.userId) {
       throw new Error('Source database must contain exactly one Administrator, matching the signed Owner.')
     }
+    // Bootstrap is a clean workspace seed, never a clone of the Owner device's sync identity or journal.
+    for (const table of [
+      'projectflow_sync_metadata', 'projectflow_sync_change_queue', 'projectflow_sync_outbox',
+      'projectflow_sync_record_state', 'projectflow_sync_receipts', 'projectflow_sync_conflicts',
+      'projectflow_sync_devices', 'projectflow_local_device_keys',
+    ]) {
+      try { db.run('DELETE FROM ' + table) } catch { /* Older schema versions may not have created this table. */ }
+    }
+    try { db.run(\"DELETE FROM projectflow_metadata WHERE metadata_key LIKE 'sync:%' OR metadata_key LIKE 'device:%'\") } catch { /* Legacy metadata table is optional. */ }
+    database = Buffer.from(db.export())
   } finally { db.close() }
 
   const workspaceId = arg('--workspace-id')
