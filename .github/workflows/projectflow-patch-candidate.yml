@@ -49,7 +49,7 @@ jobs:
           cp -R dist release/current/dist
           mkdir -p release/current/dist-local release/current/scripts release/current/node_modules
           cp dist-local/localServer.js release/current/dist-local/
-          cp scripts/projectflow-owner.mjs scripts/apply-projectflow-patch.mjs release/current/scripts/
+          cp scripts/projectflow-owner.mjs scripts/projectflow-bootstrap.mjs scripts/create-projectflow-bootstrap.mjs scripts/projectflow-enrolment.mjs scripts/apply-projectflow-patch.mjs release/current/scripts/
           cp -R node_modules/sql.js release/current/node_modules/
           cp package.json release/current/package.json
           printf '{"product":"ProjectFlow","version":"%s","platform":"%s"}\n' "$VERSION" "${{ inputs.platform }}" > release/current/installed-version.json

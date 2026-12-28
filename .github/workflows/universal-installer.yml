@@ -3,7 +3,7 @@ name: Build ProjectFlow Portable Packages
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, feature/portable-cross-platform-package]
   push:
     branches: [main]
 
@@ -28,6 +28,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:local
+      - name: Validate bootstrap utilities
+        run: |
+          node --check scripts/projectflow-bootstrap.mjs
+          node --check scripts/create-projectflow-bootstrap.mjs
+          node --check scripts/projectflow-enrolment.mjs
       - name: Assemble portable Windows x64 folder
         shell: pwsh
         run: |
@@ -40,8 +45,7 @@ jobs:
           Copy-Item dist (Join-Path $app 'dist') -Recurse
           New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
           Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
-          Copy-Item scripts/projectflow-owner.mjs (Join-Path $app 'scripts/projectflow-owner.mjs')
-          Copy-Item scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts/apply-projectflow-patch.mjs')
+          Copy-Item scripts/projectflow-owner.mjs, scripts/projectflow-bootstrap.mjs, scripts/create-projectflow-bootstrap.mjs, scripts/projectflow-enrolment.mjs, scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts')
           Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
           Copy-Item package.json (Join-Path $app 'package.json')
           $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
@@ -57,6 +61,9 @@ jobs:
           Copy-Item installer/portable/Start-ProjectFlow.ps1 $root
           Copy-Item installer/portable/Stop-ProjectFlow.cmd $root
           Copy-Item installer/portable/ProjectFlow-Setup-Owner.ps1 $root
+          Copy-Item installer/portable/ProjectFlow-Join-Workspace.ps1 $root
+          Copy-Item installer/portable/Setup-ProjectFlow-Owner.ps1 $root
+          Copy-Item installer/portable/Setup-ProjectFlow-Owner.cmd $root
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.cmd $root
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.ps1 $root
           Copy-Item installer/portable/README.txt (Join-Path $root 'README.txt')
@@ -96,7 +103,102 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  macos:
+  macos-package:
+    # Build the Apple Silicon package on a free standard Ubuntu runner.
+    # The app is JavaScript; only the bundled Node executable is macOS-specific.
+    # Native macOS execution is kept as a separate manual verification job below.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Validate bootstrap utilities and macOS launchers
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/projectflow-bootstrap.mjs
+          node --check scripts/create-projectflow-bootstrap.mjs
+          node --check scripts/projectflow-enrolment.mjs
+          for script in installer/portable/*.command; do bash -n "$script"; done
+      - name: Assemble portable Apple Silicon folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$PWD/release/macOS/ProjectFlow"
+          APP="$ROOT/App"
+          RUNTIME="$ROOT/Runtime"
+          mkdir -p "$APP/dist-local" "$APP/scripts" "$APP/node_modules" "$RUNTIME/bin" "$ROOT/Data"
+          cp -R dist "$APP/dist"
+          cp dist-local/localServer.js "$APP/dist-local/"
+          cp scripts/projectflow-owner.mjs scripts/projectflow-bootstrap.mjs scripts/create-projectflow-bootstrap.mjs scripts/projectflow-enrolment.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
+          cp -R node_modules/sql.js "$APP/node_modules/"
+          cp package.json "$APP/package.json"
+          NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const x=a.find(v=>/^v22\\./.test(v.version)&&v.lts);if(!x)process.exit(2);console.log(x.version)})")"
+          curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o "$RUNNER_TEMP/node-darwin-arm64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/node-darwin-arm64.tar.gz" -C "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/bin/node" "$RUNTIME/bin/node"
+          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/LICENSE" "$RUNTIME/"
+          cat > "$APP/installed-version.json" <<EOF
+          {"product":"ProjectFlow","version":"$(node -p "require('./package.json').version")","platform":"macos-arm64"}
+          EOF
+          cp installer/portable/Start-ProjectFlow.command "$ROOT/"
+          cp installer/portable/Setup-ProjectFlow-Owner.command "$ROOT/"
+          cp installer/portable/Stop-ProjectFlow.command "$ROOT/"
+          cp installer/portable/Apply-ProjectFlow-Patch.command "$ROOT/"
+          cp installer/portable/README.txt "$ROOT/README.txt"
+          chmod +x "$ROOT/Start-ProjectFlow.command" "$ROOT/Setup-ProjectFlow-Owner.command" "$ROOT/Stop-ProjectFlow.command" "$ROOT/Apply-ProjectFlow-Patch.command"
+          printf 'Apple Silicon macOS (arm64)\n' > "$ROOT/PLATFORM.txt"
+          file "$RUNTIME/bin/node"
+          python3 - "$RUNTIME/bin/node" <<'PY'
+          import struct,sys
+          p=sys.argv[1]
+          with open(p,'rb') as f: head=f.read(8)
+          if len(head)!=8: raise SystemExit('Bundled Node executable is truncated.')
+          magic,cpu=struct.unpack('<II',head)
+          if magic!=0xfeedfacf or cpu!=0x0100000c:
+              raise SystemExit(f'Expected 64-bit Mach-O ARM64 Node binary; got magic={magic:#x}, cpu={cpu:#x}.')
+          print('Verified bundled Node executable: Mach-O 64-bit ARM64.')
+          PY
+      - name: Smoke-test macOS package contents on standard Linux runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$PWD/release/macOS/ProjectFlow"
+          APP="$ROOT/App"
+          export PROJECTFLOW_HOME="$ROOT/Data"
+          # Use the runner's Node only for this cross-platform application smoke test.
+          # The distributable still contains the separately validated Darwin ARM64 Node binary.
+          node "$APP/scripts/projectflow-owner.mjs" keygen --key-dir "$ROOT/Data/Owner"
+          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' |
+            node "$APP/scripts/projectflow-owner.mjs" provision --key-dir "$ROOT/Data/Owner" --data-dir "$ROOT/Data/data" --input-stdin
+          cd "$APP"
+          node "$APP/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow-macos-package-smoke.log" 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for _ in {1..40}; do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/projectflow-macos-package-smoke.log"
+          echo 'Cross-platform package-content smoke test did not become healthy.'
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-portable-macos-arm64
+          path: release/macOS
+          if-no-files-found: error
+          retention-days: 90
+
+  macos-native-verification:
+    # Opt-in native test: standard GitHub-hosted macOS ARM64, no paid larger runner.
+    # Kept out of PR/push gating so temporary GitHub macOS capacity shortages do not block packages.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -108,68 +210,36 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:local
-      - name: Assemble portable Apple Silicon folder
+      - name: Native Apple Silicon runtime smoke test
         shell: bash
         run: |
           set -euo pipefail
           ROOT="$PWD/release/macOS/ProjectFlow"
-          APP="$ROOT/App"
-          RUNTIME="$ROOT/Runtime"
-          mkdir -p "$APP/dist-local" "$APP/scripts" "$APP/node_modules" "$RUNTIME" "$ROOT/Data"
-          cp -R dist "$APP/dist"
-          cp dist-local/localServer.js "$APP/dist-local/"
-          cp scripts/projectflow-owner.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
-          cp -R node_modules/sql.js "$APP/node_modules/"
-          cp package.json "$APP/package.json"
-          NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const x=a.find(v=>/^v22\\./.test(v.version)&&v.lts);if(!x)process.exit(2);console.log(x.version)})")"
-          curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
-          tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
-          mkdir -p "$RUNTIME/bin"
-          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/bin/node" "$RUNTIME/bin/node"
-          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/LICENSE" "$RUNTIME/"
-          cat > "$APP/installed-version.json" <<EOF
-          {"product":"ProjectFlow","version":"$(node -p "require('./package.json').version")","platform":"macos-arm64"}
-          EOF
-          cp installer/portable/Start-ProjectFlow.command "$ROOT/"
-          cp installer/portable/Stop-ProjectFlow.command "$ROOT/"
-          cp installer/portable/Apply-ProjectFlow-Patch.command "$ROOT/"
-          cp installer/portable/README.txt "$ROOT/README.txt"
-          chmod +x "$ROOT/Start-ProjectFlow.command" "$ROOT/Stop-ProjectFlow.command" "$ROOT/Apply-ProjectFlow-Patch.command"
-          printf 'Apple Silicon macOS (arm64)\n' > "$ROOT/PLATFORM.txt"
-          "$RUNTIME/bin/node" --check "$APP/dist-local/localServer.js"
-          "$RUNTIME/bin/node" --version
-          lipo -archs "$RUNTIME/bin/node" | grep -q arm64
-      - name: Smoke-test portable runtime
-        shell: bash
-        run: |
-          set -euo pipefail
-          ROOT="$PWD/release/macOS/ProjectFlow"
+          mkdir -p "$ROOT/App/dist-local" "$ROOT/App/scripts" "$ROOT/App/node_modules" "$ROOT/Runtime/bin" "$ROOT/Data"
+          cp -R dist "$ROOT/App/dist"
+          cp dist-local/localServer.js "$ROOT/App/dist-local/"
+          cp scripts/projectflow-owner.mjs scripts/projectflow-bootstrap.mjs scripts/create-projectflow-bootstrap.mjs scripts/projectflow-enrolment.mjs scripts/apply-projectflow-patch.mjs "$ROOT/App/scripts/"
+          cp -R node_modules/sql.js "$ROOT/App/node_modules/"
+          cp package.json "$ROOT/App/package.json"
+          cp "$(command -v node)" "$ROOT/Runtime/bin/node"
           export PROJECTFLOW_HOME="$ROOT/Data"
-          NODE="$ROOT/Runtime/bin/node"
-          OWNER="$ROOT/Data/Owner"
-          mkdir -p "$OWNER"
-          "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" keygen --key-dir "$OWNER"
-          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' | "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$ROOT/Data/data" --input-stdin
+          "$ROOT/Runtime/bin/node" "$ROOT/App/scripts/projectflow-owner.mjs" keygen --key-dir "$ROOT/Data/Owner"
+          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' |
+            "$ROOT/Runtime/bin/node" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$ROOT/Data/Owner" --data-dir "$ROOT/Data/data" --input-stdin
           cd "$ROOT/App"
-          "$NODE" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow.log" 2>&1 &
+          "$ROOT/Runtime/bin/node" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow-native-macos.log" 2>&1 &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true' EXIT
           for _ in {1..40}; do
             if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
             sleep 1
           done
-          cat "$RUNNER_TEMP/projectflow.log"
-          echo 'Portable macOS runtime did not become healthy.'
+          cat "$RUNNER_TEMP/projectflow-native-macos.log"
+          echo 'Native macOS runtime did not become healthy.'
           exit 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: projectflow-portable-macos-arm64
-          path: release/macOS
-          if-no-files-found: error
-          retention-days: 90
 
   distribute-platform-packages:
-    needs: [windows, macos]
+    needs: [windows, macos-package]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

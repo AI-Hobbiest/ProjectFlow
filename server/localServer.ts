@@ -72,11 +72,15 @@ async function main(): Promise<void> {
     const owner = await credentialStore.getOwnerIdentity()
     if (!owner) {
       throw new Error(
-        'The single ProjectFlow Owner has not been provisioned. Run the one-time setup commands:\n'
-        + '  npm run local:owner:keygen\n'
-        + '  npm run local:owner:provision -- --data-dir "' + dataDirectory + '"\n'
-        + 'Then start ProjectFlow again. Administrator creation is deliberately disabled in the browser.',
+        'The workspace Owner identity has not been bootstrapped. Complete the one-time Owner setup or join this installation with an Owner-issued invitation. No local Owner is created automatically.',
       )
+    }
+
+    const localDeviceUserId = await credentialStore.getLocalDeviceUserId() ?? owner.userId
+    const localDeviceUser = await runtime.store.users.getById(localDeviceUserId)
+    const localDeviceCredential = await credentialStore.getByUserId(localDeviceUserId)
+    if (!localDeviceUser || localDeviceUser.status !== 'Active' || !localDeviceCredential) {
+      throw new Error('The local installation identity is missing or inactive. Re-enrol this device using a fresh Owner invitation.')
     }
 
     const savedConfig = await runtime.store.getSyncMetadata<{
@@ -94,8 +98,8 @@ async function main(): Promise<void> {
           ...savedConfig,
           sharedSecret,
           deviceKeySecret,
-          actorId: owner.userId,
-          actorRole: 'Administrator',
+          actorId: localDeviceUserId,
+          actorRole: (localDeviceUser.workspaceRole ?? 'Viewer') as NodeProjectFlowSyncConfig['actorRole'],
           onError: error => stdout.write('[ProjectFlow sync error] ' + error.message + '\n'),
           onCycle: result => stdout.write('[ProjectFlow sync] sent ' + result.outgoingPackagesPublished
             + ', applied ' + result.eventsApplied + ', conflicts ' + result.conflictsCreated + '\n'),
