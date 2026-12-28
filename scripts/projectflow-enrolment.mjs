@@ -97,6 +97,11 @@ async function enrol() {
     || !verify(null, Buffer.from(JSON.stringify(manifestPayload)), createPublicKey(profile.publicPem), Buffer.from(manifestSignature, 'base64url'))) {
     throw new Error('The SharePoint bootstrap manifest signature is invalid.')
   }
+  const localBusinessBytes = await readFile(join(dataDir, 'projectflow.sqlite'))
+  const expectedDatabase = manifest.files?.['projectflow.sqlite']
+  if (!expectedDatabase || localBusinessBytes.length !== expectedDatabase.bytes || hash(localBusinessBytes) !== expectedDatabase.sha256) {
+    throw new Error('The local workspace database no longer matches the signed bootstrap snapshot. Restore the original bootstrap before enrolment.')
+  }
   const invitation = JSON.parse(await readFile(invitationPath, 'utf8'))
   const p = invitation?.payload
   if (invitation?.format !== 'projectflow-user-enrolment' || invitation.version !== 1
