@@ -261,14 +261,14 @@ jobs:
           EXPECTED="$(awk -F'"' '/"archiveSha256":/ {print $4}' "$MANIFEST")"
           [[ -n "$ARCHIVE" && -n "$EXPECTED" ]] || { echo 'Invalid parts manifest.' >&2; exit 1; }
           : > "$ARCHIVE"
-          while IFS=$'\\t' read -r file bytes expected; do
+          while IFS='|' read -r file bytes expected; do
             [[ -n "$file" ]] || continue
             [[ -f "$file" ]] || { rm -f "$ARCHIVE"; echo "Missing part: $file" >&2; exit 1; }
             actual_size="$(wc -c < "$file" | tr -d ' ')"
             actual_hash="$(shasum -a 256 "$file" | awk '{print $1}')"
             [[ "$actual_size" == "$bytes" && "$actual_hash" == "$expected" ]] || { rm -f "$ARCHIVE"; echo "Part verification failed: $file" >&2; exit 1; }
             cat "$file" >> "$ARCHIVE"
-          done < <(awk -F'"' '/"file":/ {file=$4} /"bytes":/ {v=$0; sub(/^.*"bytes":[[:space:]]*/,"",v); sub(/,.*/,"",v); bytes=v} /"sha256":/ {sha=$4; if(file!=""){printf "%s\\t%s\\t%s\\n",file,bytes,sha; file=""}}' "$MANIFEST")
+          done < <(awk -F'"' '/"file":/ {file=$4} /"bytes":/ {v=$0; sub(/^.*"bytes":[[:space:]]*/,"",v); sub(/,.*/,"",v); bytes=v} /"sha256":/ {sha=$4; if(file!=""){printf "%s|%s|%s\n",file,bytes,sha; file=""}}' "$MANIFEST")
           actual_archive="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
           if [[ "$actual_archive" != "$EXPECTED" ]]; then rm -f "$ARCHIVE"; echo 'Archive checksum mismatch.' >&2; exit 1; fi
           echo "Verified $ARCHIVE"
