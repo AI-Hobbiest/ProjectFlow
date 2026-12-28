@@ -78,8 +78,6 @@ describe('single-Owner bootstrap and non-Owner enrolment', () => {
       '--output', bootstrapDir,
     ])
 
-    const invitation = join(ownerUtility, '..')
-    expect(invitation).toBeTruthy()
     run(enrolment, [
       'invite',
       '--key-dir', ownerDir,
