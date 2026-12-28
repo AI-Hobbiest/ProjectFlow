@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { copyFile, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import initSqlJs from 'sql.js'
 
@@ -133,7 +133,6 @@ async function bootstrap() {
       ['owner-public.pem', publicKeyPath],
     ]) {
       const temporary = target + '.bootstrap.tmp'
-      const { writeFile } = await import('node:fs/promises')
       await writeFile(temporary, files[name], { flag: 'wx', mode: 0o600 })
       staged.push({ temporary, target })
     }
