@@ -4,53 +4,73 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="$ROOT/App"
 RUNTIME="$ROOT/Runtime/bin/node"
 DATA="$ROOT/Data"
-OWNER="$DATA/Owner"
 BUSINESS="$DATA/data"
 PIDFILE="$DATA/runtime.pid"
-mkdir -p "$OWNER" "$BUSINESS"
+mkdir -p "$DATA" "$BUSINESS"
 if [[ ! -x "$RUNTIME" || ! -f "$APP/dist-local/localServer.js" ]]; then
   osascript -e 'display alert "ProjectFlow package incomplete" message "Please extract the full portable package again."'
   exit 1
 fi
-if [[ ! -f "$OWNER/owner-private.pem" ]]; then
-  "$RUNTIME" "$APP/scripts/projectflow-owner.mjs" keygen --key-dir "$OWNER"
-fi
-if [[ ! -f "$BUSINESS/security.sqlite" || ! -f "$OWNER/owner-profile.json" ]]; then
-  HAS_PROFILE=false
-  [[ -f "$OWNER/owner-profile.json" ]] && HAS_PROFILE=true
-  INPUT="$(osascript - "$HAS_PROFILE" <<'APPLESCRIPT'
-on run argv
-  set hasProfile to item 1 of argv
-  set userName to ""
-  set displayName to ""
-  set emailAddress to ""
-  if hasProfile is "false" then
-    set r to display dialog "Choose your ProjectFlow Owner username." default answer "" with title "ProjectFlow Owner Setup"
-    set userName to text returned of r
-    set r to display dialog "Enter your display name." default answer "" with title "ProjectFlow Owner Setup"
-    set displayName to text returned of r
-    set r to display dialog "Enter your email address." default answer "" with title "ProjectFlow Owner Setup"
-    set emailAddress to text returned of r
-  end if
-  set r to display dialog "Create a local ProjectFlow password (12–256 characters)." default answer "" with hidden answer with title "ProjectFlow Owner Setup"
-  set passwordValue to text returned of r
-  set r to display dialog "Confirm your ProjectFlow password." default answer "" with hidden answer with title "ProjectFlow Owner Setup"
-  set confirmationValue to text returned of r
-  set separator to character id 31
-  return userName & separator & displayName & separator & emailAddress & separator & passwordValue & separator & confirmationValue
-end run
-APPLESCRIPT
-)" || exit 0
-  IFS=$'\x1f' read -r USERNAME DISPLAY_NAME EMAIL_ADDRESS PASSWORD_VALUE CONFIRMATION_VALUE <<< "$INPUT"
-  unset INPUT
-  if ! printf '%s\\0' "$USERNAME" "$DISPLAY_NAME" "$EMAIL_ADDRESS" "$PASSWORD_VALUE" "$CONFIRMATION_VALUE" |
-    "$RUNTIME" -e 'let b=[];process.stdin.on("data",x=>b.push(x)).on("end",()=>{const a=Buffer.concat(b).toString("utf8").split("\\0");process.stdout.write(JSON.stringify(Object.fromEntries(["username","displayName","email","password","confirmation"].map((k,i)=>[k,a[i]||""]))))})' |
-    "$RUNTIME" "$APP/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$BUSINESS" --input-stdin >"$DATA/setup.log" 2>&1; then
-    unset PASSWORD_VALUE CONFIRMATION_VALUE
-    osascript -e 'display alert "ProjectFlow Owner setup failed" message "Review Data/setup.log and retry."'
+
+# Fresh installs join an existing workspace. Owner provisioning is explicit and separate.
+if [[ ! -f "$BUSINESS/projectflow.sqlite" || ! -f "$BUSINESS/security.sqlite" ]]; then
+  if [[ -e "$BUSINESS/projectflow.sqlite" || -e "$BUSINESS/security.sqlite" ]]; then
+    osascript -e 'display alert "ProjectFlow data is incomplete" message "Existing data was preserved. Use the recovery workflow; do not delete the Data folder."'
     exit 1
   fi
-  unset PASSWORD_VALUE CONFIRMATION_VALUE USERNAME DISPLAY_NAME EMAIL_ADDRESS
+  BOOTSTRAP="$(osascript <<'APPLESCRIPT'
+try
+  set selectedFolder to choose folder with prompt "Select the synchronised ProjectFlow Bootstrap folder in SharePoint/OneDrive."
+  return POSIX path of selectedFolder
+on error number -128
+  return ""
+end try
+APPLESCRIPT
+)" || exit 0
+  [[ -n "$BOOTSTRAP" ]] || exit 0
+  INVITATION="$(osascript <<'APPLESCRIPT'
+try
+  set selectedFile to choose file with prompt "Select the enrolment invitation supplied by the ProjectFlow Owner."
+  return POSIX path of selectedFile
+on error number -128
+  return ""
+end try
+APPLESCRIPT
+)" || exit 0
+  [[ -n "$INVITATION" ]] || exit 0
+  INPUT="$(osascript <<'APPLESCRIPT'
+try
+  set p1 to text returned of (display dialog "Create a local ProjectFlow password (12–256 characters)." default answer "" with hidden answer with title "Join ProjectFlow workspace")
+  set p2 to text returned of (display dialog "Confirm your local password." default answer "" with hidden answer with title "Join ProjectFlow workspace")
+  if p1 is not p2 then error "Passwords do not match."
+  return p1 & (character id 31) & p2
+on error number -128
+  return ""
+end try
+APPLESCRIPT
+)" || exit 0
+  [[ -n "$INPUT" ]] || exit 0
+  IFS=$'\x1f' read -r PASSWORD_VALUE CONFIRMATION_VALUE <<< "$INPUT"
+  unset INPUT
+  if [[ ${#PASSWORD_VALUE} -lt 12 || ${#PASSWORD_VALUE} -gt 256 ]]; then
+    unset PASSWORD_VALUE CONFIRMATION_VALUE
+    osascript -e 'display alert "Invalid password" message "Use 12–256 characters and try again."'
+    exit 1
+  fi
+  if ! "$RUNTIME" "$APP/scripts/projectflow-bootstrap.mjs" --source "$BOOTSTRAP" --data-dir "$BUSINESS" >"$DATA/bootstrap.log" 2>&1; then
+    unset PASSWORD_VALUE CONFIRMATION_VALUE
+    osascript -e 'display alert "Workspace bootstrap failed" message "Review Data/bootstrap.log. Existing data was not overwritten."'
+    exit 1
+  fi
+  if ! printf '%s\0' "$PASSWORD_VALUE" "$CONFIRMATION_VALUE" |
+    "$RUNTIME" -e 'let b=[];process.stdin.on("data",x=>b.push(x)).on("end",()=>{const a=Buffer.concat(b).toString("utf8").split("\0");process.stdout.write(JSON.stringify({password:a[0]||"",confirmation:a[1]||""}))})' |
+    "$RUNTIME" "$APP/scripts/projectflow-enrolment.mjs" enrol --bootstrap-dir "$OWNER" --invitation "$INVITATION" --data-dir "$BUSINESS" >"$DATA/enrolment.log" 2>&1; then
+    unset PASSWORD_VALUE CONFIRMATION_VALUE
+    osascript -e 'display alert "Workspace enrolment failed" message "Review Data/enrolment.log. The bootstrap database remains available for retry."'
+    exit 1
+  fi
+  unset PASSWORD_VALUE CONFIRMATION_VALUE
+  osascript -e 'display notification "This device has joined the ProjectFlow workspace." with title "ProjectFlow"'
 fi
 if [[ -f "$PIDFILE" ]]; then
   OLD="$(cat "$PIDFILE" || true)"
