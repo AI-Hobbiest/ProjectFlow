@@ -68,7 +68,7 @@ async function main() {
     ]) {
       try { db.run('DELETE FROM ' + table) } catch { /* Older schema versions may not have created this table. */ }
     }
-    try { db.run(\"DELETE FROM projectflow_metadata WHERE metadata_key LIKE 'sync:%' OR metadata_key LIKE 'device:%'\") } catch { /* Legacy metadata table is optional. */ }
+    try { db.run("DELETE FROM projectflow_metadata WHERE metadata_key LIKE 'sync:%' OR metadata_key LIKE 'device:%'") } catch { /* Legacy metadata table is optional. */ }
     database = Buffer.from(db.export())
   } finally { db.close() }
 
