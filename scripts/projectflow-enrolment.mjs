@@ -88,11 +88,16 @@ async function enrol() {
   const invitationPath = required('--invitation')
   const dataDir = required('--data-dir')
   const profile = await loadIdentity(bootstrapDir)
+  const manifest = JSON.parse(await readFile(join(bootstrapDir, 'bootstrap-manifest.json'), 'utf8'))
+  if (manifest?.format !== 'projectflow-bootstrap' || manifest.version !== 1 || typeof manifest.workspaceId !== 'string') {
+    throw new Error('The local bootstrap manifest is missing or invalid.')
+  }
   const invitation = JSON.parse(await readFile(invitationPath, 'utf8'))
   const p = invitation?.payload
   if (invitation?.format !== 'projectflow-user-enrolment' || invitation.version !== 1
     || p?.format !== 'projectflow-user-enrolment' || p.version !== 1
     || p.ownerUserId !== profile.payload.userId
+    || p.workspaceId !== manifest.workspaceId
     || p.ownerPublicKeySha256 !== profile.payload.publicKeySha256
     || !verify(null, Buffer.from(JSON.stringify(p)), createPublicKey(profile.publicPem), Buffer.from(invitation.signatureBase64Url ?? '', 'base64url'))) {
     throw new Error('The enrolment invitation is invalid or was not signed by this workspace Owner.')
