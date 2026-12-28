@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, verify } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import initSqlJs from 'sql.js'
@@ -21,9 +21,10 @@ async function main() {
   const databasePath = required(arg('--database'), '--database')
   const profilePath = required(arg('--owner-profile'), '--owner-profile')
   const publicKeyPath = required(arg('--owner-public-key'), '--owner-public-key')
+  const privateKeyPath = required(arg('--owner-private-key'), '--owner-private-key')
   const output = required(arg('--output'), '--output')
-  const [database, profileBytes, publicKeyBytes] = await Promise.all([
-    readFile(databasePath), readFile(profilePath), readFile(publicKeyPath),
+  const [database, profileBytes, publicKeyBytes, privateKeyBytes] = await Promise.all([
+    readFile(databasePath), readFile(profilePath), readFile(publicKeyPath), readFile(privateKeyPath),
   ])
   let profile
   try { profile = JSON.parse(profileBytes.toString('utf8')) } catch { throw new Error('Owner profile is not valid JSON.') }
