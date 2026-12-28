@@ -33,11 +33,21 @@ function Invoke-Node([string[]]$arguments, [string]$stdinText = '') {
   return $stdout
 }
 
-$folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$folderDialog.Description = 'Select the synchronised ProjectFlow Bootstrap folder in SharePoint/OneDrive.'
-$folderDialog.ShowNewFolderButton = $false
-if ($folderDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { exit 2 }
-$bootstrapFolder = $folderDialog.SelectedPath
+$localData = Join-Path $DataDirectory 'data'
+$localBusinessDb = Join-Path $localData 'projectflow.sqlite'
+$ownerDirectory = Join-Path $DataDirectory 'Owner'
+$bootstrapFolder = $null
+if (Test-Path $localBusinessDb) {
+  foreach ($requiredFile in @('owner-profile.json','owner-public.pem','bootstrap-manifest.json')) {
+    if (-not (Test-Path (Join-Path $ownerDirectory $requiredFile))) { throw 'The existing local bootstrap is incomplete. Existing data was preserved; use the recovery workflow.' }
+  }
+} else {
+  $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog
+  $folderDialog.Description = 'Select the synchronised ProjectFlow Bootstrap folder in SharePoint/OneDrive.'
+  $folderDialog.ShowNewFolderButton = $false
+  if ($folderDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { exit 2 }
+  $bootstrapFolder = $folderDialog.SelectedPath
+}
 
 $fileDialog = New-Object System.Windows.Forms.OpenFileDialog
 $fileDialog.Title = 'Select the enrolment invitation supplied by the ProjectFlow Owner'
@@ -102,10 +112,12 @@ $secret = $password.Text
 $password.Clear()
 $confirmation.Clear()
 try {
-  $data = Join-Path $DataDirectory 'data'
-  Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-bootstrap.mjs'), '--source', $bootstrapFolder, '--data-dir', $data) | Out-Null
+  $data = $localData
+  if (-not (Test-Path $localBusinessDb)) {
+    Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-bootstrap.mjs'), '--source', $bootstrapFolder, '--data-dir', $data) | Out-Null
+  }
   $securePayload = @{ password = $secret; confirmation = $secret } | ConvertTo-Json -Compress
-  Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-enrolment.mjs'), 'enrol', '--bootstrap-dir', (Join-Path $DataDirectory 'Owner'), '--invitation', $invitation, '--data-dir', $data) $securePayload | Out-Null
+  Invoke-Node @((Join-Path $AppDirectory 'scripts/projectflow-enrolment.mjs'), 'enrol', '--bootstrap-dir', $ownerDirectory, '--invitation', $invitation, '--data-dir', $data) $securePayload | Out-Null
   [System.Windows.Forms.MessageBox]::Show('Workspace verified and this device enrolled. ProjectFlow will now start.', 'ProjectFlow', 'OK', 'Information') | Out-Null
   exit 0
 } catch {
