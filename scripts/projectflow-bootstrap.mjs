@@ -145,7 +145,7 @@ async function bootstrap() {
       ['bootstrap-manifest.json', manifestPath],
     ]) {
       const temporary = target + '.bootstrap.tmp'
-      await writeFile(temporary, files[name], { flag: 'wx', mode: 0o600 })
+      await writeFile(temporary, name === 'bootstrap-manifest.json' ? manifestBytes : files[name], { flag: 'wx', mode: 0o600 })
       staged.push({ temporary, target })
     }
     for (const item of staged) await rename(item.temporary, item.target)
