@@ -164,6 +164,10 @@ export class SqliteLocalCredentialStore {
     })
   }
 
+  async getLocalDeviceUserId(): Promise<string | undefined> {
+    return this.withLock(() => this.metadataValueSync('local_device_user_id'))
+  }
+
   async getByUsername(username: string): Promise<LocalCredential | undefined> {
     const normalized = normalizeUsername(username)
     return this.withLock(() => {
