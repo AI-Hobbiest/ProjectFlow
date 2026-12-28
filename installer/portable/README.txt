@@ -17,7 +17,7 @@ The one-time Owner setup
 - Run Setup-ProjectFlow-Owner.cmd (Windows) or Setup-ProjectFlow-Owner.command (macOS) on the single Owner workstation only.
 - Complete the Owner setup once. Keep Data/Owner/owner-private.pem protected on that workstation; never copy it to SharePoint or another installation.
 - Publish a bootstrap snapshot from the Owner workstation with the bundled Node runtime:
-  Runtime/node.exe App/scripts/create-projectflow-bootstrap.mjs --database Data/data/projectflow.sqlite --owner-profile Data/Owner/owner-profile.json --owner-public-key Data/Owner/owner-public.pem --workspace-id YOUR-WORKSPACE-ID --output PATH-TO-SHAREPOINT-BOOTSTRAP
+  Runtime/node.exe App/scripts/create-projectflow-bootstrap.mjs --database Data/data/projectflow.sqlite --owner-profile Data/Owner/owner-profile.json --owner-public-key Data/Owner/owner-public.pem --owner-private-key Data/Owner/owner-private.pem --workspace-id YOUR-WORKSPACE-ID --output PATH-TO-SHAREPOINT-BOOTSTRAP
   On macOS, use Runtime/bin/node instead of Runtime/node.exe.
 - The bootstrap folder contains the business database snapshot and public Owner identity only. It never contains security.sqlite or the Owner private key.
 - Create an invitation for an existing active workspace user:
