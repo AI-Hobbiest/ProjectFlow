@@ -389,6 +389,10 @@ async function provision(keyDir, dataDir) {
     )
     credentialDb.run(
       'INSERT INTO projectflow_local_security_metadata (metadata_key, metadata_value) VALUES (?, ?)',
+      ['local_device_user_id', userId],
+    )
+    credentialDb.run(
+      'INSERT INTO projectflow_local_security_metadata (metadata_key, metadata_value) VALUES (?, ?)',
       ['owner_public_key_sha256', publicKeySha256],
     )
 
