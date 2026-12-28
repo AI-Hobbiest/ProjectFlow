@@ -14,8 +14,8 @@ if (-not (Test-Path $runtime) -or -not (Test-Path $server)) { throw 'ProjectFlow
 # A fresh portable installation joins an existing workspace by default.
 # Owner creation is a separate, explicit one-time operation.
 if (-not (Test-Path $businessDb) -or -not (Test-Path $credentials)) {
-  if ((Test-Path $businessDb) -or (Test-Path $credentials)) {
-    throw 'ProjectFlow local data is incomplete. Existing data has been preserved. Use the recovery workflow; do not delete the Data folder.'
+  if ((Test-Path $credentials) -and -not (Test-Path $businessDb)) {
+    throw 'ProjectFlow credential data exists without its workspace database. Existing data has been preserved. Use the recovery workflow; do not delete the Data folder.'
   }
   & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $root 'ProjectFlow-Join-Workspace.ps1') -NodePath $runtime -AppDirectory $app -DataDirectory $data
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
