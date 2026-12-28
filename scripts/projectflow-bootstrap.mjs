@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { copyFile, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import initSqlJs from 'sql.js'
 
 const BUSINESS_APPLICATION_ID = 0x50464c57
@@ -113,7 +113,7 @@ async function bootstrap() {
   await validateBusinessDatabase(SQL, files['projectflow.sqlite'], owner.userId)
 
   const businessPath = join(dataDir, 'projectflow.sqlite')
-  const ownerDir = join(dataDir, 'Owner')
+  const ownerDir = join(dirname(dataDir), 'Owner')
   const profilePath = join(ownerDir, 'owner-profile.json')
   const publicKeyPath = join(ownerDir, 'owner-public.pem')
   for (const target of [businessPath, profilePath, publicKeyPath]) {
@@ -133,10 +133,8 @@ async function bootstrap() {
       ['owner-public.pem', publicKeyPath],
     ]) {
       const temporary = target + '.bootstrap.tmp'
-      await copyFile(join(source, name), temporary).catch(async () => {
-        const { writeFile } = await import('node:fs/promises')
-        await writeFile(temporary, files[name], { flag: 'wx', mode: 0o600 })
-      })
+      const { writeFile } = await import('node:fs/promises')
+      await writeFile(temporary, files[name], { flag: 'wx', mode: 0o600 })
       staged.push({ temporary, target })
     }
     for (const item of staged) await rename(item.temporary, item.target)
