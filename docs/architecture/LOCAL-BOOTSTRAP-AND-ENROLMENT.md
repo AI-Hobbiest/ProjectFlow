@@ -13,7 +13,9 @@ The Owner workstation publishes a versioned bootstrap snapshot containing:
 - `projectflow.sqlite`: business data and the authoritative workspace/user/role records at snapshot time.
 - `owner-profile.json`: the signed Owner identity profile.
 - `owner-public.pem`: the public verification key.
-- `bootstrap-manifest.json`: format/version, workspace ID, database byte length and SHA-256, Owner profile hash, and creation time.
+- `bootstrap-manifest.json`: Owner-signed format/version, workspace ID, database byte length and SHA-256, Owner profile hash, and creation time.
+
+Before publishing, the Owner snapshot publisher clears device-local keys, sync identities, trusted-device records, journals, receipts, conflicts and outbox/inbox state. Business records, user identities, workspace roles and audit history remain.
 
 The repository MUST NOT contain:
 
