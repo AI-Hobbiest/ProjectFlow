@@ -3,19 +3,25 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $app = Join-Path $root 'App'
 $runtime = Join-Path $root 'Runtime/node.exe'
 $data = Join-Path $root 'Data'
-$owner = Join-Path $data 'Owner'
 $businessData = Join-Path $data 'data'
+$businessDb = Join-Path $businessData 'projectflow.sqlite'
+$credentials = Join-Path $businessData 'security.sqlite'
 $server = Join-Path $app 'dist-local/localServer.js'
 $pidFile = Join-Path $data 'runtime.pid'
-New-Item -ItemType Directory -Force -Path $data, $owner, $businessData | Out-Null
+New-Item -ItemType Directory -Force -Path $data, $businessData | Out-Null
 if (-not (Test-Path $runtime) -or -not (Test-Path $server)) { throw 'ProjectFlow portable files are incomplete. Re-extract the package.' }
-if (-not (Test-Path (Join-Path $owner 'owner-private.pem'))) {
-  & $runtime (Join-Path $app 'scripts/projectflow-owner.mjs') keygen --key-dir $owner
-  if ($LASTEXITCODE -ne 0) { throw 'Could not create the local Owner identity.' }
-}
-if (-not (Test-Path (Join-Path $businessData 'security.sqlite')) -or -not (Test-Path (Join-Path $owner 'owner-profile.json'))) {
-  & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $root 'ProjectFlow-Setup-Owner.ps1') -NodePath $runtime -OwnerScript (Join-Path $app 'scripts/projectflow-owner.mjs') -KeyDir $owner -DataDir $businessData
+
+# A fresh portable installation joins an existing workspace by default.
+# Owner creation is a separate, explicit one-time operation.
+if (-not (Test-Path $businessDb) -or -not (Test-Path $credentials)) {
+  if ((Test-Path $businessDb) -or (Test-Path $credentials)) {
+    throw 'ProjectFlow local data is incomplete. Existing data has been preserved. Use the recovery workflow; do not delete the Data folder.'
+  }
+  & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $root 'ProjectFlow-Join-Workspace.ps1') -NodePath $runtime -AppDirectory $app -DataDirectory $data
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  if (-not (Test-Path $businessDb) -or -not (Test-Path $credentials)) {
+    throw 'Workspace enrolment did not complete. No existing ProjectFlow data was changed.'
+  }
 }
 if (Test-Path $pidFile) {
   $oldPid = 0
@@ -37,7 +43,7 @@ try {
 } finally { $env:PROJECTFLOW_HOME = $previousHome }
 Set-Content -Path $pidFile -Value $p.Id
 for ($i=0; $i -lt 60; $i++) {
-  if ($p.HasExited) { Remove-Item $pidFile -Force -ErrorAction SilentlyContinue; throw 'ProjectFlow stopped during startup. Review the runtime messages in this window.' }
+  if ($p.HasExited) { Remove-Item $pidFile -Force -ErrorAction SilentlyContinue; throw 'ProjectFlow stopped during startup. Review Data/runtime-error.log.' }
   try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:4173/' -TimeoutSec 2 | Out-Null; Start-Process 'http://127.0.0.1:4173/'; Wait-Process -Id $p.Id; Remove-Item $pidFile -Force -ErrorAction SilentlyContinue; exit 0 } catch { Start-Sleep -Seconds 1 }
 }
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
