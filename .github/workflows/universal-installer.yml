@@ -222,7 +222,7 @@ jobs:
               parts.append({'file':os.path.basename(path),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
           data=open(archive_path,'rb').read()
           manifest={'format':'projectflow-portable-parts','archive':archive,'archiveBytes':len(data),'archiveSha256':hashlib.sha256(data).hexdigest(),'parts':parts}
-          with open(os.path.join(folder,'parts-manifest.json'),'w',encoding='utf-8') as f: json.dump(manifest,f,indent=2); f.write('\\n')
+          with open(os.path.join(folder,'parts-manifest.json'),'w',encoding='utf-8') as f: json.dump(manifest,f,indent=2); f.write('\n')
           rebuilt=b''.join(open(os.path.join(folder,p['file']),'rb').read() for p in parts)
           if hashlib.sha256(rebuilt).hexdigest()!=manifest['archiveSha256']: raise SystemExit('Reassembly verification failed.')
           print(archive, len(data), 'bytes;', len(parts), 'parts')
