@@ -7,7 +7,7 @@ $owner = Join-Path $data 'Owner'
 $businessData = Join-Path $data 'data'
 $businessDb = Join-Path $businessData 'projectflow.sqlite'
 $credentials = Join-Path $businessData 'security.sqlite'
-if (Test-Path $businessDb -or Test-Path $credentials) {
+if ((Test-Path $businessDb) -or (Test-Path $credentials)) {
   throw 'This installation already contains ProjectFlow data. Owner setup is a one-time operation and will not overwrite it.'
 }
 New-Item -ItemType Directory -Force -Path $owner, $businessData | Out-Null
