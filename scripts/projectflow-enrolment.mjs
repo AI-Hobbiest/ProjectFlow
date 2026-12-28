@@ -146,6 +146,7 @@ async function enrol() {
     ])
     credentials.run('INSERT INTO projectflow_local_security_metadata VALUES (?, ?)', ['owner_user_id', p.ownerUserId])
     credentials.run('INSERT INTO projectflow_local_security_metadata VALUES (?, ?)', ['owner_public_key_sha256', p.ownerPublicKeySha256])
+    credentials.run('INSERT INTO projectflow_local_security_metadata VALUES (?, ?)', ['local_device_user_id', p.userId])
     await mkdir(dataDir, { recursive: true })
     await writeFile(credentialPath, credentials.export(), { flag: 'wx', mode: 0o600 })
   } finally { credentials.close() }
