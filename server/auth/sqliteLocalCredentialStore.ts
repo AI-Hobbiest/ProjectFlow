@@ -34,8 +34,10 @@ function isNotFound(error: unknown): boolean {
  * Private credential database. It is intentionally separate from ProjectFlow's
  * business-data SQLite file and is never included in ProjectFlow data exports.
  *
- * A single immutable owner identity is provisioned offline by the explicit
- * owner utility. No HTTP endpoint can create or promote an Administrator.
+ * The single immutable workspace Owner identity is established by the Owner
+ * utility or imported from an Owner-signed bootstrap/enrolment. The local
+ * credential may belong to a non-Owner user. No HTTP endpoint can create or
+ * promote an Administrator.
  */
 export class SqliteLocalCredentialStore {
   readonly databasePath: string
