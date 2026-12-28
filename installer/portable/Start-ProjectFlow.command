@@ -15,11 +15,13 @@ fi
 
 # Fresh installs join an existing workspace. Owner provisioning is explicit and separate.
 if [[ ! -f "$BUSINESS/projectflow.sqlite" || ! -f "$BUSINESS/security.sqlite" ]]; then
-  if [[ -e "$BUSINESS/projectflow.sqlite" || -e "$BUSINESS/security.sqlite" ]]; then
+  if [[ -e "$BUSINESS/security.sqlite" && ! -e "$BUSINESS/projectflow.sqlite" ]]; then
     osascript -e 'display alert "ProjectFlow data is incomplete" message "Existing data was preserved. Use the recovery workflow; do not delete the Data folder."'
     exit 1
   fi
-  BOOTSTRAP="$(osascript <<'APPLESCRIPT'
+  BOOTSTRAP=""
+  if [[ ! -f "$BUSINESS/projectflow.sqlite" ]]; then
+    BOOTSTRAP="$(osascript <<'APPLESCRIPT'
 try
   set selectedFolder to choose folder with prompt "Select the synchronised ProjectFlow Bootstrap folder in SharePoint/OneDrive."
   return POSIX path of selectedFolder
@@ -28,7 +30,15 @@ on error number -128
 end try
 APPLESCRIPT
 )" || exit 0
-  [[ -n "$BOOTSTRAP" ]] || exit 0
+    [[ -n "$BOOTSTRAP" ]] || exit 0
+  else
+    for required in "$OWNER/owner-profile.json" "$OWNER/owner-public.pem" "$OWNER/bootstrap-manifest.json"; do
+      if [[ ! -f "$required" ]]; then
+        osascript -e 'display alert "ProjectFlow bootstrap is incomplete" message "Existing data was preserved. Use the recovery workflow."'
+        exit 1
+      fi
+    done
+  fi
   INVITATION="$(osascript <<'APPLESCRIPT'
 try
   set selectedFile to choose file with prompt "Select the enrolment invitation supplied by the ProjectFlow Owner."
@@ -58,10 +68,12 @@ APPLESCRIPT
     osascript -e 'display alert "Invalid password" message "Use 12–256 characters and try again."'
     exit 1
   fi
-  if ! "$RUNTIME" "$APP/scripts/projectflow-bootstrap.mjs" --source "$BOOTSTRAP" --data-dir "$BUSINESS" >"$DATA/bootstrap.log" 2>&1; then
-    unset PASSWORD_VALUE CONFIRMATION_VALUE
-    osascript -e 'display alert "Workspace bootstrap failed" message "Review Data/bootstrap.log. Existing data was not overwritten."'
-    exit 1
+  if [[ ! -f "$BUSINESS/projectflow.sqlite" ]]; then
+    if ! "$RUNTIME" "$APP/scripts/projectflow-bootstrap.mjs" --source "$BOOTSTRAP" --data-dir "$BUSINESS" >"$DATA/bootstrap.log" 2>&1; then
+      unset PASSWORD_VALUE CONFIRMATION_VALUE
+      osascript -e 'display alert "Workspace bootstrap failed" message "Review Data/bootstrap.log. Existing data was not overwritten."'
+      exit 1
+    fi
   fi
   if ! printf '%s\0' "$PASSWORD_VALUE" "$CONFIRMATION_VALUE" |
     "$RUNTIME" -e 'let b=[];process.stdin.on("data",x=>b.push(x)).on("end",()=>{const a=Buffer.concat(b).toString("utf8").split("\0");process.stdout.write(JSON.stringify({password:a[0]||"",confirmation:a[1]||""}))})' |
