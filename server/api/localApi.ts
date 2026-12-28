@@ -214,8 +214,6 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
     const owner = await options.dataStore.users.getById(ownerUserId)
     const allUsers = await options.dataStore.users.list()
     assertSingleOwnerState(owner, allUsers, ownerUserId)
-    const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
-    if (!ownerCredential) throw new Error('The ProjectFlow Owner credential is missing. Local startup has been blocked.')
   } catch (error) {
     await runtimeLock.release()
     throw error
