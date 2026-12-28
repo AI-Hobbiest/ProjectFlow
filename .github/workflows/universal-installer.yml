@@ -32,6 +32,7 @@ jobs:
         run: |
           node --check scripts/projectflow-bootstrap.mjs
           node --check scripts/create-projectflow-bootstrap.mjs
+          node --check scripts/projectflow-enrolment.mjs
       - name: Assemble portable Windows x64 folder
         shell: pwsh
         run: |
@@ -44,7 +45,7 @@ jobs:
           Copy-Item dist (Join-Path $app 'dist') -Recurse
           New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
           Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
-          Copy-Item scripts/projectflow-owner.mjs, scripts/projectflow-bootstrap.mjs, scripts/create-projectflow-bootstrap.mjs, scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts')
+          Copy-Item scripts/projectflow-owner.mjs, scripts/projectflow-bootstrap.mjs, scripts/create-projectflow-bootstrap.mjs, scripts/projectflow-enrolment.mjs, scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts')
           Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
           Copy-Item package.json (Join-Path $app 'package.json')
           $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
@@ -125,7 +126,7 @@ jobs:
           mkdir -p "$APP/dist-local" "$APP/scripts" "$APP/node_modules" "$RUNTIME" "$ROOT/Data"
           cp -R dist "$APP/dist"
           cp dist-local/localServer.js "$APP/dist-local/"
-          cp scripts/projectflow-owner.mjs scripts/projectflow-bootstrap.mjs scripts/create-projectflow-bootstrap.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
+          cp scripts/projectflow-owner.mjs scripts/projectflow-bootstrap.mjs scripts/create-projectflow-bootstrap.mjs scripts/projectflow-enrolment.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
           cp -R node_modules/sql.js "$APP/node_modules/"
           cp package.json "$APP/package.json"
           NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const x=a.find(v=>/^v22\\./.test(v.version)&&v.lts);if(!x)process.exit(2);console.log(x.version)})")"
