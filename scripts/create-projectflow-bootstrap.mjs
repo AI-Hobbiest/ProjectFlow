@@ -89,6 +89,7 @@ async function main() {
       name, { bytes: bytes.length, sha256: hash(bytes) },
     ])),
   }
+  manifest.signatureBase64Url = sign(null, Buffer.from(JSON.stringify(manifest)), createPrivateKey(privateKeyBytes)).toString('base64url')
   await writeFile(join(output, 'bootstrap-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
   process.stdout.write('Validated ProjectFlow bootstrap snapshot created at ' + output + '.\n')
   process.stdout.write('Copy this folder to the SharePoint bootstrap location. Never include security.sqlite or owner-private.pem.\n')
