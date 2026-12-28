@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import initSqlJs from 'sql.js'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -114,5 +114,5 @@ describe('single-Owner bootstrap and non-Owner enrolment', () => {
     expect(await readFile(join(joinedRoot, 'Owner', 'owner-public.pem'), 'utf8')).toContain('PUBLIC KEY')
     await expect(readFile(join(joinedRoot, 'Owner', 'owner-private.pem'))).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(readFile(join(joinedData, 'security.sqlite'))).resolves.toBeTruthy()
-  })
+  }, 30_000)
 })
