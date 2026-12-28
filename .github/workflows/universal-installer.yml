@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main, feature/portable-cross-platform-package]
   push:
-    branches: [main]
+    branches: [main, fix/seamless-local-bootstrap]
 
 permissions:
   contents: read
