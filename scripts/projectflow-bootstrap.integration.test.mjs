@@ -65,6 +65,10 @@ describe('single-Owner bootstrap and non-Owner enrolment', () => {
       'INSERT INTO projectflow_entities (collection, id, payload_json) VALUES (?, ?, ?)',
       ['users', regularUser.id, JSON.stringify(regularUser)],
     )
+    db.run('CREATE TABLE projectflow_sync_metadata (metadata_key TEXT PRIMARY KEY, metadata_value_json TEXT)')
+    db.run('INSERT INTO projectflow_sync_metadata VALUES (?, ?)', ['test-sync-secret', 'must-not-be-copied'])
+    db.run('CREATE TABLE projectflow_local_device_keys (hub_id TEXT PRIMARY KEY, device_id TEXT NOT NULL)')
+    db.run('INSERT INTO projectflow_local_device_keys VALUES (?, ?)', ['test-hub', 'owner-device'])
     await writeFile(databasePath, Buffer.from(db.export()))
     db.close()
 
@@ -77,6 +81,16 @@ describe('single-Owner bootstrap and non-Owner enrolment', () => {
       '--workspace-id', workspaceId,
       '--output', bootstrapDir,
     ])
+    const sourceAfterPublish = new SQL.Database(new Uint8Array(await readFile(databasePath)))
+    const publishedSnapshot = new SQL.Database(new Uint8Array(await readFile(join(bootstrapDir, 'projectflow.sqlite'))))
+    try {
+      expect(sourceAfterPublish.exec('SELECT COUNT(*) FROM projectflow_sync_metadata')[0].values[0][0]).toBe(1)
+      expect(publishedSnapshot.exec('SELECT COUNT(*) FROM projectflow_sync_metadata')[0].values[0][0]).toBe(0)
+      expect(publishedSnapshot.exec('SELECT COUNT(*) FROM projectflow_local_device_keys')[0].values[0][0]).toBe(0)
+    } finally {
+      sourceAfterPublish.close()
+      publishedSnapshot.close()
+    }
 
     run(enrolment, [
       'invite',
