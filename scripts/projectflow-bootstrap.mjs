@@ -117,7 +117,8 @@ async function bootstrap() {
   const ownerDir = join(dirname(dataDir), 'Owner')
   const profilePath = join(ownerDir, 'owner-profile.json')
   const publicKeyPath = join(ownerDir, 'owner-public.pem')
-  for (const target of [businessPath, profilePath, publicKeyPath]) {
+  const manifestPath = join(ownerDir, 'bootstrap-manifest.json')
+  for (const target of [businessPath, profilePath, publicKeyPath, manifestPath]) {
     try { await stat(target); fail('Refusing to overwrite existing local ProjectFlow data: ' + target) } catch (error) {
       if (error instanceof Error && 'code' in error && error.code !== 'ENOENT') throw error
       if (!(error instanceof Error) || !('code' in error)) throw error
@@ -132,6 +133,7 @@ async function bootstrap() {
       ['projectflow.sqlite', businessPath],
       ['owner-profile.json', profilePath],
       ['owner-public.pem', publicKeyPath],
+      ['bootstrap-manifest.json', manifestPath],
     ]) {
       const temporary = target + '.bootstrap.tmp'
       await writeFile(temporary, files[name], { flag: 'wx', mode: 0o600 })
