@@ -92,6 +92,11 @@ async function enrol() {
   if (manifest?.format !== 'projectflow-bootstrap' || manifest.version !== 1 || typeof manifest.workspaceId !== 'string') {
     throw new Error('The local bootstrap manifest is missing or invalid.')
   }
+  const { signatureBase64Url: manifestSignature, ...manifestPayload } = manifest
+  if (typeof manifestSignature !== 'string'
+    || !verify(null, Buffer.from(JSON.stringify(manifestPayload)), createPublicKey(profile.publicPem), Buffer.from(manifestSignature, 'base64url'))) {
+    throw new Error('The SharePoint bootstrap manifest signature is invalid.')
+  }
   const invitation = JSON.parse(await readFile(invitationPath, 'utf8'))
   const p = invitation?.payload
   if (invitation?.format !== 'projectflow-user-enrolment' || invitation.version !== 1
