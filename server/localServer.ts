@@ -1,10 +1,11 @@
 import { stdin, stdout } from 'node:process'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { openProjectFlowNodeRuntime } from './runtime/projectFlowRuntime'
 import { SqliteLocalCredentialStore } from './auth/sqliteLocalCredentialStore'
 import { startLocalApiServer } from './api/localApi'
+import { importMissingLegacyProjectFlowAccounts, validateLegacyProjectFlowAccounts } from '../src/data/importLegacyProjectFlowAccounts'
 import type { NodeProjectFlowSyncConfig } from './sync/nodeProjectFlowSyncService'
 
 function defaultProjectFlowHome(): string {
@@ -69,9 +70,38 @@ async function main(): Promise<void> {
   let api: Awaited<ReturnType<typeof startLocalApiServer>> | undefined
 
   try {
-    // The SharePoint-seeded projectflow.sqlite is the authentication source of
-    // truth. security.sqlite is retained only as a backwards-compatible fallback
-    // for older installations; its absence must not block a valid workspace.
+    // Recover the already-established ProjectFlow Owner from the same
+    // account directory used by GitHub Pages. This is an idempotent recovery:
+    // existing SQLite credentials are never overwritten, and no new Owner
+    // identity is created when a different Owner is already present.
+    const bundledAccountsPath = join(staticDirectory, 'data', 'projectflow-accounts.json')
+    const bundledAccountsBytes = await readFile(bundledAccountsPath).catch(error => {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (bundledAccountsBytes) {
+      const directory = validateLegacyProjectFlowAccounts(JSON.parse(bundledAccountsBytes.toString('utf8')) as unknown)
+      const beforeUsers = await runtime.store.users.list()
+      const beforeAdmins = beforeUsers.filter(user =>
+        (user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes('Administrator'),
+      )
+      const directoryAdmins = directory.accounts.filter(account =>
+        (account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : [])).includes('Administrator'),
+      )
+      const ownerMatches = directoryAdmins.length === 1 && (
+        beforeAdmins.length === 0
+        || (beforeAdmins.length === 1 && beforeAdmins[0].id === directoryAdmins[0].userId)
+      )
+      if (ownerMatches) {
+        const report = await importMissingLegacyProjectFlowAccounts(directory, runtime.store)
+        if (report.importedCredentials > 0) {
+          stdout.write('Recovered the existing ProjectFlow account into local SQLite without changing stored passwords.\\n')
+        }
+      }
+    }
+
+    // The workspace SQLite remains the source of truth. The legacy security
+    // database is consulted only when an account has no workspace credential.
     const workspaceUsers = await runtime.store.users.list()
     const administratorUsers = workspaceUsers.filter(user =>
       (user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes('Administrator'),
