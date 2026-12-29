@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { inflateRawSync } from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import {
-  access, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile,
+  access, mkdir, mkdtemp, readFile, rm, writeFile,
 } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -127,6 +127,7 @@ function extractZipEntries(archive: Buffer): Map<string, Buffer> {
   }
 
   const entries = new Map<string, Buffer>()
+  const foldedNames = new Set<string>()
   let pointer = centralOffset
   let expandedTotal = 0
   for (let index = 0; index < entryCount; index += 1) {
@@ -161,9 +162,9 @@ function extractZipEntries(archive: Buffer): Map<string, Buffer> {
       pointer = recordEnd
       continue
     }
-    if (entries.has(name) || name.toLowerCase() !== name.toLowerCase()) {
-      throw new Error('The patch ZIP contains duplicate file entries.')
-    }
+    const foldedName = name.toLowerCase()
+    if (foldedNames.has(foldedName)) throw new Error('The patch ZIP contains duplicate file entries.')
+    foldedNames.add(foldedName)
     const createdOnUnix = (madeBy >>> 8) === 3
     const unixMode = externalAttributes >>> 16
     const unixType = unixMode & 0xf000
