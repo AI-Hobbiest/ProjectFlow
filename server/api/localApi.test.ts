@@ -146,18 +146,82 @@ describe('loopback local API', () => {
     expect(wrongOrigin.status).toBe(403)
   })
 
-  it('refuses to start before an offline Owner is provisioned', async () => {
+  it('refuses to start until the active workspace Owner has a local SQLite credential', async () => {
     const emptyCredentialStore = await SqliteLocalCredentialStore.open({ databasePath: join(directory, 'unprovisioned-security.sqlite') })
     try {
       await expect(startLocalApiServer({
         dataStore,
         credentialStore: emptyCredentialStore,
         lockPath: join(directory, 'unprovisioned-runtime.lock'),
-      })).rejects.toThrow(/Owner has not been provisioned/)
+      }) ).rejects.toThrow(/workspace SQLite credential/)
       await expect(access(join(directory, 'unprovisioned-runtime.lock'))).rejects.toThrow()
     } finally {
       await emptyCredentialStore.close()
     }
+  })
+
+  it('starts and authenticates the Owner from workspace SQLite when legacy security SQLite is empty', async () => {
+    const now = new Date().toISOString()
+    const digest = await hashLocalPassword(OWNER_PASSWORD)
+    await dataStore.upsertLocalCredential({
+      userId: ownerUser.id,
+      username: OWNER_USERNAME,
+      passwordSalt: digest.saltHex,
+      passwordHash: digest.passwordHashHex,
+      passwordAlgorithm: 'PBKDF2-SHA-256',
+      passwordIterations: digest.iterations,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+    })
+    const emptyLegacyStore = await SqliteLocalCredentialStore.open({
+      databasePath: join(directory, 'empty-legacy-security.sqlite'),
+    })
+    let recoveredApi: RunningLocalApi | undefined
+    try {
+      recoveredApi = await startLocalApiServer({
+        dataStore,
+        credentialStore: emptyLegacyStore,
+        lockPath: join(directory, 'workspace-sqlite-runtime.lock'),
+      })
+      const response = await fetch(recoveredApi.origin + '/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: recoveredApi.origin },
+        body: JSON.stringify({ username: OWNER_USERNAME, password: OWNER_PASSWORD }),
+      })
+      expect(response.status).toBe(200)
+      const body = await response.json() as { account: { userId: string; isOwner: boolean } }
+      expect(body.account.userId).toBe(ownerUser.id)
+      expect(body.account.isOwner).toBe(true)
+    } finally {
+      if (recoveredApi) await recoveredApi.close()
+      await emptyLegacyStore.close()
+    }
+  })
+
+  it('prefers workspace SQLite credentials while retaining legacy credential fallback', async () => {
+    const now = new Date().toISOString()
+    const workspacePassword = 'workspace SQLite password'
+    const digest = await hashLocalPassword(workspacePassword)
+    await dataStore.upsertLocalCredential({
+      userId: ownerUser.id,
+      username: OWNER_USERNAME,
+      passwordSalt: digest.saltHex,
+      passwordHash: digest.passwordHashHex,
+      passwordAlgorithm: 'PBKDF2-SHA-256',
+      passwordIterations: digest.iterations,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+    })
+
+    const workspaceLogin = await request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: api.origin },
+      body: JSON.stringify({ username: OWNER_USERNAME, password: workspacePassword }),
+    })
+    expect(workspaceLogin.status).toBe(200)
+
+    const staleLegacyLogin = await loginOwner()
+    expect(staleLegacyLogin.status).toBe(401)
   })
 
   it('blocks startup if any non-owner user record contains Administrator', async () => {
