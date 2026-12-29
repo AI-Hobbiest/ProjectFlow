@@ -82,8 +82,10 @@ function safeArchivePath(value: string): string {
 
 function isProtectedInstallPath(value: string): boolean {
   const lower = value.toLowerCase()
-  const parts = lower.split('/')
-  return parts.some(part => part === 'data' || part === 'owner' || part === '.projectflow-update-backups')
+  // Private installation data is not under App; protect only top-level legacy
+  // data/owner folders, not public static files such as dist/data/*.json.
+  return lower.startsWith('data/') || lower.startsWith('owner/')
+    || lower.startsWith('.projectflow-update-backups/')
     || lower === 'installed-version.json'
     || lower.startsWith('runtime/')
     || lower.startsWith('resources/runtime/')
