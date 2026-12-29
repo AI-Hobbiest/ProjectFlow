@@ -309,6 +309,10 @@ export async function stageProjectFlowPatchArchive(
   appRoot: string,
 ): Promise<PatchStageSummary> {
   await cleanupExpiredStages()
+  for (const [existingToken, existingStage] of stagedPatches) {
+    stagedPatches.delete(existingToken)
+    await rm(existingStage.root, { recursive: true, force: true }).catch(() => undefined)
+  }
   const root = resolve(appRoot)
   const installed = await getProjectFlowPatchStatus(root)
   const entries = extractZipEntries(archive)
