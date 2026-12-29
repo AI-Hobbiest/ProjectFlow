@@ -324,7 +324,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
      'Work: '+(canReadWork?(done+' completed · '+blocked+' blocked · '+pWork.length+' total'):'Restricted')+'  ·  Risks: '+(canReadRisks?(openRisks.length+' open · '+criticalRisks.length+' critical'):'Restricted'),
      'Governance: '+(canReadGovernance?(pendingGovernance.length+' awaiting action'):'Restricted')+'  ·  Resources: '+(canReadResources?(uniquePeople.size+' people · '+Math.round(allocatedPercent)+'% assigned'):'Restricted'),
     ]
-    page1.addText(controlLines.join('\n'),{x:6.84,y:4.16,w:5.84,h:.94,fontSize:7.4,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.02,paraSpaceAfterPt:3})
+    page1.addText(controlLines.join('\n'),{x:6.84,y:4.16,w:5.84,h:.94,fontSize:7.4,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.02,paraSpaceAfter:3})
     const lifecycleText=lifecycleRows.map((item,index)=>String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'  ·  Target: '+fmt(item.plannedEndDate||item.dueDate)+'  ·  Actual: '+fmt(item.actualEndDate)).join('\n')
     addPanel(page1,'LIFECYCLE & STAGE-GATE PROGRESSION',lifecycleText,.45,5.36,12.43,1.63,7.0)
     page1.addText('Prepared from project records available to the active role. Restricted sections are intentionally omitted.',{x:.48,y:7.18,w:12.3,h:.12,fontSize:6.3,color:'8993A4',align:'right',margin:0})
