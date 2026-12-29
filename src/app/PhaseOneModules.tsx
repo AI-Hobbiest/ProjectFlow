@@ -222,7 +222,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
     slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
     slide.addText(heading.toUpperCase(),{x:x+.14,y:y+.10,w:w-.28,h:.20,fontFace:'Aptos Display',fontSize:9,bold:true,color:'526581',charSpacing:.55,margin:0})
     slide.addShape(pptx.ShapeType.line,{x:x+.14,y:y+.39,w:w-.28,h:0,line:{color:'E9EEF5',width:.7}})
-    slide.addText(body||'No records have been captured.',{x:x+.14,y:y+.48,w:w-.28,h:h-.58,fontFace:'Aptos',fontSize:baseFont,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.025,paraSpaceAfterPt:2})
+    slide.addText(body||'No records have been captured.',{x:x+.14,y:y+.48,w:w-.28,h:h-.58,fontFace:'Aptos',fontSize:baseFont,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.025,paraSpaceAfter:2})
    }
    const addMetric=(slide:any,x:number,y:number,w:number,label:string,value:string,detail:string,accent:string)=>{
     slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h:.82,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
@@ -292,7 +292,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
      const x=.45+index*3.14
      page1.addShape(pptx.ShapeType.roundRect,{x,y:1.99,w:2.99,h:.66,rectRadius:.05,line:{color:'DCE3ED',width:.7},fill:{color:'FFFFFF'}})
      page1.addText(item[0],{x:x+.12,y:2.08,w:2.75,h:.14,fontSize:7,bold:true,color:'718096',margin:0})
-     page1.addText(item[1],{x:x+.12,y:2.27,w:2.75,h:.26,fontSize:9.5,bold:true,color:'253858',margin:0,fit:'shrink',valign:'mid'})
+     page1.addText(item[1],{x:x+.12,y:2.27,w:2.75,h:.26,fontSize:9.5,bold:true,color:'253858',margin:0,fit:'shrink',valign:'middle'})
     })
     const metrics=[
      {label:'WORK COMPLETED',value:canReadWork?String(done)+'/'+pWork.length:'Restricted',detail:canReadWork?(pWork.length?Math.round(done/pWork.length*100):0)+'% complete':'Role restricted',accent:'3973AC'},
