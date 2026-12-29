@@ -93,6 +93,7 @@ async function fixture() {
   ))
   await writeFile(join(dataRoot, 'workspace.sqlite'), 'preserve-this-database')
   const payload = Buffer.from('patched application bundle')
+  const staticDirectoryData = Buffer.from('published account directory')
   const manifest = Buffer.from(JSON.stringify({
     format: 'projectflow-incremental-patch',
     schemaVersion: 1,
@@ -100,15 +101,23 @@ async function fixture() {
     fromVersion: '1.0.0',
     toVersion: '1.0.1',
     platform: runtimePlatform,
-    files: [{
-      operation: 'put',
-      path: 'dist/application.js',
-      sha256: createHash('sha256').update(payload).digest('hex'),
-    }],
+    files: [
+      {
+        operation: 'put',
+        path: 'dist/application.js',
+        sha256: createHash('sha256').update(payload).digest('hex'),
+      },
+      {
+        operation: 'put',
+        path: 'dist/data/projectflow-accounts.json',
+        sha256: createHash('sha256').update(staticDirectoryData).digest('hex'),
+      },
+    ],
   }))
   const archive = makeZip([
     { name: 'patch-manifest.json', content: manifest },
     { name: 'payload/dist/application.js', content: payload },
+    { name: 'payload/dist/data/projectflow-accounts.json', content: staticDirectoryData },
   ])
   return { appRoot, dataRoot, archive }
 }
@@ -125,11 +134,12 @@ describe('local in-app patch manager', () => {
     expect(stage.fromVersion).toBe('1.0.0')
     expect(stage.toVersion).toBe('1.0.1')
     expect(stage.platform).toBe(runtimePlatform)
-    expect(stage.fileCount).toBe(1)
+    expect(stage.fileCount).toBe(2)
 
     const result = await applyStagedProjectFlowPatch(stage.token, f.appRoot, f.dataRoot)
     expect(result.version).toBe('1.0.1')
     expect(await readFile(join(f.appRoot, 'dist', 'application.js'), 'utf8')).toBe('patched application bundle')
+    expect(await readFile(join(f.appRoot, 'dist', 'data', 'projectflow-accounts.json'), 'utf8')).toBe('published account directory')
     expect(await readFile(join(f.dataRoot, 'workspace.sqlite'), 'utf8')).toBe('preserve-this-database')
     const installed = JSON.parse(await readFile(join(f.appRoot, 'installed-version.json'), 'utf8')) as { version: string }
     expect(installed.version).toBe('1.0.1')
@@ -140,6 +150,29 @@ describe('local in-app patch manager', () => {
     const f = await fixture()
     const archive = makeZip([{ name: '../outside.txt', content: Buffer.from('nope') }])
     await expect(stageProjectFlowPatchArchive(archive, f.appRoot)).rejects.toThrow(/unsafe file path/i)
+  })
+
+  it('rejects attempts to modify a top-level private Data folder', async () => {
+    if (!runtimePlatform) return
+    const f = await fixture()
+    const payload = Buffer.from('must never be installed into private data')
+    const manifest = Buffer.from(JSON.stringify({
+      format: 'projectflow-incremental-patch',
+      schemaVersion: 1,
+      fromVersion: '1.0.0',
+      toVersion: '1.0.1',
+      platform: runtimePlatform,
+      files: [{
+        operation: 'put',
+        path: 'Data/credentials.json',
+        sha256: createHash('sha256').update(payload).digest('hex'),
+      }],
+    }))
+    const archive = makeZip([
+      { name: 'patch-manifest.json', content: manifest },
+      { name: 'payload/Data/credentials.json', content: payload },
+    ])
+    await expect(stageProjectFlowPatchArchive(archive, f.appRoot)).rejects.toThrow(/protected user data/i)
   })
 
   it('rejects an archive whose source version does not match the installation', async () => {
