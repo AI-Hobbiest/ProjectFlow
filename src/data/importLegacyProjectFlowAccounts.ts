@@ -118,3 +118,30 @@ export async function importLegacyProjectFlowAccounts(
   }
   return report
 }
+
+/**
+ * Recovery import for hosted and portable installations.
+ * Existing account credentials are never replaced. Only records missing a
+ * user profile or local credential are repaired from the trusted legacy
+ * account directory.
+ */
+export async function importMissingLegacyProjectFlowAccounts(
+  input: unknown,
+  store: ProjectFlowDataStore & ProjectFlowLocalCredentialStore,
+  now = new Date().toISOString(),
+): Promise<LegacyAccountImportReport> {
+  const directory = validateLegacyProjectFlowAccounts(input);
+  const missing: LegacyProjectFlowAccount[] = [];
+  for (const account of directory.accounts) {
+    const [profile, credential, usernameOwner] = await Promise.all([
+      store.users.getById(account.userId),
+      store.getLocalCredentialByUserId(account.userId),
+      store.getLocalCredentialByUsername(account.username),
+    ]);
+    if (usernameOwner && usernameOwner.userId !== account.userId) {
+      throw new Error('The recovery account username is already assigned to a different SQLite user. No credential was changed.');
+    }
+    if (!profile || !credential) missing.push(account);
+  }
+  return importLegacyProjectFlowAccounts({ ...directory, accounts: missing }, store, now);
+}
