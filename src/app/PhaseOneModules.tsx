@@ -376,7 +376,8 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
   }catch(e){
    setError(e instanceof Error?'PPTX export failed: '+e.message:'Unable to generate the detailed project PPTX report.')
   }
- } const exportReportsExcel=()=>{
+ }
+ const exportReportsExcel=()=>{
   const book=XLSX.utils.book_new()
   const work=portfolioData.workItems
   const milestones=portfolioData.milestones
