@@ -215,36 +215,54 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
     addText(slide, 'Select a project name to open its detailed report', 7.2, 2.2, 5.6, 0.18, { fontSize: 7.5, color: C.muted, align: 'right' })
 
     const x0 = 0.32, y0 = 2.52
-    const widths = [2.65, 1.25, 2.05, 6.73]
-    const headers = ['Project / Open Report', 'Overall RAG', 'Project Manager', 'Executive Highlight']
-    const headH = 0.38
+    // Expanded executive register: same restrained grey/teal table treatment as the supplied template.
+    const widths = [2.25, 1.08, 1.55, 2.1, 2.05, 3.65]
+    const headers = ['Project / Status', 'Overall RAG', 'Project Manager', 'Schedule / Progress', 'Next Milestone', 'Executive Highlight']
+    const headH = 0.4
     let hx = x0
     headers.forEach((header, index) => {
       addRect(slide, pptx, hx, y0, widths[index], headH, C.tealDark, 'AEB7B7')
-      addText(slide, header, hx + 0.07, y0 + 0.07, widths[index] - 0.14, 0.22, { fontSize: 8.2, bold: true, color: C.white, align: index === 0 ? 'left' : 'center', valign: 'mid' })
+      addText(slide, header, hx + 0.06, y0 + 0.07, widths[index] - 0.12, 0.24, { fontSize: 7.6, bold: true, color: C.white, align: index === 0 ? 'left' : 'center', valign: 'mid' })
       hx += widths[index]
     })
     const rowStart = y0 + headH
-    const available = 3.75
-    const rowH = Math.min(0.43, available / Math.max(1, summaries.length))
-    const rowFont = Math.max(5.6, Math.min(8.1, rowH * 19))
+    const available = 3.72
+    const rowH = Math.min(0.44, available / Math.max(1, summaries.length))
+    const rowFont = Math.max(5.6, Math.min(7.8, rowH * 17))
     summaries.forEach((item, index) => {
       const y = rowStart + index * rowH
       const fill = index % 2 ? 'F1F2F2' : 'FAFAFA'
+      const can = (permission: Permission) => input.canRead(item.project.id, permission)
+      const work = can('workItem.read') ? input.workItems.filter(record => record.projectId === item.project.id) : []
+      const completed = work.filter(record => isDone(record.status)).length
+      const progress = work.length ? Math.round(completed / work.length * 100) : undefined
+      const milestones = can('milestone.read') ? input.milestones.filter(record => record.projectId === item.project.id) : []
+      const nextMilestone = milestones.filter(record => isOpen(record.status)).sort((a, b) => iso(a.dueDate).localeCompare(iso(b.dueDate)))[0]
+      const milestoneText = nextMilestone
+        ? short(nextMilestone.title, 34) + (iso(nextMilestone.dueDate) ? ' · ' + dateLabel(iso(nextMilestone.dueDate)) : '')
+        : milestones.length ? 'No open milestone' : 'Not recorded'
+      const scheduleText = (iso(item.project.startDate) ? dateLabel(iso(item.project.startDate)) : 'TBD') + ' – ' + (iso(item.project.targetDate) ? dateLabel(iso(item.project.targetDate)) : 'TBD') + (progress === undefined ? '' : ' · ' + progress + '% complete')
+      const cells = [
+        item.project.name + (item.project.code ? ' · ' + item.project.code : ''),
+        item.health,
+        item.manager,
+        scheduleText,
+        milestoneText,
+        item.highlight,
+      ]
       let x = x0
       widths.forEach((width, column) => {
         addRect(slide, pptx, x, y, width, rowH, fill, 'C4C9C9')
         if (column === 0) {
-          const name = item.project.name + (item.project.code ? ' · ' + item.project.code : '')
-          addText(slide, short(name, 45), x + 0.09, y + 0.035, width - 0.18, rowH - 0.07, { fontSize: rowFont, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: true, valign: 'mid' })
+          const name = short(cells[column], 38)
+          addText(slide, name, x + 0.08, y + 0.035, width - 0.16, Math.max(0.12, rowH * 0.48), { fontSize: rowFont, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: true, valign: 'mid' })
+          addText(slide, item.project.status + ' · ' + item.project.priority, x + 0.08, y + rowH * 0.54, width - 0.16, Math.max(0.1, rowH * 0.34), { fontSize: Math.max(5.2, rowFont - 1.2), color: C.muted, valign: 'mid' })
         } else if (column === 1) {
           const dot = ragColor(item.health)
-          slide.addShape(pptx.ShapeType.ellipse, { x: x + 0.12, y: y + (rowH - 0.13) / 2, w: 0.13, h: 0.13, line: { color: dot, transparency: 100 }, fill: { color: dot } })
-          addText(slide, item.health, x + 0.32, y + 0.035, width - 0.38, rowH - 0.07, { fontSize: rowFont - 0.3, bold: true, color: C.ink, valign: 'mid' })
-        } else if (column === 2) {
-          addText(slide, short(item.manager, 31), x + 0.09, y + 0.035, width - 0.18, rowH - 0.07, { fontSize: rowFont - 0.2, color: C.ink, valign: 'mid' })
+          slide.addShape(pptx.ShapeType.ellipse, { x: x + 0.08, y: y + (rowH - 0.12) / 2, w: 0.12, h: 0.12, line: { color: dot, transparency: 100 }, fill: { color: dot } })
+          addText(slide, item.health, x + 0.25, y + 0.035, width - 0.3, rowH - 0.07, { fontSize: Math.max(5.3, rowFont - 0.6), bold: true, color: C.ink, valign: 'mid' })
         } else {
-          addText(slide, short(item.highlight, 115), x + 0.1, y + 0.035, width - 0.2, rowH - 0.07, { fontSize: rowFont - 0.2, color: C.ink, valign: 'mid' })
+          addText(slide, short(cells[column], column === 2 ? 26 : column === 3 ? 48 : column === 4 ? 42 : 100), x + 0.08, y + 0.035, width - 0.16, rowH - 0.07, { fontSize: Math.max(5.2, rowFont - (column === 5 ? 0.2 : 0.5)), color: C.ink, valign: 'mid' })
         }
         x += width
       })
