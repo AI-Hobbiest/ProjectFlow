@@ -481,7 +481,7 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         response.once('finish', () => {
           setTimeout(() => {
             try { process.kill(process.pid, 'SIGTERM') } catch { /* Process is already stopping. */ }
-          }, 250)
+          }, 1200)
         })
         sendJson(response, 200, {
           applied: true,
