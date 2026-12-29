@@ -288,7 +288,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       ].slice(0, 4)
       const raidRows = raid.map(({ item, type }) => [item.id.slice(0, 6), type, short(item.title, 58), short(item.mitigation || item.description, 70), dateLabel(item.dueDate || item.updatedAt), val(item.owner, '—'), val(item.status), isOpen(item.status) ? (type === 'Risk' && Number(item.inherentScore || 0) >= 15 ? 'RED' : 'AMBER') : 'GREEN'])
       addGridTable(slide, pptx, 0.32, 4.82, [0.65, 0.8, 2.25, 3.1, 0.85, 0.85, 0.8, 0.7], ['ID', 'Type', 'Description', 'Mitigation / Next Steps', 'Date', 'Owner', 'Status', 'RAG'], raidRows.length ? raidRows : [['—', '—', 'No RAID records captured', '—', '—', '—', '—', '—']], 0.43, 7.1, 4)
-      addFooter(slide, project, 6, 5)
+      addFooter(slide, project, 2, 5)
     }
 
     // 2 — Internal Process and milestone status
