@@ -28,7 +28,8 @@ function safeRelativePath(value) {
   }
   const lower = value.toLowerCase()
   if (lower.startsWith('data/') || lower.startsWith('owner/') || lower.startsWith('.projectflow-update-backups/')
-    || lower === 'installed-version.json') {
+    || lower === 'installed-version.json' || lower.startsWith('runtime/')
+    || lower.startsWith('resources/runtime/')) {
     fail('Patch attempted to modify protected user data or installer metadata.')
   }
   return value
