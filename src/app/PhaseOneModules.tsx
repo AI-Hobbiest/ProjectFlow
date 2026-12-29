@@ -199,7 +199,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
  }
  const exportWeeklyStatusPpt=async()=>{
   try{
-   const reportProjects=(projectId===ALL_PROJECTS?visibleProjects:visibleProjects.filter(item=>item.id===projectId)).filter(item=>Boolean(item?.id))
+   const reportProjects=visibleProjects.filter(item=>Boolean(item?.id))
    if(!reportProjects.length){setError('Select a project you are authorised to report on.');return}
    const count=await generateProjectPptReport({
     projects:reportProjects,
@@ -211,11 +211,13 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
     audit:portfolioData.audit,
     employees,
     allocations:resourceAllocations,
+    memberships,
+    users:directoryUsers,
     organizationName,
     organizationLogo,
     canRead:(reportProjectId,permissionName)=>Boolean(accessContext&&canPerform(accessContext,reportProjectId,permissionName)),
    })
-   setError('Exported '+count+' project report(s): five template slides per project.')
+   setError('Exported '+count+' project report(s): one Command Center plus five template slides per project.')
   }catch(e){
    setError(e instanceof Error?'PPTX export failed: '+e.message:'Unable to generate the management PPT report.')
   }
