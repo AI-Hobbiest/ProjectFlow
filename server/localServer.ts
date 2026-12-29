@@ -93,10 +93,28 @@ async function main(): Promise<void> {
         && (!legacyOwnerIdentity || legacyOwnerIdentity.userId === directoryOwner!.userId)
         && (beforeAdmins.length === 0
           || (beforeAdmins.length === 1 && beforeAdmins[0].id === directoryOwner!.userId))
-      if (ownerMatches) {
-        const report = await importMissingLegacyProjectFlowAccounts(accountDirectory, runtime.store)
+      if (ownerMatches && directoryOwner) {
+        const legacyOwnerCredential = await credentialStore.getByUserId(directoryOwner.userId)
+        // When an older local security.sqlite already has the Owner password,
+        // move that exact digest into the workspace SQLite rather than replacing
+        // it with the published fallback digest.
+        const recoveryDirectory = legacyOwnerCredential
+          ? {
+              ...accountDirectory,
+              iterations: legacyOwnerCredential.iterations,
+              accounts: accountDirectory.accounts.map(account => account.userId === directoryOwner.userId
+                ? {
+                    ...account,
+                    username: legacyOwnerCredential.username,
+                    salt: legacyOwnerCredential.saltHex,
+                    passwordHash: legacyOwnerCredential.passwordHashHex,
+                  }
+                : account),
+            }
+          : accountDirectory
+        const report = await importMissingLegacyProjectFlowAccounts(recoveryDirectory, runtime.store)
         if (report.importedCredentials > 0) {
-          stdout.write('Recovered the existing ProjectFlow Owner account into local SQLite without replacing stored passwords.\\n')
+          stdout.write('Recovered the existing ProjectFlow Owner account into local SQLite without replacing stored passwords.\n')
         }
       }
     }
