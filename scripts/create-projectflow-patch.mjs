@@ -36,8 +36,8 @@ async function hash(path) {
 }
 function protectedPath(path) {
   const p = path.toLowerCase()
-  return p.startsWith('data/') || p.startsWith('owner/') || p.includes('/data/')
-    || p.includes('/owner/') || p.startsWith('.projectflow-update-backups/')
+  return p.startsWith('data/') || p.startsWith('owner/')
+    || p.startsWith('.projectflow-update-backups/')
     || p === 'installed-version.json'
 }
 await rm(outputRoot, { recursive: true, force: true })
