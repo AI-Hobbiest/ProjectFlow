@@ -324,7 +324,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       addText(slide, 'Milestone Status', 0.43, 4.85, 4.0, 0.25, { fontSize: 11, bold: true, color: C.ink })
       const milestoneRows = milestones.map(item => [short(item.title, 56), val(item.status), short(item.description || item.remarks, 70)])
       addGridTable(slide, pptx, 0.34, 5.15, [4.0, 3.2, 5.45], ['Milestone', 'Status', 'Remarks'], milestoneRows.length ? milestoneRows : [['No milestones recorded', 'Not recorded', '']], 0.31, 7.4, 5)
-      addFooter(slide, project, 4, 5)
+      addFooter(slide, project, 3, 5)
     }
 
     // 3 — Project Plan and Key Asks
@@ -363,7 +363,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const asks = governance.filter(item => /dependenc|support|required|cross.?util|ask/i.test(String(item.type || '') + ' ' + item.title))
       const askRows = asks.map((item, index) => [String(index + 1), short(item.title, 80), short(item.description || item.mitigation, 90), val(item.owner)])
       addGridTable(slide, pptx, 0.35, Math.max(4.96, yEnd + 0.62), [0.6, 3.0, 6.7, 2.1], ['Sl No', 'Ask', 'Details / Next Steps', 'Support From'], askRows.length ? askRows : [['—', 'No support asks recorded', '', '']], 0.38, 7.5, 4)
-      addFooter(slide, project, 5, 5)
+      addFooter(slide, project, 4, 5)
     }
 
     // 4 — Resource Summary
@@ -384,7 +384,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
         return [employee?.fullName || item.employeeId, (otherProject?.code || '') + ' ' + (otherProject?.name || ''), item.role + ' · ' + item.allocationPercent + '%']
       })
       addGridTable(slide, pptx, 0.35, 6.33, [2.35, 5.1, 4.95], ['Resource Name', 'Additional Project', 'Remarks'], additionalRows.length ? additionalRows : [['No additional assignments', '', '']], 0.31, 7.2, 2)
-      addFooter(slide, project, 6, 5)
+      addFooter(slide, project, 5, 5)
     }
 
     // 5 — Features delivered across value streams
