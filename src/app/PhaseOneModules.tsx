@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, AlertTriangle, CalendarDays, CheckCircle2, ClipboardCheck, GitBranch, ListChecks, ShieldCheck, Target, Workflow } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import pptxgen from 'pptxgenjs'
+import { generateProjectPptReport } from './reports/projectPptReport'
 import { projectRepository } from '../data/projectFlowRuntime'
 import { projectFlowStore } from '../data/projectFlowRuntime'
 import { PROJECTFLOW_COLLECTIONS, type ProjectFlowCollectionName } from '../data/storageContracts'
@@ -201,180 +201,25 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
   try{
    const reportProjects=(projectId===ALL_PROJECTS?visibleProjects:visibleProjects.filter(item=>item.id===projectId)).filter(item=>Boolean(item?.id))
    if(!reportProjects.length){setError('Select a project you are authorised to report on.');return}
-   const pptx=new pptxgen()
-   pptx.layout='LAYOUT_WIDE'
-   pptx.author='ProjectFlow'
-   pptx.subject='Detailed two-slide project delivery report'
-   pptx.title='Project Delivery Reports'
-   pptx.company=organizationName||'ProjectFlow'
-   pptx.theme={headFontFace:'Aptos Display',bodyFontFace:'Aptos'}
-   const fmt=(value:unknown,fallback='Not set')=>{
-    const raw=String(value??'').trim()
-    if(!raw)return fallback
-    const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-    if(iso)return new Date(Number(iso[1]),Number(iso[2])-1,Number(iso[3])).toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'})
-    const parsed=new Date(raw)
-    return Number.isNaN(parsed.getTime())?raw:parsed.toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'})
-   }
-   const val=(value:unknown,fallback='—')=>{const raw=String(value??'').trim();return raw||fallback}
-   const datePair=(startValue:unknown,endValue:unknown)=>fmt(startValue)+' → '+fmt(endValue)
-   const addPanel=(slide:any,heading:string,body:string,x:number,y:number,w:number,h:number,baseFont=7.1)=>{
-    slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
-    slide.addText(heading.toUpperCase(),{x:x+.14,y:y+.10,w:w-.28,h:.20,fontFace:'Aptos Display',fontSize:9,bold:true,color:'526581',charSpacing:.55,margin:0})
-    slide.addShape(pptx.ShapeType.line,{x:x+.14,y:y+.39,w:w-.28,h:0,line:{color:'E9EEF5',width:.7}})
-    slide.addText(body||'No records have been captured.',{x:x+.14,y:y+.48,w:w-.28,h:h-.58,fontFace:'Aptos',fontSize:baseFont,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.025,paraSpaceAfter:2})
-   }
-   const addMetric=(slide:any,x:number,y:number,w:number,label:string,value:string,detail:string,accent:string)=>{
-    slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h:.82,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
-    slide.addShape(pptx.ShapeType.rect,{x,y,w:.055,h:.82,line:{color:accent,transparency:100},fill:{color:accent}})
-    slide.addText(label.toUpperCase(),{x:x+.16,y:y+.09,w:w-.28,h:.16,fontSize:7.2,bold:true,color:'718096',charSpacing:.45,margin:0})
-    slide.addText(value,{x:x+.16,y:y+.27,w:w-.28,h:.32,fontFace:'Aptos Display',fontSize:18,bold:true,color:'172B4D',margin:0,fit:'shrink'})
-    slide.addText(detail,{x:x+.16,y:y+.62,w:w-.28,h:.13,fontSize:6.6,color:'718096',margin:0,fit:'shrink'})
-   }
-   const addPageHeader=(slide:any,projectName:string,projectCode:string,page:number,total:number,projectIndex:number)=>{
-    slide.background={color:'F4F7FB'}
-    slide.addShape(pptx.ShapeType.rect,{x:0,y:0,w:13.333,h:.09,line:{color:'244A76',transparency:100},fill:{color:'244A76'}})
-    slide.addText(organizationName||'PROJECTFLOW',{x:.48,y:.19,w:4.8,h:.18,fontFace:'Aptos Display',fontSize:9,bold:true,color:'244A76',charSpacing:.8,margin:0})
-    slide.addText('PROJECT '+projectIndex+' OF '+total+'  ·  SLIDE '+page+' OF 2',{x:8.0,y:.19,w:4.85,h:.18,fontSize:7.6,bold:true,color:'718096',align:'right',charSpacing:.55,margin:0})
-    slide.addText(projectName,{x:.48,y:.48,w:11.9,h:.42,fontFace:'Aptos Display',fontSize:22,bold:true,color:'172B4D',margin:0,fit:'shrink'})
-    slide.addText(projectCode,{x:.49,y:.93,w:11.8,h:.18,fontSize:8.2,color:'718096',margin:0})
-   }
-   const statusColor=(status:string)=>{
-    if(['Done','Approved','Completed','On Track'].includes(status))return '26966F'
-    if(['Blocked','Rejected','Delayed','Critical'].includes(status))return 'C94C4C'
-    if(['In Progress','In Review','Pending','At Risk','Active'].includes(status))return 'D69E2E'
-    return '718096'
-   }
-   const recordsFor=(items:FlowRecord[],id:string)=>items.filter(item=>item.projectId===id)
-   for(let projectIndex=0;projectIndex<reportProjects.length;projectIndex++){
-    const p=reportProjects[projectIndex]
-    const permitted=(permissionName:Permission)=>Boolean(accessContext&&canPerform(accessContext,p.id,permissionName))
-    const canReadWork=permitted('workItem.read')
-    const canReadRisks=permitted('risk.read')
-    const canReadGovernance=permitted('governance.read')
-    const canReadResources=permitted('resource.read')||permitted('project.manageMembers')
-    const pWork=canReadWork?recordsFor(portfolioData.workItems,p.id):[]
-    const pMilestones=recordsFor(portfolioData.milestones,p.id)
-    const pRisks=canReadRisks?recordsFor(portfolioData.risks,p.id):[]
-    const pGovernance=canReadGovernance?recordsFor(portfolioData.governance,p.id):[]
-    const pLifecycle=recordsFor(portfolioData.lifecycle,p.id).sort((a,b)=>Number(a.order??999)-Number(b.order??999))
-    const pAudit=recordsFor(portfolioData.audit,p.id).sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt)))
-    const pAssignments=canReadResources?memberships.filter(item=>item.projectId===p.id&&item.active!==false):[]
-    const pAllocations=canReadResources?resourceAllocations.filter(item=>item.projectId===p.id):[]
-    const done=pWork.filter(item=>item.status==='Done').length
-    const blocked=pWork.filter(item=>item.status==='Blocked').length
-    const openRisks=pRisks.filter(item=>!['Done','Closed','Accepted'].includes(item.status))
-    const criticalRisks=openRisks.filter(item=>Number(item.inherentScore??0)>=15||item.escalationRequired===true)
-    const completedMilestones=pMilestones.filter(item=>['Done','Completed'].includes(item.status)).length
-    const pendingGovernance=pGovernance.filter(item=>!['Done','Approved','Rejected'].includes(item.status))
-    const allocatedPercent=pAllocations.filter(item=>item.status!=='Completed').reduce((sum,item)=>sum+Number(item.allocationPercent||0),0)
-    const uniquePeople=new Set(pAllocations.filter(item=>item.status!=='Completed').map(item=>item.employeeId))
-    const lifecycleRows=pLifecycle.length?pLifecycle:(stages[p.methodology]||stages.Hybrid).map((stage,index)=>({id:'template-'+index,projectId:p.id,title:stage,type:'Stage',status:'Not configured',owner:'',dueDate:'',priority:'Medium',description:'',createdAt:'',updatedAt:'',order:index} as FlowRecord))
-    const projectSubtitle=[val(p.code,''),val(p.projectType,'Implementation / Transformation'),val(p.engagementModel,'Not specified'),val(p.methodology,'Hybrid')].filter(Boolean).join('  ·  ')
-    const page1=pptx.addSlide()
-    addPageHeader(page1,p.name,projectSubtitle,1,reportProjects.length,projectIndex+1)
-    const health=val(p.health,'Not assessed')
-    const state=val(p.status,'Unknown')
-    const healthColor=statusColor(health)
-    const stateColor=statusColor(state)
-    page1.addShape(pptx.ShapeType.roundRect,{x:9.52,y:.54,w:1.45,h:.35,rectRadius:.06,line:{color:stateColor,width:1},fill:{color:stateColor,transparency:88}})
-    page1.addText(state.toUpperCase(),{x:9.58,y:.64,w:1.33,h:.12,fontSize:7.2,bold:true,color:stateColor,align:'center',margin:0,fit:'shrink'})
-    page1.addShape(pptx.ShapeType.roundRect,{x:11.08,y:.54,w:1.78,h:.35,rectRadius:.06,line:{color:healthColor,width:1},fill:{color:healthColor,transparency:88}})
-    page1.addText(health.toUpperCase(),{x:11.14,y:.64,w:1.66,h:.12,fontSize:7.2,bold:true,color:healthColor,align:'center',margin:0,fit:'shrink'})
-    addPanel(page1,'PROJECT OBJECTIVE & BUSINESS OUTCOME',val(p.objective,'No project objective has been captured.'),.45,1.22,12.43,.67,8.2)
-    const meta=[
-     ['SPONSOR',val(p.sponsor)],
-     ['DELIVERY OWNER',val(p.deliveryOwner)],
-     ['PROJECT WINDOW',fmt(p.startDate)+'  →  '+fmt(p.targetDate)],
-     ['PRIORITY',val(p.priority)+'  ·  '+val(p.projectType,'Implementation / Transformation')],
-    ]
-    meta.forEach((item,index)=>{
-     const x=.45+index*3.14
-     page1.addShape(pptx.ShapeType.roundRect,{x,y:1.99,w:2.99,h:.66,rectRadius:.05,line:{color:'DCE3ED',width:.7},fill:{color:'FFFFFF'}})
-     page1.addText(item[0],{x:x+.12,y:2.08,w:2.75,h:.14,fontSize:7,bold:true,color:'718096',margin:0})
-     page1.addText(item[1],{x:x+.12,y:2.27,w:2.75,h:.26,fontSize:9.5,bold:true,color:'253858',margin:0,fit:'shrink',valign:'middle'})
-    })
-    const metrics=[
-     {label:'WORK COMPLETED',value:canReadWork?String(done)+'/'+pWork.length:'Restricted',detail:canReadWork?(pWork.length?Math.round(done/pWork.length*100):0)+'% complete':'Role restricted',accent:'3973AC'},
-     {label:'MILESTONES',value:String(completedMilestones)+'/'+pMilestones.length,detail:'Completed commitments',accent:'26966F'},
-     {label:'OPEN RISKS',value:canReadRisks?String(openRisks.length):'Restricted',detail:canReadRisks?String(criticalRisks.length)+' critical / escalated':'Role restricted',accent:'C94C4C'},
-     {label:'PENDING GOVERNANCE',value:canReadGovernance?String(pendingGovernance.length):'Restricted',detail:'Decisions / approvals',accent:'D69E2E'},
-     {label:'RESOURCE CAPACITY',value:canReadResources?Math.round(allocatedPercent)+'%':'Restricted',detail:canReadResources?String(uniquePeople.size)+' assigned people':'Role restricted',accent:'7256A8'},
-    ]
-    metrics.forEach((item,index)=>addMetric(page1,.45+index*2.52,2.78,2.36,item.label,item.value,item.detail,item.accent))
-    page1.addShape(pptx.ShapeType.roundRect,{x:.45,y:3.76,w:6.05,h:1.48,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
-    page1.addText('WORK EXECUTION BY STATUS',{x:.60,y:3.88,w:5.7,h:.18,fontSize:8.5,bold:true,color:'526581',charSpacing:.5,margin:0})
-    if(canReadWork){
-     statuses.forEach((status,index)=>{
-      const y=4.17+index*.205
-      const count=pWork.filter(item=>item.status===status).length
-      const ratio=pWork.length?count/pWork.length:0
-      page1.addText(status,{x:.62,y:y+.005,w:1.08,h:.14,fontSize:7,color:'526581',margin:0})
-      page1.addShape(pptx.ShapeType.roundRect,{x:1.78,y:y+.025,w:3.55,h:.09,rectRadius:.035,line:{color:'EDF1F6',transparency:100},fill:{color:'EDF1F6'}})
-      if(ratio>0)page1.addShape(pptx.ShapeType.roundRect,{x:1.78,y:y+.025,w:Math.max(.035,3.55*ratio),h:.09,rectRadius:.035,line:{color:statusColor(status),transparency:100},fill:{color:statusColor(status)}})
-      page1.addText(String(count),{x:5.52,y:y-.003,w:.55,h:.15,fontSize:7.2,bold:true,color:'253858',align:'right',margin:0})
-     })
-    }else page1.addText('Work-item status distribution is restricted by the active role.',{x:.62,y:4.35,w:5.55,h:.3,fontSize:8,color:'718096',margin:0})
-    page1.addShape(pptx.ShapeType.roundRect,{x:6.68,y:3.76,w:6.20,h:1.48,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
-    page1.addText('DELIVERY CONTROL SNAPSHOT',{x:6.84,y:3.88,w:5.85,h:.18,fontSize:8.5,bold:true,color:'526581',charSpacing:.5,margin:0})
-    const nextMilestone=pMilestones.filter(item=>!['Done','Completed'].includes(item.status)).sort((a,b)=>String(a.dueDate||a.plannedEndDate).localeCompare(String(b.dueDate||b.plannedEndDate)))[0]
-    const controlLines=[
-     'Project window: '+fmt(p.startDate)+' to '+fmt(p.targetDate)+'  ·  Last updated: '+fmt(p.updatedAt),
-     'Milestones: '+completedMilestones+' completed / '+pMilestones.length+' total  ·  Next due: '+(nextMilestone?.title||'None outstanding'),
-     'Work: '+(canReadWork?(done+' completed · '+blocked+' blocked · '+pWork.length+' total'):'Restricted')+'  ·  Risks: '+(canReadRisks?(openRisks.length+' open · '+criticalRisks.length+' critical'):'Restricted'),
-     'Governance: '+(canReadGovernance?(pendingGovernance.length+' awaiting action'):'Restricted')+'  ·  Resources: '+(canReadResources?(uniquePeople.size+' people · '+Math.round(allocatedPercent)+'% assigned'):'Restricted'),
-    ]
-    page1.addText(controlLines.join('\n'),{x:6.84,y:4.16,w:5.84,h:.94,fontSize:7.4,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.02,paraSpaceAfter:3})
-    const lifecycleText=lifecycleRows.map((item,index)=>String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'  ·  Target: '+fmt(item.plannedEndDate||item.dueDate)+'  ·  Actual: '+fmt(item.actualEndDate)).join('\n')
-    addPanel(page1,'LIFECYCLE & STAGE-GATE PROGRESSION',lifecycleText,.45,5.36,12.43,1.63,7.0)
-    page1.addText('Prepared from project records available to the active role. Restricted sections are intentionally omitted.',{x:.48,y:7.18,w:12.3,h:.12,fontSize:6.3,color:'8993A4',align:'right',margin:0})
-    const page2=pptx.addSlide()
-    addPageHeader(page2,p.name,'DELIVERY DETAIL, RISK, GOVERNANCE & RESOURCE REGISTERS',2,reportProjects.length,projectIndex+1)
-    const workText=canReadWork?pWork.map((item,index)=>{
-     const extra=['Plan '+datePair(item.plannedStartDate,item.plannedEndDate),'Actual '+datePair(item.actualStartDate,item.actualEndDate),'Due '+fmt(item.dueDate),item.estimate!==undefined?'Estimate '+val(item.estimate):'',item.sprint?'Sprint '+val(item.sprint):'',item.parentTitle?'Parent '+val(item.parentTitle):''].filter(Boolean).join('  ·  ')
-     return String(index+1)+'. '+val(item.title)+'  ['+val(item.type)+']  ·  '+val(item.status)+'  ·  '+val(item.priority)+'\n   Owner: '+val(item.owner)+'  ·  '+extra+'\n   Details: '+val(item.description,'No description captured.')
-    }).join('\n\n'):'Work-item details are restricted by the active role.'
-    const riskText=canReadRisks?pRisks.map((item,index)=>{
-     return String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'\n   Inherent: '+val(item.inherentScore)+'/25  ·  Residual: '+val(item.residualScore)+'/25  ·  L/I: '+val(item.likelihood)+'/'+val(item.impact)+'  ·  '+(item.escalationRequired===true?'ESCALATION REQUIRED':'No escalation flag')+'\n   Mitigation: '+val(item.mitigation,'Not captured.')+'\n   Context: '+val(item.description,'No description captured.')
-    }).join('\n\n'):'Risk details are restricted by the active role.'
-    const resourceLines:string[]=[]
-    if(canReadResources){
-     resourceLines.push('PROJECT MEMBERSHIPS')
-     if(pAssignments.length)resourceLines.push(...pAssignments.map(item=>{
-      const person=directoryUsers.find(user=>user.id===item.userId)
-      return '• '+val(person?.displayName,item.userId)+'  ·  '+val(item.role)+'  ·  '+val(person?.email)
-     }))
-     else resourceLines.push('No active project memberships.')
-     resourceLines.push('RESOURCE ALLOCATIONS')
-     if(pAllocations.length)resourceLines.push(...pAllocations.map(item=>{
-      const person=employees.find(employee=>employee.id===item.employeeId)
-      return '• '+val(person?.fullName,item.employeeId)+' ('+val(person?.employeeCode)+')  ·  '+val(item.role)+'  ·  '+item.allocationPercent+'%  ·  '+item.weeklyCapacityHours+' hrs/week\n  '+val(person?.designation)+' / '+val(person?.department)+'  ·  '+fmt(item.startDate)+' to '+fmt(item.endDate)+'  ·  '+val(item.status)
-     }))
-     else resourceLines.push('No resource allocations recorded.')
-     const missingProfiles=pAllocations.filter(item=>!employees.some(person=>person.id===item.employeeId)).length
-     if(missingProfiles)resourceLines.push(String(missingProfiles)+' allocation(s) have no linked employee profile.')
-    }else resourceLines.push('Resource and membership details are restricted by the active role.')
-    const milestoneText=pMilestones.map((item,index)=>{
-     return String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'  ·  Priority: '+val(item.priority)+'\n   Plan: '+datePair(item.plannedStartDate,item.plannedEndDate)+'  ·  Actual: '+datePair(item.actualStartDate,item.actualEndDate)+'  ·  Due: '+fmt(item.dueDate||item.plannedEndDate)+'\n   Details: '+val(item.description,'No description captured.')
-    }).join('\n\n')
-    const governanceText=canReadGovernance?pGovernance.map((item,index)=>{
-     return String(index+1)+'. '+val(item.title)+'  ['+val(item.type)+']  ·  '+val(item.status)+'  ·  '+val(item.approvalStatus,'Approval not set')+'\n   Owner: '+val(item.owner)+'  ·  Due: '+fmt(item.dueDate)+'  ·  Priority: '+val(item.priority)+'\n   Decision / context: '+val(item.description,'No notes captured.')
-    }).join('\n\n'):'Governance details are restricted by the active role.'
-    const activityText=pAudit.length?pAudit.slice(0,8).map(item=>'• '+val(item.title)+'  ·  '+val(item.owner,'System')+'  ·  '+fmt(item.updatedAt||item.createdAt)).join('\n'):'No audit activity recorded.'
-    addPanel(page2,'WORK ITEMS & DELIVERY COMMITMENTS',workText,.45,1.22,4.08,2.72,7.0)
-    addPanel(page2,'RISK REGISTER & MITIGATIONS',riskText,4.63,1.22,4.08,2.72,7.0)
-    addPanel(page2,'PROJECT TEAM & CAPACITY',resourceLines.join('\n'),8.81,1.22,4.07,2.72,7.0)
-    addPanel(page2,'MILESTONE REGISTER',milestoneText,.45,4.07,4.08,2.90,7.0)
-    addPanel(page2,'GOVERNANCE, DECISIONS & APPROVALS',governanceText,4.63,4.07,4.08,2.90,7.0)
-    addPanel(page2,'RECENT AUDIT ACTIVITY  ·  '+pAudit.length+' EVENTS',activityText,8.81,4.07,4.07,2.90,7.0)
-    page2.addText('Project '+val(p.code,'—')+'  ·  Report generated '+new Date().toLocaleString()+'  ·  Full records included for selected project scope; audit panel shows latest 8 events.',{x:.48,y:7.18,w:12.3,h:.12,fontSize:6.3,color:'8993A4',align:'right',margin:0})
-   }
-   const suffix=new Date().toISOString().slice(0,10)
-   const scope=projectId===ALL_PROJECTS?'Portfolio':reportProjects.length===1?(reportProjects[0].code||'Project'):'Selected-Projects'
-   await pptx.writeFile({fileName:'ProjectFlow-Detailed-Project-Reports-'+scope+'-'+suffix+'.pptx'})
-   setError('Exported '+reportProjects.length+' project report(s): two detailed slides per project.')
+   const count=await generateProjectPptReport({
+    projects:reportProjects,
+    workItems:portfolioData.workItems,
+    milestones:portfolioData.milestones,
+    risks:portfolioData.risks,
+    lifecycle:portfolioData.lifecycle,
+    governance:portfolioData.governance,
+    audit:portfolioData.audit,
+    memberships,
+    users:directoryUsers,
+    employees,
+    allocations:resourceAllocations,
+    organizationName,
+    organizationLogo,
+    canRead:(reportProjectId,permissionName)=>Boolean(accessContext&&canPerform(accessContext,reportProjectId,permissionName)),
+   })
+   setError('Exported '+count+' project report(s): five template slides per project.')
   }catch(e){
-   setError(e instanceof Error?'PPTX export failed: '+e.message:'Unable to generate the detailed project PPTX report.')
+   setError(e instanceof Error?'PPTX export failed: '+e.message:'Unable to generate the management PPT report.')
   }
  }
  const exportReportsExcel=()=>{
