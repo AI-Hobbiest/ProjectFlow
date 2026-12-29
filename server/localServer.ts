@@ -95,7 +95,7 @@ async function main(): Promise<void> {
       if (ownerMatches) {
         const report = await importMissingLegacyProjectFlowAccounts(directory, runtime.store)
         if (report.importedCredentials > 0) {
-          stdout.write('Recovered the existing ProjectFlow account into local SQLite without changing stored passwords.\\n')
+          stdout.write('Recovered the existing ProjectFlow account into local SQLite without changing stored passwords.\n')
         }
       }
     }
