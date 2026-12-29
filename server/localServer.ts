@@ -1,10 +1,11 @@
 import { stdin, stdout } from 'node:process'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { openProjectFlowNodeRuntime } from './runtime/projectFlowRuntime'
 import { SqliteLocalCredentialStore } from './auth/sqliteLocalCredentialStore'
 import { startLocalApiServer } from './api/localApi'
+import { importMissingLegacyProjectFlowAccounts, validateLegacyProjectFlowAccounts } from '../src/data/importLegacyProjectFlowAccounts'
 import type { NodeProjectFlowSyncConfig } from './sync/nodeProjectFlowSyncService'
 
 function defaultProjectFlowHome(): string {
@@ -69,14 +70,54 @@ async function main(): Promise<void> {
   let api: Awaited<ReturnType<typeof startLocalApiServer>> | undefined
 
   try {
-    const owner = await credentialStore.getOwnerIdentity()
-    if (!owner) {
-      throw new Error(
-        'The single ProjectFlow Owner has not been provisioned. Run the one-time setup commands:\n'
-        + '  npm run local:owner:keygen\n'
-        + '  npm run local:owner:provision -- --data-dir "' + dataDirectory + '"\n'
-        + 'Then start ProjectFlow again. Administrator creation is deliberately disabled in the browser.',
+    // Restore the single established Owner from the bundled legacy directory
+    // when this installation's business SQLite is missing the original record.
+    // Existing profiles and password hashes are preserved by the recovery importer.
+    const bundledAccountsPath = join(staticDirectory, 'data', 'projectflow-accounts.json')
+    const bundledAccountsBytes = await readFile(bundledAccountsPath).catch(error => {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return undefined
+      throw error
+    })
+    const legacyOwnerIdentity = await credentialStore.getOwnerIdentity()
+    if (bundledAccountsBytes) {
+      const accountDirectory = validateLegacyProjectFlowAccounts(JSON.parse(bundledAccountsBytes.toString('utf8')) as unknown)
+      const beforeUsers = await runtime.store.users.list()
+      const beforeAdmins = beforeUsers.filter(user =>
+        (user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes('Administrator'),
       )
+      const directoryAdmins = accountDirectory.accounts.filter(account =>
+        (account.workspaceRoles ?? (account.workspaceRole ? [account.workspaceRole] : [])).includes('Administrator'),
+      )
+      const directoryOwner = directoryAdmins.length === 1 ? directoryAdmins[0] : undefined
+      const ownerMatches = Boolean(directoryOwner)
+        && (!legacyOwnerIdentity || legacyOwnerIdentity.userId === directoryOwner!.userId)
+        && (beforeAdmins.length === 0
+          || (beforeAdmins.length === 1 && beforeAdmins[0].id === directoryOwner!.userId))
+      if (ownerMatches) {
+        const report = await importMissingLegacyProjectFlowAccounts(accountDirectory, runtime.store)
+        if (report.importedCredentials > 0) {
+          stdout.write('Recovered the existing ProjectFlow Owner account into local SQLite without replacing stored passwords.\\n')
+        }
+      }
+    }
+
+    const workspaceUsers = await runtime.store.users.list()
+    const administratorUsers = workspaceUsers.filter(user =>
+      (user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes('Administrator'),
+    )
+    if (administratorUsers.length !== 1 || administratorUsers[0].status !== 'Active') {
+      throw new Error('The local ProjectFlow SQLite workspace must contain exactly one active Administrator Owner. No data was changed.')
+    }
+    const ownerUserId = administratorUsers[0].id
+    if (legacyOwnerIdentity && legacyOwnerIdentity.userId !== ownerUserId) {
+      throw new Error('The local Owner identity does not match the workspace SQLite account. No data was changed.')
+    }
+    const [workspaceOwnerCredential, legacyOwnerCredential] = await Promise.all([
+      runtime.store.getLocalCredentialByUserId(ownerUserId),
+      credentialStore.getByUserId(ownerUserId),
+    ])
+    if (!workspaceOwnerCredential && !legacyOwnerCredential) {
+      throw new Error('The existing ProjectFlow Owner has no local SQLite credential. The workspace was left unchanged.')
     }
 
     const savedConfig = await runtime.store.getSyncMetadata<{
@@ -94,7 +135,7 @@ async function main(): Promise<void> {
           ...savedConfig,
           sharedSecret,
           deviceKeySecret,
-          actorId: owner.userId,
+          actorId: ownerUserId,
           actorRole: 'Administrator',
           onError: error => stdout.write('[ProjectFlow sync error] ' + error.message + '\n'),
           onCycle: result => stdout.write('[ProjectFlow sync] sent ' + result.outgoingPackagesPublished
