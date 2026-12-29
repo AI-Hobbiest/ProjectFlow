@@ -2,6 +2,7 @@ import pptxgen from 'pptxgenjs'
 import type { FlowRecord } from '../domain/flowRecord'
 import type { Project } from '../domain/project'
 import type { Employee, ResourceAllocation } from '../domain/resource'
+import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 import type { Permission } from '../domain/accessControl'
 
 export interface ProjectPptReportInput {
@@ -14,6 +15,8 @@ export interface ProjectPptReportInput {
   audit: FlowRecord[]
   employees: Employee[]
   allocations: ResourceAllocation[]
+  memberships: ProjectAssignment[]
+  users: WorkspaceUser[]
   organizationName?: string
   organizationLogo?: string
   canRead: (projectId: string, permission: Permission) => boolean
