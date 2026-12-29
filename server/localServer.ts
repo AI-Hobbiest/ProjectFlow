@@ -176,6 +176,7 @@ async function main(): Promise<void> {
       credentialStore,
       lockPath: join(home, 'runtime.lock'),
       staticDirectory,
+      projectFlowDataDirectory: dataDirectory,
       syncService: runtime.sync,
       port,
     })
