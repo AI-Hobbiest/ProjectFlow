@@ -1,9 +1,9 @@
 import pptxgen from 'pptxgenjs'
 import type { FlowRecord } from '../../domain/flowRecord'
-import type { Project } from '../domain/project'
-import type { Employee, ResourceAllocation } from '../domain/resource'
-import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
-import type { Permission } from '../domain/accessControl'
+import type { Project } from '../../domain/project'
+import type { Employee, ResourceAllocation } from '../../domain/resource'
+import type { ProjectAssignment, WorkspaceUser } from '../../domain/workspaceUser'
+import type { Permission } from '../../domain/accessControl'
 
 export interface ProjectPptReportInput {
   projects: Project[]
