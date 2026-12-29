@@ -17,12 +17,13 @@ import PhaseOneModules from './PhaseOneModules'
 import { defaultRoleModuleConfig } from './RoleModuleManagement'
 import GlobalSearch, { type GlobalSearchTarget } from './GlobalSearch'
 import ProjectHealthManagement from './ProjectHealthManagement'
+import PatchManagement from './PatchManagement'
 import { createSampleProject } from '../data/sampleProject'
 import Login from './Login'
 import DatabaseGate from './DatabaseGate'
 import { endSession, restoreSession, type AuthAccount } from '../auth/auth'
 import SyncHealthIndicator from './SyncHealthIndicator'
-import { setLocalProjectFlowRole } from '../data/localApiProjectFlowStore'
+import { isLocalProjectFlowRuntime, setLocalProjectFlowRole } from '../data/localApiProjectFlowStore'
 
 const navigation = [
   { label: 'Executive Dashboard', icon: LayoutDashboard, group: 'WORKSPACE', tone:'violet' },
@@ -133,7 +134,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
     return adminAccount ? [...workspaceRoles, ...projectRoles] : getAvailableRoles(assignedWorkspaceRoles, memberships, selectedUserId, selected?.id)
   }, [adminAccount, memberships, selectedUserId, assignedWorkspaceRoles.join('|'), selected?.id])
   useEffect(() => { if (availableRoles.length && !availableRoles.includes(activeRole)) setActiveRole(availableRoles[0]) }, [availableRoles.join('|')])
-  useEffect(() => { if (activeRole !== 'Administrator' && ['User Management','Workspace Settings','Data & Sync'].includes(adminSection)) setAdminSection('Role & Module Management') }, [activeRole, adminSection])
+  useEffect(() => { if (activeRole !== 'Administrator' && ['User Management','Workspace Settings','Data & Sync','Application Updates'].includes(adminSection)) setAdminSection('Role & Module Management') }, [activeRole, adminSection])
   useEffect(() => { setResourceSection(['Administrator','Delivery Partner','Client Partner'].includes(activeRole) ? 'Employee Directory' : 'Project Allocations') }, [activeRole])
   const activeWorkspaceRole = (workspaceRoles as readonly string[]).includes(activeRole) ? activeRole as WorkspaceRole : undefined
   const activeProjectRole = (projectRoles as readonly string[]).includes(activeRole) ? activeRole as ProjectRole : undefined
@@ -277,7 +278,7 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
                 'Finance Management': ['Finance overview', 'Capability roadmap'],
               }
               const submenu = item.label === 'Administration'
-                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings','Data & Sync'] : ['Role & Module Management'])
+                ? (activeRole === 'Administrator' ? ['User Management','Role & Module Management','Workspace Settings','Data & Sync', ...(isLocalProjectFlowRuntime() ? ['Application Updates'] : [])] : ['Role & Module Management'])
                 : item.label === 'Resource Management' ? ['Employee Directory','Project Allocations','Capacity Planning']
                 : moduleSubmenus[item.label] ?? []
               const expanded = expandedNav === item.label
@@ -325,6 +326,8 @@ function WorkspaceApp({ account, onLogout }: { account: AuthAccount; onLogout: (
             <section className="module-empty"><h2>No modules are enabled for this role</h2><p>Your current role has no module access. Contact your workspace Administrator or an authorised delegated administrator.</p></section>
           ) : selected ? (
             <ProjectProfile project={selected} healthAssessment={healthAssessments[selected.id]} projectManager={projectRoleName(selected.id, 'Project Manager')} backupProjectManager={projectRoleName(selected.id, 'Backup PM')} onBack={() => setSelected(null)} onEdit={canEditProject(selected) ? () => openEdit(selected) : undefined} onArchive={canArchiveProject(selected) ? () => void archiveProject(selected) : undefined} onReviewSignal={(signal) => { setActive(signal.category === 'Risk' ? 'Risk Management' : signal.category === 'Schedule' && signal.source === 'Milestone' ? 'Timeline & Planning' : 'Boards & Work Items'); setSelected(null) }} methodClass={methodClass} healthClass={healthClass} statusClass={statusClass}/>
+          ) : active === 'Administration' && adminSection === 'Application Updates' && canAdminister && isLocalProjectFlowRuntime() ? (
+            <PatchManagement/>
           ) : active === 'Projects & Portfolio' ? (
             <>
               <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> PROJECT REGISTER</div><h1>Projects & Portfolio</h1><p className="page-subtitle">The single source of truth for your delivery initiatives.</p></div><div className="profile-actions">{canLoadSample&&<button className="secondary-button" onClick={()=>void loadSampleProject()} disabled={loadingSample}><Sparkles size={16}/>{loadingSample?'Preparing sample…':'Load sample project'}</button>}{canCreate&&<button className="primary-button" onClick={openCreate}><Plus size={16}/> New project</button>}</div></div>
