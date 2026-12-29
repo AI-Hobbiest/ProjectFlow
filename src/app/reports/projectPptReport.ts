@@ -178,12 +178,14 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const active = work.filter(item => isOpen(item.status)).length
       const highRisk = risks.filter(item => isOpen(item.status) && (Number(item.inherentScore || 0) >= 15 || item.escalationRequired === true)).length
       const overdue = work.filter(item => isOpen(item.status) && iso(item.dueDate || item.plannedEndDate) && iso(item.dueDate || item.plannedEndDate) < today).length
-      const highlight = project.objective?.trim()
-        ? short(project.objective, 108)
-        : highRisk ? highRisk + ' high risks need management attention'
+      const recentDone = work.filter(item => isDone(item.status)).sort((a, b) => String(b.updatedAt || b.actualEndDate || '').localeCompare(String(a.updatedAt || a.actualEndDate || '')))[0]
+      const nextDue = work.filter(item => isOpen(item.status)).sort((a, b) => iso(a.dueDate || a.plannedEndDate).localeCompare(iso(b.dueDate || b.plannedEndDate)))[0]
+      const highlight = highRisk ? highRisk + ' high risks need management attention'
         : overdue ? overdue + ' overdue work items require recovery focus'
+        : recentDone ? 'Delivered: ' + short(recentDone.title, 88)
+        : nextDue ? 'Next focus: ' + short(nextDue.title, 88)
+        : project.objective?.trim() ? short(project.objective, 108)
         : completed ? completed + ' work items completed; ' + active + ' remain active'
-        : active ? active + ' active work items in delivery'
         : 'Delivery highlights not recorded'
       return { project, health, manager: manager || val(project.deliveryOwner, 'Not Assigned'), highlight }
     })
@@ -209,7 +211,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
     slide.addShape(pptx.ShapeType.ellipse, { x: 11.9, y: 2.12, w: 0.28, h: 0.28, line: { color: ragColor(portfolioRag), transparency: 100 }, fill: { color: ragColor(portfolioRag) } })
     addText(slide, portfolioRag, 12.23, 2.16, 0.75, 0.18, { fontSize: 7, bold: true, color: C.ink })
     addText(slide, 'PROJECT PORTFOLIO · SELECT A PROJECT NAME TO OPEN ITS REPORT', 0.38, 2.48, 10.7, 0.2, { fontSize: 9.5, bold: true, color: C.tealDark })
-    const x0 = 0.35, y0 = 2.76, widths = [2.35, 1.15, 2.0, 6.75], headH = 0.34, rowH = summaries.length > 10 ? 0.31 : 0.36
+    const x0 = 0.35, y0 = 2.76, widths = [2.35, 1.15, 2.0, 6.75], headH = 0.34, rowH = Math.min(0.36, 4.05 / Math.max(1, summaries.length)), rowFont = Math.max(5.2, Math.min(7.8, rowH * 21))
     const headers = ['PROJECT / OPEN REPORT', 'RAG', 'PROJECT MANAGER', 'EXECUTIVE HIGHLIGHT']
     let hx = x0
     headers.forEach((header, index) => {
@@ -217,25 +219,24 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       addText(slide, header, hx + 0.05, y0 + 0.04, widths[index] - 0.1, headH - 0.08, { fontSize: 7.7, bold: true, color: C.white, align: index === 0 ? 'left' : 'center' })
       hx += widths[index]
     })
-    summaries.slice(0, 11).forEach((item, index) => {
+    summaries.forEach((item, index) => {
       const y = y0 + headH + index * rowH
       const cells = [item.project.name + (item.project.code ? ' · ' + item.project.code : ''), item.health, item.manager, item.highlight]
       let x = x0
       cells.forEach((cell, column) => {
         addRect(slide, pptx, x, y, widths[column], rowH, index % 2 ? 'F4F6F6' : C.white)
         if (column === 0) {
-          addText(slide, short(cell, 43), x + 0.08, y + 0.035, widths[column] - 0.16, rowH - 0.07, { fontSize: 7.8, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: { color: C.tealDark } })
+          addText(slide, short(cell, 43), x + 0.08, y + 0.035, widths[column] - 0.16, rowH - 0.07, { fontSize: rowFont, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: true })
         } else if (column === 1) {
           const dot = ragColor(item.health)
           slide.addShape(pptx.ShapeType.ellipse, { x: x + 0.14, y: y + (rowH - 0.14) / 2, w: 0.14, h: 0.14, line: { color: dot, transparency: 100 }, fill: { color: dot } })
-          addText(slide, item.health, x + 0.34, y + 0.035, widths[column] - 0.4, rowH - 0.07, { fontSize: 7.1, bold: true })
+          addText(slide, item.health, x + 0.34, y + 0.035, widths[column] - 0.4, rowH - 0.07, { fontSize: rowFont - 0.3, bold: true })
         } else {
-          addText(slide, short(cell, column === 2 ? 32 : 110), x + 0.07, y + 0.035, widths[column] - 0.14, rowH - 0.07, { fontSize: column === 2 ? 7.3 : 7.2, color: C.body })
+          addText(slide, short(cell, column === 2 ? 32 : 110), x + 0.07, y + 0.035, widths[column] - 0.14, rowH - 0.07, { fontSize: rowFont - 0.3, color: C.body })
         }
         x += widths[column]
       })
     })
-    if (summaries.length > 11) addText(slide, '+' + (summaries.length - 11) + ' additional projects are included in the detailed sections; the opening snapshot displays the first 11.', 0.4, 6.98, 11.8, 0.15, { fontSize: 6.8, color: C.muted, italic: true })
     addText(slide, 'PROJECTFLOW · DELIVERY MANAGEMENT SYSTEM', 0.35, 7.22, 5.8, 0.12, { fontSize: 6.2, color: C.muted })
     addText(slide, 'PORTFOLIO COMMAND CENTER · 1 / ' + (1 + reportProjects.length * 5), 10.2, 7.22, 2.8, 0.12, { fontSize: 6.2, color: C.muted, align: 'right' })
   }
