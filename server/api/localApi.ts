@@ -19,10 +19,12 @@ import {
 import { validateLocalRequest, LOCAL_API_HOST } from '../security/requestGuards'
 import { acquireLocalRuntimeLock } from '../runtime/instanceLock'
 import { authorizeLocalCollectionMutation } from '../security/localMutationPolicy'
+import { applyStagedProjectFlowPatch, getProjectFlowPatchStatus, stageProjectFlowPatchArchive } from '../updates/localPatchManager'
 import type { NodeProjectFlowSyncService } from '../sync/nodeProjectFlowSyncService'
 import type { EntityStore, ProjectFlowCollectionName, ProjectFlowLocalCredentialStore, ProjectFlowSyncStore } from '../../src/data/storageContracts'
 
 const MAX_BODY_BYTES = 1024 * 1024
+const MAX_PATCH_BODY_BYTES = 30 * 1024 * 1024
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -60,6 +62,23 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'The request body must be a JSON object.')
   return value as Record<string, unknown>
+}
+
+async function readPatchArchive(request: IncomingMessage): Promise<Buffer> {
+  const contentType = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
+  if (contentType !== 'application/zip' && contentType !== 'application/x-zip-compressed') {
+    throw new HttpError(415, 'Upload a ZIP patch file.')
+  }
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buffer.length
+    if (size > MAX_PATCH_BODY_BYTES) throw new HttpError(413, 'The patch ZIP exceeds the 30 MB upload limit.')
+    chunks.push(buffer)
+  }
+  if (!size) throw new HttpError(400, 'The patch ZIP is empty.')
+  return Buffer.concat(chunks)
 }
 
 function publicAccount(user: WorkspaceUser, username: string, projectRoles: string[] = []) {
@@ -166,6 +185,7 @@ export interface StartLocalApiOptions {
   lockPath: string
   staticDirectory?: string
   syncService?: NodeProjectFlowSyncService
+  projectFlowDataDirectory?: string
 }
 
 export interface RunningLocalApi {
@@ -203,19 +223,30 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
   const runtimeLock = await acquireLocalRuntimeLock(options.lockPath)
   let ownerUserId = ''
   try {
-    const ownerIdentity = await options.credentialStore.getOwnerIdentity()
-    if (!ownerIdentity) {
-      throw new Error(
-        'The ProjectFlow Owner has not been provisioned. Run the explicit local Owner provisioning utility; '
-        + 'there is no first-run Administrator setup screen or HTTP setup endpoint.',
-      )
+    const [ownerIdentity, allUsers] = await Promise.all([
+      options.credentialStore.getOwnerIdentity(),
+      options.dataStore.users.list(),
+    ])
+    const administratorUsers = allUsers.filter(user => getStoredWorkspaceRoles(user).includes('Administrator'))
+    if (ownerIdentity) {
+      ownerUserId = ownerIdentity.userId
+    } else if (administratorUsers.length === 1) {
+      ownerUserId = administratorUsers[0].id
+    } else {
+      throw new Error('The ProjectFlow SQLite workspace must contain exactly one Administrator Owner. Local startup has been blocked.')
     }
-    ownerUserId = ownerIdentity.userId
     const owner = await options.dataStore.users.getById(ownerUserId)
-    const allUsers = await options.dataStore.users.list()
     assertSingleOwnerState(owner, allUsers, ownerUserId)
-    const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
-    if (!ownerCredential) throw new Error('The ProjectFlow Owner credential is missing. Local startup has been blocked.')
+    if (administratorUsers.length !== 1 || administratorUsers[0].id !== ownerUserId) {
+      throw new Error('The configured Owner identity does not match the single Administrator in the ProjectFlow SQLite workspace.')
+    }
+    const [legacyOwnerCredential, workspaceOwnerCredential] = await Promise.all([
+      options.credentialStore.getByUserId(ownerUserId),
+      options.dataStore.getLocalCredentialByUserId(ownerUserId),
+    ])
+    if (!legacyOwnerCredential && !workspaceOwnerCredential) {
+      throw new Error('The ProjectFlow Owner has not been provisioned with a workspace SQLite credential.')
+    }
   } catch (error) {
     await runtimeLock.release()
     throw error
@@ -280,10 +311,14 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const actor = await options.dataStore.users.getById(session.userId)
         if (!actor || actor.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can view local enrolment status.')
         const users = await options.dataStore.users.list()
-        const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
+        const [ownerCredential, workspaceOwnerCredential] = await Promise.all([
+          options.credentialStore.getByUserId(ownerUserId),
+          options.dataStore.getLocalCredentialByUserId(ownerUserId),
+        ])
         const enrolled = await Promise.all(users.map(async user => {
           if (user.id === ownerUserId) {
-            return ownerCredential ? { userId:user.id, username:ownerCredential.username } : undefined
+            const credential = workspaceOwnerCredential ?? ownerCredential
+            return credential ? { userId:user.id, username:credential.username } : undefined
           }
           const credential = await options.dataStore.getLocalCredentialByUserId(user.id)
           return credential ? { userId:user.id, username:credential.username } : undefined
@@ -308,17 +343,15 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         attempt.count += 1
         loginAttempts.set(normalized, attempt)
 
-        const ownerCredential = await options.credentialStore.getByUsername(username)
-        const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUsername(username)
-        const credentialDigest = ownerCredential
-          ? ownerCredential
-          : localCredential
-            ? {
-                saltHex: localCredential.passwordSalt,
-                passwordHashHex: localCredential.passwordHash,
-                iterations: localCredential.passwordIterations,
-              }
-            : undefined
+        const workspaceCredential = await options.dataStore.getLocalCredentialByUsername(username)
+        const legacyCredential = workspaceCredential ? undefined : await options.credentialStore.getByUsername(username)
+        const credentialDigest = workspaceCredential
+          ? {
+              saltHex: workspaceCredential.passwordSalt,
+              passwordHashHex: workspaceCredential.passwordHash,
+              iterations: workspaceCredential.passwordIterations,
+            }
+          : legacyCredential
         if (!credentialDigest) {
           // Perform a dummy KDF so an unknown username does not get a cheap timing path.
           await verifyLocalPassword(password, {
@@ -329,8 +362,8 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           throw new HttpError(401, 'Username or password is incorrect.')
         }
         const valid = await verifyLocalPassword(password, credentialDigest)
-        const credentialUserId = ownerCredential?.userId ?? localCredential?.userId
-        const usernameForSession = ownerCredential?.username ?? localCredential?.username
+        const credentialUserId = workspaceCredential?.userId ?? legacyCredential?.userId
+        const usernameForSession = workspaceCredential?.username ?? legacyCredential?.username
         const user = valid && credentialUserId ? await options.dataStore.users.getById(credentialUserId) : undefined
         if (!user || user.status !== 'Active') throw new HttpError(401, 'Username or password is incorrect.')
         try {
@@ -369,9 +402,9 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
           throw error
         }
-        const ownerCredential = await options.credentialStore.getByUserId(user.id)
-        const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUserId(user.id)
-        const username = ownerCredential?.username ?? localCredential?.username
+        const workspaceCredential = await options.dataStore.getLocalCredentialByUserId(user.id)
+        const legacyCredential = workspaceCredential ? undefined : await options.credentialStore.getByUserId(user.id)
+        const username = workspaceCredential?.username ?? legacyCredential?.username
         if (!username) throw new HttpError(401, 'The local credential no longer exists.')
         const memberships = await options.dataStore.memberships.list()
         const assignedProjectRoles = memberships
@@ -391,6 +424,71 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         requireCsrf(request, session)
         sessions.destroy(sessionId)
         sendJson(response, 200, { signedOut: true }, { 'Set-Cookie': sessions.clearCookie() })
+        return
+      }
+
+
+      const requireOwnerUpdateAccess = async (mutating: boolean) => {
+        const session = parseCookieSession(request, sessions)
+        if (!session) throw new HttpError(401, 'Sign in is required.')
+        const activeSession = sessions.get(readSessionCookie(request.headers.cookie))
+        if (!activeSession) throw new HttpError(401, 'Sign in is required.')
+        if (mutating) requireCsrf(request, activeSession)
+        const actor = await options.dataStore.users.getById(session.userId)
+        if (!actor || actor.id !== ownerUserId) {
+          throw new HttpError(403, 'Only the ProjectFlow Owner can manage application updates.')
+        }
+        const activeRole = singleHeaderValue(request.headers['x-projectflow-active-role'], 'active role')
+        if (activeRole !== 'Administrator') {
+          throw new HttpError(403, 'Switch the active role to Administrator to manage application updates.')
+        }
+        return session
+      }
+
+      if (method === 'GET' && url.pathname === '/api/v1/updates/status') {
+        await requireOwnerUpdateAccess(false)
+        sendJson(response, 200, await getProjectFlowPatchStatus(process.cwd()))
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/updates/stage') {
+        await requireOwnerUpdateAccess(true)
+        const archive = await readPatchArchive(request)
+        try {
+          const staged = await stageProjectFlowPatchArchive(archive, process.cwd())
+          sendJson(response, 200, staged)
+        } catch (error) {
+          throw new HttpError(400, error instanceof Error ? error.message : 'The patch ZIP could not be validated.')
+        }
+        return
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/updates/apply') {
+        await requireOwnerUpdateAccess(true)
+        const body = await readJson(request)
+        const token = typeof body.token === 'string' ? body.token : ''
+        if (!token) throw new HttpError(400, 'A validated patch upload is required.')
+        const dataRoot = options.projectFlowDataDirectory
+          ? resolve(options.projectFlowDataDirectory)
+          : process.env.PROJECTFLOW_HOME ? resolve(process.env.PROJECTFLOW_HOME) : ''
+        if (!dataRoot) throw new HttpError(500, 'The local data directory could not be resolved. No files were changed.')
+        let applied
+        try {
+          applied = await applyStagedProjectFlowPatch(token, process.cwd(), dataRoot)
+        } catch (error) {
+          throw new HttpError(400, error instanceof Error ? error.message : 'The patch could not be applied.')
+        }
+        response.once('finish', () => {
+          setTimeout(() => {
+            try { process.kill(process.pid, 'SIGTERM') } catch { /* Process is already stopping. */ }
+          }, 1200)
+        })
+        sendJson(response, 200, {
+          applied: true,
+          version: applied.version,
+          output: applied.output,
+          restartRequired: true,
+        })
         return
       }
 

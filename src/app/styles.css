@@ -2558,3 +2558,25 @@ body :where(p,li,dd,dt){line-height:1.55}
 .app-shell.theme-dark .project-type-pill{border-color:#44536a;background:#29364a;color:#d3e2f8}
 
 .creator-attribution{font-size:10px;color:#98a2b3;letter-spacing:.1px}.column-filter-row th{padding:5px 7px;background:var(--surface-soft)}.column-filter-row input{width:100%;min-width:72px;padding:6px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:10px}.column-filter-row input:focus{outline:2px solid var(--accent);outline-offset:1px}
+
+
+/* Local application update status */
+.inline-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #a8d8bb;
+  border-radius: 9px;
+  background: #effaf3;
+  color: #17633d;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.inline-success svg { flex: 0 0 auto; margin-top: 1px; }
+.theme-dark .inline-success {
+  border-color: #276746;
+  background: rgba(32, 124, 75, 0.16);
+  color: #9de0b8;
+}
+.patch-management details summary { color: var(--text-primary, #172b4d); }

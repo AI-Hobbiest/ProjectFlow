@@ -1,0 +1,300 @@
+name: Build ProjectFlow Portable Packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: projectflow-portable-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Assemble portable Windows x64 folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $PWD 'release/Windows/ProjectFlow'
+          $app = Join-Path $root 'App'
+          $runtime = Join-Path $root 'Runtime'
+          $data = Join-Path $root 'Data'
+          New-Item -ItemType Directory -Force -Path $app, $runtime, $data | Out-Null
+          Copy-Item dist (Join-Path $app 'dist') -Recurse
+          New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
+          Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
+          Copy-Item scripts/projectflow-owner.mjs (Join-Path $app 'scripts/projectflow-owner.mjs')
+          Copy-Item scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts/apply-projectflow-patch.mjs')
+          Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
+          Copy-Item package.json (Join-Path $app 'package.json')
+          $index = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
+          $node = $index | Where-Object { $_.version -match '^v22\.' -and $_.lts } | Select-Object -First 1
+          if (-not $node) { throw 'Node.js 22 LTS was not found.' }
+          $zip = "node-$($node.version)-win-x64.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/$($node.version)/$zip" -OutFile (Join-Path $env:RUNNER_TEMP $zip)
+          Expand-Archive (Join-Path $env:RUNNER_TEMP $zip) (Join-Path $env:RUNNER_TEMP 'node') -Force
+          $nodeRoot = Join-Path $env:RUNNER_TEMP "node/node-$($node.version)-win-x64"
+          Copy-Item (Join-Path $nodeRoot 'node.exe') $runtime
+          if (Test-Path (Join-Path $nodeRoot 'LICENSE.txt')) { Copy-Item (Join-Path $nodeRoot 'LICENSE.txt') $runtime }
+          Copy-Item installer/portable/Start-ProjectFlow.cmd $root
+          Copy-Item installer/portable/Start-ProjectFlow.ps1 $root
+          Copy-Item installer/portable/Stop-ProjectFlow.cmd $root
+          Copy-Item installer/portable/ProjectFlow-Setup-Owner.ps1 $root
+          Copy-Item installer/portable/Apply-ProjectFlow-Patch.cmd $root
+          Copy-Item installer/portable/Apply-ProjectFlow-Patch.ps1 $root
+          Copy-Item installer/portable/README.txt (Join-Path $root 'README.txt')
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          @{ product = 'ProjectFlow'; version = $version; platform = 'windows-x64' } | ConvertTo-Json | Set-Content (Join-Path $app 'installed-version.json')
+          & (Join-Path $runtime 'node.exe') --check (Join-Path $app 'dist-local/localServer.js')
+          & (Join-Path $runtime 'node.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Node.js validation failed.' }
+          Set-Content (Join-Path $root 'PLATFORM.txt') 'Windows x64'
+      - name: Smoke-test portable runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $PWD 'release/Windows/ProjectFlow'
+          $env:PROJECTFLOW_HOME = Join-Path $root 'Data'
+          $node = Join-Path $root 'Runtime/node.exe'
+          $ownerScript = Join-Path $root 'App/scripts/projectflow-owner.mjs'
+          & $node $ownerScript keygen --key-dir (Join-Path $root 'Data/Owner')
+          $ownerInput = @{ username='ci-owner'; displayName='CI Owner'; email='ci@example.invalid'; password='CI-Only-Portable-Test-Password-2026!'; confirmation='CI-Only-Portable-Test-Password-2026!' } | ConvertTo-Json -Compress
+          $ownerInput | & $node $ownerScript provision --key-dir (Join-Path $root 'Data/Owner') --data-dir (Join-Path $root 'Data/data') --input-stdin
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Owner provisioning smoke test failed.' }
+          $server = Join-Path $root 'App/dist-local/localServer.js'
+          $p = Start-Process -FilePath $node -ArgumentList ('"' + $server + '"') -WorkingDirectory (Join-Path $root 'App') -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 40; $i++) {
+              try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4173/ -TimeoutSec 2 | Out-Null; $ready=$true; break } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $ready) { throw 'Portable Windows runtime did not become healthy.' }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-portable-windows-x64
+          path: release/Windows
+          if-no-files-found: error
+          retention-days: 90
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Assemble portable Apple Silicon folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$PWD/release/macOS/ProjectFlow"
+          APP="$ROOT/App"
+          RUNTIME="$ROOT/Runtime"
+          mkdir -p "$APP/dist-local" "$APP/scripts" "$APP/node_modules" "$RUNTIME" "$ROOT/Data"
+          cp -R dist "$APP/dist"
+          cp dist-local/localServer.js "$APP/dist-local/"
+          cp scripts/projectflow-owner.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
+          cp -R node_modules/sql.js "$APP/node_modules/"
+          cp package.json "$APP/package.json"
+          NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const x=a.find(v=>/^v22\\./.test(v.version)&&v.lts);if(!x)process.exit(2);console.log(x.version)})")"
+          curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
+          tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
+          mkdir -p "$RUNTIME/bin"
+          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/bin/node" "$RUNTIME/bin/node"
+          cp "$RUNNER_TEMP/node-$NODE_VERSION-darwin-arm64/LICENSE" "$RUNTIME/"
+          cat > "$APP/installed-version.json" <<EOF
+          {"product":"ProjectFlow","version":"$(node -p "require('./package.json').version")","platform":"macos-arm64"}
+          EOF
+          cp installer/portable/Start-ProjectFlow.command "$ROOT/"
+          cp installer/portable/Stop-ProjectFlow.command "$ROOT/"
+          cp installer/portable/Apply-ProjectFlow-Patch.command "$ROOT/"
+          cp installer/portable/README.txt "$ROOT/README.txt"
+          chmod +x "$ROOT/Start-ProjectFlow.command" "$ROOT/Stop-ProjectFlow.command" "$ROOT/Apply-ProjectFlow-Patch.command"
+          printf 'Apple Silicon macOS (arm64)\n' > "$ROOT/PLATFORM.txt"
+          "$RUNTIME/bin/node" --check "$APP/dist-local/localServer.js"
+          "$RUNTIME/bin/node" --version
+          lipo -archs "$RUNTIME/bin/node" | grep -q arm64
+      - name: Smoke-test portable runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$PWD/release/macOS/ProjectFlow"
+          export PROJECTFLOW_HOME="$ROOT/Data"
+          NODE="$ROOT/Runtime/bin/node"
+          OWNER="$ROOT/Data/Owner"
+          mkdir -p "$OWNER"
+          "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" keygen --key-dir "$OWNER"
+          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' | "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$ROOT/Data/data" --input-stdin
+          cd "$ROOT/App"
+          "$NODE" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow.log" 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for _ in {1..40}; do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/projectflow.log"
+          echo 'Portable macOS runtime did not become healthy.'
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-portable-macos-arm64
+          path: release/macOS
+          if-no-files-found: error
+          retention-days: 90
+
+  distribute-platform-packages:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: projectflow-portable-windows-x64
+          path: release/windows-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: projectflow-portable-macos-arm64
+          path: release/macos-source
+      - name: Build two independent portable ZIPs and split below 10 MB
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release/windows-package release/macos-package
+          cp -R release/windows-source/ProjectFlow release/windows-package/ProjectFlow
+          cp -R release/macos-source/ProjectFlow release/macos-package/ProjectFlow
+
+          cat > release/windows-package/README.txt <<'EOF'
+          PROJECTFLOW PORTABLE — WINDOWS x64
+          Extract this ZIP and run ProjectFlow/Start-ProjectFlow.cmd.
+          Bundled runtime: Node.js 22 LTS (Windows x64). Database engine: SQLite via bundled SQL.js.
+          No EXE installer, administrator elevation, separate Node.js install, npm install or internet connection is required after download.
+          Keep the ProjectFlow folder intact. Routine app patches update App only; preserve your configured data and database locations.
+          EOF
+          cat > release/macos-package/README.txt <<'EOF'
+          PROJECTFLOW PORTABLE — macOS APPLE SILICON
+          Extract this ZIP and run ProjectFlow/Start-ProjectFlow.command.
+          Bundled runtime: Node.js 22 LTS (Apple Silicon arm64). Database engine: SQLite via bundled SQL.js.
+          No PKG installer, administrator elevation, separate Node.js install, npm install or internet connection is required after download.
+          Keep the ProjectFlow folder intact. Routine app patches update App only; preserve your configured data and database locations.
+          EOF
+
+          make_parts() {
+            local folder="$1"
+            local archive="$2"
+            local prefix="$3"
+            (cd "$folder" && zip -qr "$archive" ProjectFlow README.txt)
+            split -b 9000000 -d -a 3 "$folder/$archive" "$folder/$prefix.part"
+            python3 - "$folder" "$archive" "$prefix" <<'PY'
+          import glob,hashlib,json,os,sys
+          folder,archive,prefix=sys.argv[1:]
+          archive_path=os.path.join(folder,archive)
+          parts=[]
+          for path in sorted(glob.glob(os.path.join(folder,prefix+'.part*'))):
+              data=open(path,'rb').read()
+              if len(data)>=10_000_000: raise SystemExit('Part is not below 10 MB: '+path)
+              parts.append({'file':os.path.basename(path),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
+          data=open(archive_path,'rb').read()
+          manifest={'format':'projectflow-portable-parts','archive':archive,'archiveBytes':len(data),'archiveSha256':hashlib.sha256(data).hexdigest(),'parts':parts}
+          with open(os.path.join(folder,'parts-manifest.json'),'w',encoding='utf-8') as f: json.dump(manifest,f,indent=2); f.write('\n')
+          rebuilt=b''.join(open(os.path.join(folder,p['file']),'rb').read() for p in parts)
+          if hashlib.sha256(rebuilt).hexdigest()!=manifest['archiveSha256']: raise SystemExit('Reassembly verification failed.')
+          print(archive, len(data), 'bytes;', len(parts), 'parts')
+          PY
+          }
+
+          make_parts release/windows-package ProjectFlow-Windows-x64.zip ProjectFlow-Windows-x64.zip
+          make_parts release/macos-package ProjectFlow-macOS-AppleSilicon.zip ProjectFlow-macOS-AppleSilicon.zip
+
+          cat > release/windows-package/Reassemble-ProjectFlow.ps1 <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+          $manifest = Get-Content (Join-Path $here 'parts-manifest.json') -Raw | ConvertFrom-Json
+          $out = Join-Path $here $manifest.archive
+          $stream = [IO.File]::Create($out)
+          try {
+            foreach ($part in $manifest.parts) {
+              $path = Join-Path $here $part.file
+              if ((Get-FileHash $path -Algorithm SHA256).Hash.ToLower() -ne $part.sha256) { throw "Checksum mismatch: $($part.file)" }
+              $bytes = [IO.File]::ReadAllBytes($path)
+              if ($bytes.Length -ne $part.bytes) { throw "Size mismatch: $($part.file)" }
+              $stream.Write($bytes,0,$bytes.Length)
+            }
+          } finally { $stream.Dispose() }
+          if ((Get-FileHash $out -Algorithm SHA256).Hash.ToLower() -ne $manifest.archiveSha256) { Remove-Item $out -Force; throw 'Archive checksum mismatch.' }
+          Write-Host "Verified $out"
+          EOF
+
+          cat > release/macos-package/Reassemble-ProjectFlow.command <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          HERE="$(cd "$(dirname "$0")" && pwd)"
+          cd "$HERE"
+          MANIFEST="parts-manifest.json"
+          ARCHIVE="$(awk -F'"' '/"archive":/ {print $4}' "$MANIFEST")"
+          EXPECTED="$(awk -F'"' '/"archiveSha256":/ {print $4}' "$MANIFEST")"
+          [[ -n "$ARCHIVE" && -n "$EXPECTED" ]] || { echo 'Invalid parts manifest.' >&2; exit 1; }
+          : > "$ARCHIVE"
+          while IFS='|' read -r file bytes expected; do
+            [[ -n "$file" ]] || continue
+            [[ -f "$file" ]] || { rm -f "$ARCHIVE"; echo "Missing part: $file" >&2; exit 1; }
+            actual_size="$(wc -c < "$file" | tr -d ' ')"
+            actual_hash="$(shasum -a 256 "$file" | awk '{print $1}')"
+            [[ "$actual_size" == "$bytes" && "$actual_hash" == "$expected" ]] || { rm -f "$ARCHIVE"; echo "Part verification failed: $file" >&2; exit 1; }
+            cat "$file" >> "$ARCHIVE"
+          done < <(awk -F'"' '/"file":/ {file=$4} /"bytes":/ {v=$0; sub(/^.*"bytes":[[:space:]]*/,"",v); sub(/,.*/,"",v); bytes=v} /"sha256":/ {sha=$4; if(file!=""){printf "%s|%s|%s\n",file,bytes,sha; file=""}}' "$MANIFEST")
+          actual_archive="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+          if [[ "$actual_archive" != "$EXPECTED" ]]; then rm -f "$ARCHIVE"; echo 'Archive checksum mismatch.' >&2; exit 1; fi
+          echo "Verified $ARCHIVE"
+          EOF
+          chmod +x release/macos-package/Reassemble-ProjectFlow.command
+
+          bash -n release/macos-package/Reassemble-ProjectFlow.command
+          (cd release/windows-package && pwsh -NoProfile -File Reassemble-ProjectFlow.ps1)
+          (cd release/macos-package && bash Reassemble-ProjectFlow.command)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Portable-Windows-x64-Parts
+          path: |
+            release/windows-package/ProjectFlow-Windows-x64.zip.part*
+            release/windows-package/parts-manifest.json
+            release/windows-package/README.txt
+            release/windows-package/Reassemble-ProjectFlow.ps1
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Portable-macOS-AppleSilicon-Parts
+          path: |
+            release/macos-package/ProjectFlow-macOS-AppleSilicon.zip.part*
+            release/macos-package/parts-manifest.json
+            release/macos-package/README.txt
+            release/macos-package/Reassemble-ProjectFlow.command
+          if-no-files-found: error
+          retention-days: 30
