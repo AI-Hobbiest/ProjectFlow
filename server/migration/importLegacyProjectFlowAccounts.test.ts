@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SqliteProjectFlowStore } from '../storage/sqliteProjectFlowStore'
-import { importLegacyProjectFlowAccounts } from './importLegacyProjectFlowAccounts'
+import { importLegacyProjectFlowAccounts, importMissingLegacyProjectFlowAccounts } from './importLegacyProjectFlowAccounts'
 
 let temp = ''
 const stamp = '2026-12-25T00:00:00.000Z'
@@ -87,4 +87,33 @@ describe('legacy ProjectFlow account migration', () => {
     await expect(store.getLocalCredentialByUsername('delivery.admin')).resolves.toBeUndefined()
     await store.close()
   })
+  
+  it('repairs missing legacy accounts without replacing an existing SQLite password hash', async () => {
+    const store = await SqliteProjectFlowStore.open({ databasePath: join(temp, 'recovery.sqlite') });
+    await store.users.insert({
+      id: 'user-1', displayName: 'Existing Profile', email: 'existing@example.com',
+      workspaceRole: 'Client Partner', workspaceRoles: ['Client Partner'],
+      status: 'Active', createdAt: stamp, updatedAt: stamp,
+    });
+    await store.upsertLocalCredential({
+      userId: 'user-1', username: 'delivery.admin',
+      passwordSalt: 'ffeeddccbbaa99887766554433221100',
+      passwordHash: 'b'.repeat(64), passwordAlgorithm: 'PBKDF2-SHA-256',
+      passwordIterations: 600_000, createdAtUtc: stamp, updatedAtUtc: stamp,
+    });
+    const missing = account({
+      userId: 'user-2', username: 'delivery.user2',
+      displayName: 'Missing User', email: 'missing@example.com',
+      workspaceRole: 'PMO', workspaceRoles: ['PMO'],
+    });
+    const report = await importMissingLegacyProjectFlowAccounts(directory([account(), missing]), store, stamp);
+    await expect(store.getLocalCredentialByUserId('user-1')).resolves.toMatchObject({ passwordHash: 'b'.repeat(64) });
+    await expect(store.getLocalCredentialByUserId('user-2')).resolves.toMatchObject({
+      username: 'delivery.user2', passwordHash: 'a'.repeat(64),
+    });
+    await expect(store.users.getById('user-1')).resolves.toMatchObject({ displayName: 'Existing Profile' });
+    await expect(store.users.getById('user-2')).resolves.toMatchObject({ displayName: 'Missing User', workspaceRole: 'PMO' });
+    expect(report.importedCredentials).toBe(1);
+    await store.close();
+  });
 })
