@@ -208,15 +208,18 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
       options.dataStore.users.list(),
     ])
     const administratorUsers = allUsers.filter(user => getStoredWorkspaceRoles(user).includes('Administrator'))
-    if (administratorUsers.length !== 1) {
+    if (ownerIdentity) {
+      ownerUserId = ownerIdentity.userId
+    } else if (administratorUsers.length === 1) {
+      ownerUserId = administratorUsers[0].id
+    } else {
       throw new Error('The ProjectFlow SQLite workspace must contain exactly one Administrator Owner. Local startup has been blocked.')
-    }
-    ownerUserId = ownerIdentity?.userId ?? administratorUsers[0].id
-    if (administratorUsers[0].id !== ownerUserId) {
-      throw new Error('The configured Owner identity does not match the single Administrator in the ProjectFlow SQLite workspace.')
     }
     const owner = await options.dataStore.users.getById(ownerUserId)
     assertSingleOwnerState(owner, allUsers, ownerUserId)
+    if (administratorUsers.length !== 1 || administratorUsers[0].id !== ownerUserId) {
+      throw new Error('The configured Owner identity does not match the single Administrator in the ProjectFlow SQLite workspace.')
+    }
     const [legacyOwnerCredential, workspaceOwnerCredential] = await Promise.all([
       options.credentialStore.getByUserId(ownerUserId),
       options.dataStore.getLocalCredentialByUserId(ownerUserId),
