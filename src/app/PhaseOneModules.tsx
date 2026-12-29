@@ -209,8 +209,6 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
     lifecycle:portfolioData.lifecycle,
     governance:portfolioData.governance,
     audit:portfolioData.audit,
-    memberships,
-    users:directoryUsers,
     employees,
     allocations:resourceAllocations,
     organizationName,
