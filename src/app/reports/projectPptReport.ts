@@ -28,8 +28,6 @@ const C = {
   pale: 'F5F6F6', green: '00B85A', amber: 'F2B51D', red: 'E52323',
   grey: 'A8ADB0', white: 'FFFFFF', dark: '41474B',
 }
-const SW = 13.333
-const SH = 7.5
 const val = (value: unknown, fallback = 'Not Recorded') => {
   const text = String(value ?? '').trim()
   return text || fallback
@@ -105,9 +103,6 @@ function addGridTable(slide: any, pptx: any, x: number, y: number, widths: numbe
     })
   })
   return y + headH + visibleRows.length * rowH
-}
-function recordText(item: FlowRecord, index: number) {
-  return String(index + 1) + '. ' + short(item.title, 58) + ' · ' + val(item.status, 'Not set')
 }
 function classifyRag(project: Project, work: FlowRecord[], milestones: FlowRecord[], risks: FlowRecord[], allocations: ResourceAllocation[]): { overall: Rag; dimensions: Array<[string, Rag, string]> } {
   const today = new Date().toISOString().slice(0, 10)
@@ -247,11 +242,8 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
     const work = can('workItem.read') ? input.workItems.filter(item => item.projectId === project.id) : []
     const milestones = input.milestones.filter(item => item.projectId === project.id)
     const risks = can('risk.read') ? input.risks.filter(item => item.projectId === project.id) : []
-    const lifecycle = input.lifecycle.filter(item => item.projectId === project.id).sort((a, b) => Number(a.order ?? 999) - Number(b.order ?? 999))
     const governance = can('governance.read') ? input.governance.filter(item => item.projectId === project.id) : []
-    const audit = input.audit.filter(item => item.projectId === project.id).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)))
     const allocations = can('resource.read') || can('project.manageMembers') ? input.allocations.filter(item => item.projectId === project.id) : []
-    const assignments = can('resource.read') || can('project.manageMembers') ? input.memberships.filter(item => item.projectId === project.id && item.active !== false) : []
     const rag = classifyRag(project, work, milestones, risks, allocations)
 
     // 1 — Overall Summary
@@ -289,7 +281,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       ].slice(0, 4)
       const raidRows = raid.map(({ item, type }) => [item.id.slice(0, 6), type, short(item.title, 58), short(item.mitigation || item.description, 70), dateLabel(item.dueDate || item.updatedAt), val(item.owner, '—'), val(item.status), isOpen(item.status) ? (type === 'Risk' && Number(item.inherentScore || 0) >= 15 ? 'RED' : 'AMBER') : 'GREEN'])
       addGridTable(slide, pptx, 0.32, 4.82, [0.65, 0.8, 2.25, 3.1, 0.85, 0.85, 0.8, 0.7], ['ID', 'Type', 'Description', 'Mitigation / Next Steps', 'Date', 'Owner', 'Status', 'RAG'], raidRows.length ? raidRows : [['—', '—', 'No RAID records captured', '—', '—', '—', '—', '—']], 0.43, 7.1, 4)
-      addFooter(slide, project, 2, 5)
+      addFooter(slide, project, 3, 5)
     }
 
     // 2 — Internal Process and milestone status
@@ -307,7 +299,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       addText(slide, 'Milestone Status', 0.43, 4.85, 4.0, 0.25, { fontSize: 11, bold: true, color: C.ink })
       const milestoneRows = milestones.map(item => [short(item.title, 56), val(item.status), short(item.description || item.remarks, 70)])
       addGridTable(slide, pptx, 0.34, 5.15, [4.0, 3.2, 5.45], ['Milestone', 'Status', 'Remarks'], milestoneRows.length ? milestoneRows : [['No milestones recorded', 'Not recorded', '']], 0.31, 7.4, 5)
-      addFooter(slide, project, 2, 5)
+      addFooter(slide, project, 4, 5)
     }
 
     // 3 — Project Plan and Key Asks
@@ -346,7 +338,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const asks = governance.filter(item => /dependenc|support|required|cross.?util|ask/i.test(String(item.type || '') + ' ' + item.title))
       const askRows = asks.map((item, index) => [String(index + 1), short(item.title, 80), short(item.description || item.mitigation, 90), val(item.owner)])
       addGridTable(slide, pptx, 0.35, Math.max(4.96, yEnd + 0.62), [0.6, 3.0, 6.7, 2.1], ['Sl No', 'Ask', 'Details / Next Steps', 'Support From'], askRows.length ? askRows : [['—', 'No support asks recorded', '', '']], 0.38, 7.5, 4)
-      addFooter(slide, project, 3, 5)
+      addFooter(slide, project, 5, 5)
     }
 
     // 4 — Resource Summary
@@ -367,7 +359,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
         return [employee?.fullName || item.employeeId, (otherProject?.code || '') + ' ' + (otherProject?.name || ''), item.role + ' · ' + item.allocationPercent + '%']
       })
       addGridTable(slide, pptx, 0.35, 6.33, [2.35, 5.1, 4.95], ['Resource Name', 'Additional Project', 'Remarks'], additionalRows.length ? additionalRows : [['No additional assignments', '', '']], 0.31, 7.2, 2)
-      addFooter(slide, project, 4, 5)
+      addFooter(slide, project, 6, 5)
     }
 
     // 5 — Features delivered across value streams
@@ -393,7 +385,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
         const bullets = items.length ? items.slice(0, 8).map(item => '• ' + short(item.title, 58)) : ['No tagged features recorded.']
         addText(slide, bullets.join('\n'), x + 0.13, 3.16, cardW - 0.26, 2.95, { fontSize: 8.2, valign: 'top', breakLine: false })
       })
-      addFooter(slide, project, 5, 5)
+      addFooter(slide, project, 6, 5)
     }
   }
 
