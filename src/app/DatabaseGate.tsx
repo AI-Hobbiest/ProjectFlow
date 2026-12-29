@@ -10,7 +10,7 @@ import { initialiseLocalProjectFlowRuntime, LocalApiProjectFlowStore } from '../
 import { dexieProjectFlowStore } from '../data/dexieProjectFlowStore'
 import { createProjectFlowBackup, validateProjectFlowBackup } from '../data/projectFlowBackup'
 import { PROJECTFLOW_COLLECTIONS } from '../data/storageContracts'
-import { importLegacyProjectFlowAccounts } from '../data/importLegacyProjectFlowAccounts'
+import { importMissingLegacyProjectFlowAccounts } from '../data/importLegacyProjectFlowAccounts'
 
 interface Props {
   onReady: () => void
@@ -68,16 +68,19 @@ async function prepareBrowserWorkspace(handle: ProjectFlowBrowserFileHandle, set
       }
     }
 
-    const users = await store.users.list()
-    const localCredentials = await Promise.all(users.map(user => store.getLocalCredentialByUserId(user.id)))
-    if (!localCredentials.some(Boolean) && window.location.hostname.endsWith('github.io')) {
-      // GitHub Pages is the development/test environment. The current published
-      // account directory is imported once into this browser's private SQLite DB.
-      setMessage('Preparing your development workspace account…')
+    if (window.location.hostname.endsWith('github.io')) {
+      // Recover only missing account records. Existing SQLite password hashes
+      // and profiles are preserved, including passwords changed after import.
+      setMessage('Checking your existing ProjectFlow account…')
       const accountUrl = new URL(`${import.meta.env.BASE_URL}data/projectflow-accounts.json`, window.location.href)
       const response = await fetch(accountUrl, { cache: 'no-cache' })
-      if (!response.ok) throw new Error('The development account directory could not be loaded.')
-      await importLegacyProjectFlowAccounts(await response.json() as unknown, store)
+      if (response.ok) {
+        await importMissingLegacyProjectFlowAccounts(await response.json() as unknown, store)
+      } else {
+        const users = await store.users.list()
+        const credentials = await Promise.all(users.map(user => store.getLocalCredentialByUserId(user.id)))
+        if (!credentials.some(Boolean)) throw new Error('The existing GitHub-hosted account could not be restored because the account directory is unavailable.')
+      }
     }
 
     const readyUsers = await store.users.list()
