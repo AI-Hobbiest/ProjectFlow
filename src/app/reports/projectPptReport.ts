@@ -2,7 +2,6 @@ import pptxgen from 'pptxgenjs'
 import type { FlowRecord } from '../domain/flowRecord'
 import type { Project } from '../domain/project'
 import type { Employee, ResourceAllocation } from '../domain/resource'
-import type { ProjectAssignment, WorkspaceUser } from '../domain/workspaceUser'
 import type { Permission } from '../domain/accessControl'
 
 export interface ProjectPptReportInput {
@@ -13,8 +12,6 @@ export interface ProjectPptReportInput {
   lifecycle: FlowRecord[]
   governance: FlowRecord[]
   audit: FlowRecord[]
-  memberships: ProjectAssignment[]
-  users: WorkspaceUser[]
   employees: Employee[]
   allocations: ResourceAllocation[]
   organizationName?: string
@@ -158,7 +155,6 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
   const nextWeekIso = nextWeek.toISOString().slice(0, 10)
   const org = input.organizationName || 'PROJECTFLOW'
   const scopeIds = new Set(reportProjects.map(item => item.id))
-  const accessibleAllocations = input.allocations.filter(item => scopeIds.has(item.projectId))
 
   for (let projectIndex = 0; projectIndex < reportProjects.length; projectIndex++) {
     const project = reportProjects[projectIndex]
@@ -171,7 +167,6 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
     const audit = input.audit.filter(item => item.projectId === project.id).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)))
     const allocations = can('resource.read') || can('project.manageMembers') ? input.allocations.filter(item => item.projectId === project.id) : []
     const assignments = can('resource.read') || can('project.manageMembers') ? input.memberships.filter(item => item.projectId === project.id && item.active !== false) : []
-    const people = allocations.map(item => input.employees.find(employee => employee.id === item.employeeId)).filter((item): item is Employee => Boolean(item))
     const rag = classifyRag(project, work, milestones, risks, allocations)
 
     // 1 — Overall Summary
@@ -299,13 +294,13 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const tagged = featureItems.filter(item => String((item as unknown as Record<string, unknown>).valueStream || '').trim())
       const standard = ['Revenue Growth', 'Operational Efficiency', 'Compliance & Controls', 'Regulatory Readiness', 'Customer Experience']
       const discovered = [...new Set(tagged.map(item => String((item as unknown as Record<string, unknown>).valueStream).trim()))]
-      const streams = discovered.length ? [...discovered.slice(0, 5)] : standard
+      const streams = discovered.length ? [...discovered.slice(0, 5)] : featureItems.length ? ['Unclassified'] : standard
       while (streams.length < 5) streams.push(standard[streams.length])
       const streamColors = ['079FC2', 'F28C18', '71358B', '0879C7', '50B848']
       const cardW = 2.45
       streams.slice(0, 5).forEach((stream, index) => {
         const x = 0.4 + index * 2.52
-        const items = tagged.filter(item => String((item as unknown as Record<string, unknown>).valueStream || '').trim() === stream)
+        const items = stream === 'Unclassified' ? featureItems.filter(item => !String((item as unknown as Record<string, unknown>).valueStream || '').trim()) : tagged.filter(item => String((item as unknown as Record<string, unknown>).valueStream || '').trim() === stream)
         addRect(slide, pptx, x, 1.55, cardW, 1.42, streamColors[index], streamColors[index])
         addText(slide, String(items.length), x + 0.12, 1.77, cardW - 0.24, 0.55, { fontSize: 27, bold: true, color: C.white, align: 'center' })
         addText(slide, stream, x + 0.12, 2.4, cardW - 0.24, 0.38, { fontSize: 9.5, bold: true, color: C.white, align: 'center' })
