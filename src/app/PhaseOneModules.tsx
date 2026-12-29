@@ -197,37 +197,185 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
   XLSX.utils.book_append_sheet(book,sheet,active.slice(0,31))
   XLSX.writeFile(book,`ProjectFlow-${project?.code||'project'}-${active.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}.xlsx`)
  }
- const exportWeeklyStatusPpt=()=>{
-  const pptx=new pptxgen()
-  pptx.layout='LAYOUT_WIDE'
-  pptx.author='ProjectFlow'
-  pptx.subject='Weekly project status report'
-  pptx.title=`Weekly Status Report · ${project?.name||'Portfolio'}`
-  pptx.company='ProjectFlow'
-  pptx.theme={headFontFace:'Aptos Display',bodyFontFace:'Aptos'}
-  const weekEnd=new Date()
-  const weekStart=new Date(weekEnd);weekStart.setDate(weekStart.getDate()-6)
-  const dateLabel=(d:Date)=>d.toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'})
-  const done=workItems.filter(x=>x.status==='Done').length
-  const blocked=workItems.filter(x=>x.status==='Blocked').length
-  const highRisks=risks.filter(x=>Number(x.inherentScore??0)>=15&&x.status!=='Done')
-  const overdue=workItems.filter(x=>(x.dueDate||x.plannedEndDate||'')<new Date().toISOString().slice(0,10)&&x.status!=='Done')
-  const rag=project?.health==='Delayed'||highRisks.length>=3||overdue.length>=5?'RED':project?.health==='At Risk'||blocked>0||highRisks.length>0||overdue.length>0?'AMBER':'GREEN'
-  const color=rag==='RED'?'C94C4C':rag==='AMBER'?'D69E2E':'26966F'
-  const title=(slide:any,text:string)=>slide.addText(text,{x:.45,y:.25,w:12.2,h:.45,fontFace:'Aptos Display',fontSize:24,bold:true,color:'172B4D',margin:0})
-  const slide=pptx.addSlide();slide.background={color:'F5F7FA'}
-  title(slide,'WEEKLY STATUS REPORT')
-  slide.addText(project?.name||'Portfolio overview',{x:.5,y:.9,w:9,h:.4,fontSize:18,bold:true,color:'344563',margin:0})
-  slide.addText(`${project?.code||'ALL PROJECTS'}  ·  ${dateLabel(weekStart)} – ${dateLabel(weekEnd)}`,{x:.5,y:1.35,w:8,h:.25,fontSize:10,color:'6B778C',margin:0})
-  slide.addShape(pptx.ShapeType.roundRect,{x:10.3,y:.85,w:2.3,h:.75,rectRadius:.08,line:{color,width:1},fill:{color,transparency:88}})
-  slide.addText(`OVERALL RAG\n${rag}`,{x:10.35,y:.94,w:2.2,h:.55,fontSize:16,bold:true,color,align:'center',valign:'middle',breakLine:false,margin:.02})
-  const metrics=[['Work items',workItems.length],['Completed',done],['Milestones',milestones.length],['Open risks',risks.filter(x=>x.status!=='Done').length]]
-  metrics.forEach((m,i)=>{const x=.5+i*3.12;slide.addShape(pptx.ShapeType.roundRect,{x,y:1.9,w:2.8,h:1.05,rectRadius:.06,line:{color:'DFE4EC',width:1},fill:{color:'FFFFFF'}});slide.addText(String(m[1]),{x:x+.16,y:2.08,w:2.45,h:.42,fontSize:22,bold:true,color:'172B4D',margin:0});slide.addText(String(m[0]),{x:x+.16,y:2.57,w:2.45,h:.2,fontSize:10,color:'6B778C',margin:0})})
-  const governance=portfolioData.governance
-   const sections=[{h:'DELIVERY POSITION',t:`Status: ${project?.status||'Not specified'}  ·  Methodology: ${project?.methodology||'—'}\nWork completion: ${workItems.length?Math.round(done/workItems.length*100):0}%  ·  Blocked work: ${blocked}\nMilestones: ${milestones.filter(x=>x.status==='Done').length} completed of ${milestones.length}`},{h:'KEY RISKS & ATTENTION',t:`${highRisks.length} high-exposure open risks  ·  ${overdue.length} overdue work commitments\n${highRisks.slice(0,3).map(x=>x.title).join('  •  ')||'No high-exposure risks currently flagged.'}`},{h:'GOVERNANCE & NEXT WEEK',t:`Governance records: ${governance.length}  ·  Pending decisions: ${governance.filter(x=>!['Done','Approved'].includes(x.status)).length}\nNext week focus: Review overdue commitments, progress open mitigations and confirm upcoming milestone owners.`}]
-  sections.forEach((s,i)=>{const y=3.2+i*1.18;slide.addText(s.h,{x:.55,y,w:11.8,h:.22,fontSize:10,bold:true,color:'526581',charSpacing:1,margin:0});slide.addText(s.t,{x:.55,y:y+.28,w:11.8,h:.72,fontSize:12,color:'253858',breakLine:false,fit:'shrink',margin:.04})})
-  slide.addText('ProjectFlow · Weekly management summary · Prepared from current workspace records',{x:.5,y:7.15,w:12.2,h:.18,fontSize:8,color:'8993A4',align:'right',margin:0})
-  pptx.writeFile({fileName:`ProjectFlow-Weekly-Status-${project?.code||'Portfolio'}.pptx`})
+ const exportWeeklyStatusPpt=async()=>{
+  try{
+   const reportProjects=(projectId===ALL_PROJECTS?visibleProjects:visibleProjects.filter(item=>item.id===projectId)).filter(item=>Boolean(item?.id))
+   if(!reportProjects.length){setError('Select a project you are authorised to report on.');return}
+   const pptx=new pptxgen()
+   pptx.layout='LAYOUT_WIDE'
+   pptx.author='ProjectFlow'
+   pptx.subject='Detailed two-slide project delivery report'
+   pptx.title='Project Delivery Reports'
+   pptx.company=organizationName||'ProjectFlow'
+   pptx.theme={headFontFace:'Aptos Display',bodyFontFace:'Aptos'}
+   const fmt=(value:unknown,fallback='Not set')=>{
+    const raw=String(value??'').trim()
+    if(!raw)return fallback
+    const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    if(iso)return new Date(Number(iso[1]),Number(iso[2])-1,Number(iso[3])).toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'})
+    const parsed=new Date(raw)
+    return Number.isNaN(parsed.getTime())?raw:parsed.toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'})
+   }
+   const val=(value:unknown,fallback='—')=>{const raw=String(value??'').trim();return raw||fallback}
+   const datePair=(startValue:unknown,endValue:unknown)=>fmt(startValue)+' → '+fmt(endValue)
+   const addPanel=(slide:any,heading:string,body:string,x:number,y:number,w:number,h:number,baseFont=7.1)=>{
+    slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
+    slide.addText(heading.toUpperCase(),{x:x+.14,y:y+.10,w:w-.28,h:.20,fontFace:'Aptos Display',fontSize:9,bold:true,color:'526581',charSpacing:.55,margin:0})
+    slide.addShape(pptx.ShapeType.line,{x:x+.14,y:y+.39,w:w-.28,h:0,line:{color:'E9EEF5',width:.7}})
+    slide.addText(body||'No records have been captured.',{x:x+.14,y:y+.48,w:w-.28,h:h-.58,fontFace:'Aptos',fontSize:baseFont,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.025,paraSpaceAfter:2})
+   }
+   const addMetric=(slide:any,x:number,y:number,w:number,label:string,value:string,detail:string,accent:string)=>{
+    slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h:.82,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
+    slide.addShape(pptx.ShapeType.rect,{x,y,w:.055,h:.82,line:{color:accent,transparency:100},fill:{color:accent}})
+    slide.addText(label.toUpperCase(),{x:x+.16,y:y+.09,w:w-.28,h:.16,fontSize:7.2,bold:true,color:'718096',charSpacing:.45,margin:0})
+    slide.addText(value,{x:x+.16,y:y+.27,w:w-.28,h:.32,fontFace:'Aptos Display',fontSize:18,bold:true,color:'172B4D',margin:0,fit:'shrink'})
+    slide.addText(detail,{x:x+.16,y:y+.62,w:w-.28,h:.13,fontSize:6.6,color:'718096',margin:0,fit:'shrink'})
+   }
+   const addPageHeader=(slide:any,projectName:string,projectCode:string,page:number,total:number,projectIndex:number)=>{
+    slide.background={color:'F4F7FB'}
+    slide.addShape(pptx.ShapeType.rect,{x:0,y:0,w:13.333,h:.09,line:{color:'244A76',transparency:100},fill:{color:'244A76'}})
+    slide.addText(organizationName||'PROJECTFLOW',{x:.48,y:.19,w:4.8,h:.18,fontFace:'Aptos Display',fontSize:9,bold:true,color:'244A76',charSpacing:.8,margin:0})
+    slide.addText('PROJECT '+projectIndex+' OF '+total+'  ·  SLIDE '+page+' OF 2',{x:8.0,y:.19,w:4.85,h:.18,fontSize:7.6,bold:true,color:'718096',align:'right',charSpacing:.55,margin:0})
+    slide.addText(projectName,{x:.48,y:.48,w:11.9,h:.42,fontFace:'Aptos Display',fontSize:22,bold:true,color:'172B4D',margin:0,fit:'shrink'})
+    slide.addText(projectCode,{x:.49,y:.93,w:11.8,h:.18,fontSize:8.2,color:'718096',margin:0})
+   }
+   const statusColor=(status:string)=>{
+    if(['Done','Approved','Completed','On Track'].includes(status))return '26966F'
+    if(['Blocked','Rejected','Delayed','Critical'].includes(status))return 'C94C4C'
+    if(['In Progress','In Review','Pending','At Risk','Active'].includes(status))return 'D69E2E'
+    return '718096'
+   }
+   const recordsFor=(items:FlowRecord[],id:string)=>items.filter(item=>item.projectId===id)
+   for(let projectIndex=0;projectIndex<reportProjects.length;projectIndex++){
+    const p=reportProjects[projectIndex]
+    const permitted=(permissionName:Permission)=>Boolean(accessContext&&canPerform(accessContext,p.id,permissionName))
+    const canReadWork=permitted('workItem.read')
+    const canReadRisks=permitted('risk.read')
+    const canReadGovernance=permitted('governance.read')
+    const canReadResources=permitted('resource.read')||permitted('project.manageMembers')
+    const pWork=canReadWork?recordsFor(portfolioData.workItems,p.id):[]
+    const pMilestones=recordsFor(portfolioData.milestones,p.id)
+    const pRisks=canReadRisks?recordsFor(portfolioData.risks,p.id):[]
+    const pGovernance=canReadGovernance?recordsFor(portfolioData.governance,p.id):[]
+    const pLifecycle=recordsFor(portfolioData.lifecycle,p.id).sort((a,b)=>Number(a.order??999)-Number(b.order??999))
+    const pAudit=recordsFor(portfolioData.audit,p.id).sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt)))
+    const pAssignments=canReadResources?memberships.filter(item=>item.projectId===p.id&&item.active!==false):[]
+    const pAllocations=canReadResources?resourceAllocations.filter(item=>item.projectId===p.id):[]
+    const done=pWork.filter(item=>item.status==='Done').length
+    const blocked=pWork.filter(item=>item.status==='Blocked').length
+    const openRisks=pRisks.filter(item=>!['Done','Closed','Accepted'].includes(item.status))
+    const criticalRisks=openRisks.filter(item=>Number(item.inherentScore??0)>=15||item.escalationRequired===true)
+    const completedMilestones=pMilestones.filter(item=>['Done','Completed'].includes(item.status)).length
+    const pendingGovernance=pGovernance.filter(item=>!['Done','Approved','Rejected'].includes(item.status))
+    const allocatedPercent=pAllocations.filter(item=>item.status!=='Completed').reduce((sum,item)=>sum+Number(item.allocationPercent||0),0)
+    const uniquePeople=new Set(pAllocations.filter(item=>item.status!=='Completed').map(item=>item.employeeId))
+    const lifecycleRows=pLifecycle.length?pLifecycle:(stages[p.methodology]||stages.Hybrid).map((stage,index)=>({id:'template-'+index,projectId:p.id,title:stage,type:'Stage',status:'Not configured',owner:'',dueDate:'',priority:'Medium',description:'',createdAt:'',updatedAt:'',order:index} as FlowRecord))
+    const projectSubtitle=[val(p.code,''),val(p.projectType,'Implementation / Transformation'),val(p.engagementModel,'Not specified'),val(p.methodology,'Hybrid')].filter(Boolean).join('  ·  ')
+    const page1=pptx.addSlide()
+    addPageHeader(page1,p.name,projectSubtitle,1,reportProjects.length,projectIndex+1)
+    const health=val(p.health,'Not assessed')
+    const state=val(p.status,'Unknown')
+    const healthColor=statusColor(health)
+    const stateColor=statusColor(state)
+    page1.addShape(pptx.ShapeType.roundRect,{x:9.52,y:.54,w:1.45,h:.35,rectRadius:.06,line:{color:stateColor,width:1},fill:{color:stateColor,transparency:88}})
+    page1.addText(state.toUpperCase(),{x:9.58,y:.64,w:1.33,h:.12,fontSize:7.2,bold:true,color:stateColor,align:'center',margin:0,fit:'shrink'})
+    page1.addShape(pptx.ShapeType.roundRect,{x:11.08,y:.54,w:1.78,h:.35,rectRadius:.06,line:{color:healthColor,width:1},fill:{color:healthColor,transparency:88}})
+    page1.addText(health.toUpperCase(),{x:11.14,y:.64,w:1.66,h:.12,fontSize:7.2,bold:true,color:healthColor,align:'center',margin:0,fit:'shrink'})
+    addPanel(page1,'PROJECT OBJECTIVE & BUSINESS OUTCOME',val(p.objective,'No project objective has been captured.'),.45,1.22,12.43,.67,8.2)
+    const meta=[
+     ['SPONSOR',val(p.sponsor)],
+     ['DELIVERY OWNER',val(p.deliveryOwner)],
+     ['PROJECT WINDOW',fmt(p.startDate)+'  →  '+fmt(p.targetDate)],
+     ['PRIORITY',val(p.priority)+'  ·  '+val(p.projectType,'Implementation / Transformation')],
+    ]
+    meta.forEach((item,index)=>{
+     const x=.45+index*3.14
+     page1.addShape(pptx.ShapeType.roundRect,{x,y:1.99,w:2.99,h:.66,rectRadius:.05,line:{color:'DCE3ED',width:.7},fill:{color:'FFFFFF'}})
+     page1.addText(item[0],{x:x+.12,y:2.08,w:2.75,h:.14,fontSize:7,bold:true,color:'718096',margin:0})
+     page1.addText(item[1],{x:x+.12,y:2.27,w:2.75,h:.26,fontSize:9.5,bold:true,color:'253858',margin:0,fit:'shrink',valign:'middle'})
+    })
+    const metrics=[
+     {label:'WORK COMPLETED',value:canReadWork?String(done)+'/'+pWork.length:'Restricted',detail:canReadWork?(pWork.length?Math.round(done/pWork.length*100):0)+'% complete':'Role restricted',accent:'3973AC'},
+     {label:'MILESTONES',value:String(completedMilestones)+'/'+pMilestones.length,detail:'Completed commitments',accent:'26966F'},
+     {label:'OPEN RISKS',value:canReadRisks?String(openRisks.length):'Restricted',detail:canReadRisks?String(criticalRisks.length)+' critical / escalated':'Role restricted',accent:'C94C4C'},
+     {label:'PENDING GOVERNANCE',value:canReadGovernance?String(pendingGovernance.length):'Restricted',detail:'Decisions / approvals',accent:'D69E2E'},
+     {label:'RESOURCE CAPACITY',value:canReadResources?Math.round(allocatedPercent)+'%':'Restricted',detail:canReadResources?String(uniquePeople.size)+' assigned people':'Role restricted',accent:'7256A8'},
+    ]
+    metrics.forEach((item,index)=>addMetric(page1,.45+index*2.52,2.78,2.36,item.label,item.value,item.detail,item.accent))
+    page1.addShape(pptx.ShapeType.roundRect,{x:.45,y:3.76,w:6.05,h:1.48,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
+    page1.addText('WORK EXECUTION BY STATUS',{x:.60,y:3.88,w:5.7,h:.18,fontSize:8.5,bold:true,color:'526581',charSpacing:.5,margin:0})
+    if(canReadWork){
+     statuses.forEach((status,index)=>{
+      const y=4.17+index*.205
+      const count=pWork.filter(item=>item.status===status).length
+      const ratio=pWork.length?count/pWork.length:0
+      page1.addText(status,{x:.62,y:y+.005,w:1.08,h:.14,fontSize:7,color:'526581',margin:0})
+      page1.addShape(pptx.ShapeType.roundRect,{x:1.78,y:y+.025,w:3.55,h:.09,rectRadius:.035,line:{color:'EDF1F6',transparency:100},fill:{color:'EDF1F6'}})
+      if(ratio>0)page1.addShape(pptx.ShapeType.roundRect,{x:1.78,y:y+.025,w:Math.max(.035,3.55*ratio),h:.09,rectRadius:.035,line:{color:statusColor(status),transparency:100},fill:{color:statusColor(status)}})
+      page1.addText(String(count),{x:5.52,y:y-.003,w:.55,h:.15,fontSize:7.2,bold:true,color:'253858',align:'right',margin:0})
+     })
+    }else page1.addText('Work-item status distribution is restricted by the active role.',{x:.62,y:4.35,w:5.55,h:.3,fontSize:8,color:'718096',margin:0})
+    page1.addShape(pptx.ShapeType.roundRect,{x:6.68,y:3.76,w:6.20,h:1.48,rectRadius:.06,line:{color:'DCE3ED',width:.8},fill:{color:'FFFFFF'}})
+    page1.addText('DELIVERY CONTROL SNAPSHOT',{x:6.84,y:3.88,w:5.85,h:.18,fontSize:8.5,bold:true,color:'526581',charSpacing:.5,margin:0})
+    const nextMilestone=pMilestones.filter(item=>!['Done','Completed'].includes(item.status)).sort((a,b)=>String(a.dueDate||a.plannedEndDate).localeCompare(String(b.dueDate||b.plannedEndDate)))[0]
+    const controlLines=[
+     'Project window: '+fmt(p.startDate)+' to '+fmt(p.targetDate)+'  ·  Last updated: '+fmt(p.updatedAt),
+     'Milestones: '+completedMilestones+' completed / '+pMilestones.length+' total  ·  Next due: '+(nextMilestone?.title||'None outstanding'),
+     'Work: '+(canReadWork?(done+' completed · '+blocked+' blocked · '+pWork.length+' total'):'Restricted')+'  ·  Risks: '+(canReadRisks?(openRisks.length+' open · '+criticalRisks.length+' critical'):'Restricted'),
+     'Governance: '+(canReadGovernance?(pendingGovernance.length+' awaiting action'):'Restricted')+'  ·  Resources: '+(canReadResources?(uniquePeople.size+' people · '+Math.round(allocatedPercent)+'% assigned'):'Restricted'),
+    ]
+    page1.addText(controlLines.join('\n'),{x:6.84,y:4.16,w:5.84,h:.94,fontSize:7.4,color:'253858',valign:'top',breakLine:false,fit:'shrink',margin:.02,paraSpaceAfterPt:3})
+    const lifecycleText=lifecycleRows.map((item,index)=>String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'  ·  Target: '+fmt(item.plannedEndDate||item.dueDate)+'  ·  Actual: '+fmt(item.actualEndDate)).join('\n')
+    addPanel(page1,'LIFECYCLE & STAGE-GATE PROGRESSION',lifecycleText,.45,5.36,12.43,1.63,7.0)
+    page1.addText('Prepared from project records available to the active role. Restricted sections are intentionally omitted.',{x:.48,y:7.18,w:12.3,h:.12,fontSize:6.3,color:'8993A4',align:'right',margin:0})
+    const page2=pptx.addSlide()
+    addPageHeader(page2,p.name,'DELIVERY DETAIL, RISK, GOVERNANCE & RESOURCE REGISTERS',2,reportProjects.length,projectIndex+1)
+    const workText=canReadWork?pWork.map((item,index)=>{
+     const extra=['Plan '+datePair(item.plannedStartDate,item.plannedEndDate),'Actual '+datePair(item.actualStartDate,item.actualEndDate),'Due '+fmt(item.dueDate),item.estimate!==undefined?'Estimate '+val(item.estimate):'',item.sprint?'Sprint '+val(item.sprint):'',item.parentTitle?'Parent '+val(item.parentTitle):''].filter(Boolean).join('  ·  ')
+     return String(index+1)+'. '+val(item.title)+'  ['+val(item.type)+']  ·  '+val(item.status)+'  ·  '+val(item.priority)+'\n   Owner: '+val(item.owner)+'  ·  '+extra+'\n   Details: '+val(item.description,'No description captured.')
+    }).join('\n\n'):'Work-item details are restricted by the active role.'
+    const riskText=canReadRisks?pRisks.map((item,index)=>{
+     return String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'\n   Inherent: '+val(item.inherentScore)+'/25  ·  Residual: '+val(item.residualScore)+'/25  ·  L/I: '+val(item.likelihood)+'/'+val(item.impact)+'  ·  '+(item.escalationRequired===true?'ESCALATION REQUIRED':'No escalation flag')+'\n   Mitigation: '+val(item.mitigation,'Not captured.')+'\n   Context: '+val(item.description,'No description captured.')
+    }).join('\n\n'):'Risk details are restricted by the active role.'
+    const resourceLines:string[]=[]
+    if(canReadResources){
+     resourceLines.push('PROJECT MEMBERSHIPS')
+     if(pAssignments.length)resourceLines.push(...pAssignments.map(item=>{
+      const person=directoryUsers.find(user=>user.id===item.userId)
+      return '• '+val(person?.displayName,item.userId)+'  ·  '+val(item.role)+'  ·  '+val(person?.email)
+     }))
+     else resourceLines.push('No active project memberships.')
+     resourceLines.push('RESOURCE ALLOCATIONS')
+     if(pAllocations.length)resourceLines.push(...pAllocations.map(item=>{
+      const person=employees.find(employee=>employee.id===item.employeeId)
+      return '• '+val(person?.fullName,item.employeeId)+' ('+val(person?.employeeCode)+')  ·  '+val(item.role)+'  ·  '+item.allocationPercent+'%  ·  '+item.weeklyCapacityHours+' hrs/week\n  '+val(person?.designation)+' / '+val(person?.department)+'  ·  '+fmt(item.startDate)+' to '+fmt(item.endDate)+'  ·  '+val(item.status)
+     }))
+     else resourceLines.push('No resource allocations recorded.')
+     const missingProfiles=pAllocations.filter(item=>!employees.some(person=>person.id===item.employeeId)).length
+     if(missingProfiles)resourceLines.push(String(missingProfiles)+' allocation(s) have no linked employee profile.')
+    }else resourceLines.push('Resource and membership details are restricted by the active role.')
+    const milestoneText=pMilestones.map((item,index)=>{
+     return String(index+1)+'. '+val(item.title)+'  ·  '+val(item.status)+'  ·  Owner: '+val(item.owner)+'  ·  Priority: '+val(item.priority)+'\n   Plan: '+datePair(item.plannedStartDate,item.plannedEndDate)+'  ·  Actual: '+datePair(item.actualStartDate,item.actualEndDate)+'  ·  Due: '+fmt(item.dueDate||item.plannedEndDate)+'\n   Details: '+val(item.description,'No description captured.')
+    }).join('\n\n')
+    const governanceText=canReadGovernance?pGovernance.map((item,index)=>{
+     return String(index+1)+'. '+val(item.title)+'  ['+val(item.type)+']  ·  '+val(item.status)+'  ·  '+val(item.approvalStatus,'Approval not set')+'\n   Owner: '+val(item.owner)+'  ·  Due: '+fmt(item.dueDate)+'  ·  Priority: '+val(item.priority)+'\n   Decision / context: '+val(item.description,'No notes captured.')
+    }).join('\n\n'):'Governance details are restricted by the active role.'
+    const activityText=pAudit.length?pAudit.slice(0,8).map(item=>'• '+val(item.title)+'  ·  '+val(item.owner,'System')+'  ·  '+fmt(item.updatedAt||item.createdAt)).join('\n'):'No audit activity recorded.'
+    addPanel(page2,'WORK ITEMS & DELIVERY COMMITMENTS',workText,.45,1.22,4.08,2.72,7.0)
+    addPanel(page2,'RISK REGISTER & MITIGATIONS',riskText,4.63,1.22,4.08,2.72,7.0)
+    addPanel(page2,'PROJECT TEAM & CAPACITY',resourceLines.join('\n'),8.81,1.22,4.07,2.72,7.0)
+    addPanel(page2,'MILESTONE REGISTER',milestoneText,.45,4.07,4.08,2.90,7.0)
+    addPanel(page2,'GOVERNANCE, DECISIONS & APPROVALS',governanceText,4.63,4.07,4.08,2.90,7.0)
+    addPanel(page2,'RECENT AUDIT ACTIVITY  ·  '+pAudit.length+' EVENTS',activityText,8.81,4.07,4.07,2.90,7.0)
+    page2.addText('Project '+val(p.code,'—')+'  ·  Report generated '+new Date().toLocaleString()+'  ·  Full records included for selected project scope; audit panel shows latest 8 events.',{x:.48,y:7.18,w:12.3,h:.12,fontSize:6.3,color:'8993A4',align:'right',margin:0})
+   }
+   const suffix=new Date().toISOString().slice(0,10)
+   const scope=projectId===ALL_PROJECTS?'Portfolio':reportProjects.length===1?(reportProjects[0].code||'Project'):'Selected-Projects'
+   await pptx.writeFile({fileName:'ProjectFlow-Detailed-Project-Reports-'+scope+'-'+suffix+'.pptx'})
+   setError('Exported '+reportProjects.length+' project report(s): two detailed slides per project.')
+  }catch(e){
+   setError(e instanceof Error?'PPTX export failed: '+e.message:'Unable to generate the detailed project PPTX report.')
+  }
  }
  const exportReportsExcel=()=>{
   const book=XLSX.utils.book_new()
@@ -306,7 +454,7 @@ export default function PhaseOneModules({area,onProjects,selectedUserId,activeRo
    {active==='Resource Management'?<EmployeeResourceManagement selectedUserId={selectedUserId} activeRole={activeRole} accessContext={accessContext} initialEmployeeId={searchTarget?.kind==='employee'?searchTarget.recordId:undefined} section={resourceSection}/>:null}
    {active==='Finance Management'?<section className="studio-panel"><span className="panel-kicker">FINANCE WORKSPACE · DISCUSSION PLACEHOLDER</span><h2>Finance management</h2><p>This workspace is reserved for finance-related project oversight. PMO access is limited to projects mapped to the user; other access follows the configured role permissions.</p><div className="module-overview-heading"><span>POTENTIAL CAPABILITY AREAS</span><strong>Scope to be agreed</strong></div><div className="governance-summary"><div className="governance-summary-card"><span>Budget & forecast</span><strong>Planned</strong><small>Baseline budgets and forecast updates</small></div><div className="governance-summary-card"><span>Actuals & variance</span><strong>Planned</strong><small>Actual cost capture and variance review</small></div><div className="governance-summary-card"><span>Financial approvals</span><strong>Planned</strong><small>Approval thresholds and audit trail</small></div></div><div className="module-empty"><h2>Finance functionality is not implemented</h2><p>These are discussion topics only. No financial data, calculations, approvals or controls are active in this placeholder.</p></div></section>:null}
    {active==='Delivery Intelligence'?<div className="insight-layout"><div className="studio-grid insight-kpis">{[{label:'Work items completed',value:`${workDone} / ${workItems.length}`,note:`${workItems.length?Math.round(workDone/workItems.length*100):0}% complete`},{label:'Blocked work',value:workBlocked,note:'Requires intervention'},{label:'Overdue commitments',value:overdueWork.length,note:'Open items past planned finish / due date'},{label:'High exposure risks',value:criticalRisks.length,note:`${openRisks.length} open risks`},{label:'Milestones at risk',value:milestones.filter(x=>x.status==='Blocked'||(x.dueDate&&x.dueDate<today&&x.status!=='Done')).length,note:`${milestones.length} milestones tracked`}].map(x=><section className="studio-panel insight-kpi" key={x.label}><span className="panel-kicker">{x.label}</span><h2>{x.value}</h2><small>{x.note}</small></section>)}</div><div className="studio-grid insight-detail-grid"><section className="studio-panel"><span className="panel-kicker">DELIVERY EXCEPTIONS</span><h2>Needs intervention</h2>{[...overdueWork.slice(0,5),...workItems.filter(x=>x.status==='Blocked').slice(0,5)].length?[...overdueWork.slice(0,5),...workItems.filter(x=>x.status==='Blocked').slice(0,5)].map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${statusClass(x.status)}`}>{x.status}</span><small>{x.owner||'Unassigned'} · {String(x.dueDate||x.plannedEndDate||'No date')}</small></div>):<p className="page-subtitle">No overdue or blocked work items detected.</p>}</section><section className="studio-panel"><span className="panel-kicker">RISK EXPOSURE</span><h2>{openRisks.length} open risks</h2>{risks.slice(0,6).map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${Number(x.inherentScore??0)>=15?'blocked':'in-review'}`}>{String(x.inherentScore??'—')}/25</span><small>{x.owner||'Unassigned'} · {x.status}</small></div>)}{!risks.length&&<p className="page-subtitle">No risks have been recorded yet.</p>}</section></div></div>:null}
-   {active==='Reports & Analytics'?<div className="reports-layout"><section className="studio-panel reports-hero"><div><span className="panel-kicker">PROJECT PERFORMANCE REPORT</span><h2>{project?.name}</h2><p>{project?.code} · {project?.methodology} · <span className={`status-pill ${projectStatusClass(project?.status)}`}>{project?.status}</span></p></div><div className="toolbar-actions"><button className="secondary-button" onClick={exportWeeklyStatusPpt}>Export Weekly Status PPT</button><button className="primary-button" onClick={exportReportsExcel}>Export as Excel</button></div></section><div className="studio-grid report-metrics">{[{label:'Work items',value:workItems.length},{label:'Completed',value:workDone},{label:'Milestones',value:milestones.length},{label:'Risks recorded',value:risks.length}].map(x=><section className="studio-panel" key={x.label}><span className="panel-kicker">{x.label}</span><h2>{x.value}</h2></section>)}</div><div className="studio-grid report-detail-grid"><section className="studio-panel"><span className="panel-kicker">WORK ITEM STATUS DISTRIBUTION</span><h2>Execution breakdown</h2>{statuses.map(s=>{const count=workItems.filter(x=>x.status===s).length;return <div className="report-bar-row" key={s}><span>{s}</span><div><i style={{width:`${workItems.length?count/workItems.length*100:0}%`}}/></div><strong>{count}</strong></div>})}</section><section className="studio-panel"><span className="panel-kicker">MILESTONE REGISTER</span><h2>Delivery commitments</h2>{milestones.length?milestones.map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${statusClass(x.status)}`}>{x.status}</span><small>{String(x.dueDate||x.plannedEndDate||'Date not set')}</small></div>):<p className="page-subtitle">No milestones recorded yet.</p>}</section><section className="studio-panel"><span className="panel-kicker">RISK PROFILE</span><h2>Risk register summary</h2>{risks.length?risks.map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${Number(x.inherentScore??0)>=15?'blocked':'in-review'}`}>{String(x.inherentScore??'—')}/25</span><small>{x.status} · {x.owner||'Unassigned'}</small></div>):<p className="page-subtitle">No risks recorded yet.</p>}</section><section className="studio-panel"><span className="panel-kicker">GOVERNANCE ACTIVITY</span><h2>Recent decisions & approvals</h2>{portfolioData.governance.slice(0,6).map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${statusClass(x.status)}`}>{x.status}</span><small>{x.owner||'Unassigned'}</small></div>)}{!portfolioData.governance.length&&<p className="page-subtitle">No governance records yet.</p>}</section></div></div>:null}
+   {active==='Reports & Analytics'?<div className="reports-layout"><section className="studio-panel reports-hero"><div><span className="panel-kicker">PROJECT PERFORMANCE REPORT</span><h2>{project?.name}</h2><p>{project?.code} · {project?.methodology} · <span className={`status-pill ${projectStatusClass(project?.status)}`}>{project?.status}</span></p></div><div className="toolbar-actions"><button className="secondary-button" onClick={exportWeeklyStatusPpt}>Export Detailed Project PPT · 2 Slides / Project</button><button className="primary-button" onClick={exportReportsExcel}>Export as Excel</button></div></section><div className="studio-grid report-metrics">{[{label:'Work items',value:workItems.length},{label:'Completed',value:workDone},{label:'Milestones',value:milestones.length},{label:'Risks recorded',value:risks.length}].map(x=><section className="studio-panel" key={x.label}><span className="panel-kicker">{x.label}</span><h2>{x.value}</h2></section>)}</div><div className="studio-grid report-detail-grid"><section className="studio-panel"><span className="panel-kicker">WORK ITEM STATUS DISTRIBUTION</span><h2>Execution breakdown</h2>{statuses.map(s=>{const count=workItems.filter(x=>x.status===s).length;return <div className="report-bar-row" key={s}><span>{s}</span><div><i style={{width:`${workItems.length?count/workItems.length*100:0}%`}}/></div><strong>{count}</strong></div>})}</section><section className="studio-panel"><span className="panel-kicker">MILESTONE REGISTER</span><h2>Delivery commitments</h2>{milestones.length?milestones.map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${statusClass(x.status)}`}>{x.status}</span><small>{String(x.dueDate||x.plannedEndDate||'Date not set')}</small></div>):<p className="page-subtitle">No milestones recorded yet.</p>}</section><section className="studio-panel"><span className="panel-kicker">RISK PROFILE</span><h2>Risk register summary</h2>{risks.length?risks.map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${Number(x.inherentScore??0)>=15?'blocked':'in-review'}`}>{String(x.inherentScore??'—')}/25</span><small>{x.status} · {x.owner||'Unassigned'}</small></div>):<p className="page-subtitle">No risks recorded yet.</p>}</section><section className="studio-panel"><span className="panel-kicker">GOVERNANCE ACTIVITY</span><h2>Recent decisions & approvals</h2>{portfolioData.governance.slice(0,6).map(x=><div className="insight-row" key={x.id}><strong>{x.title}</strong><span className={`status-chip ${statusClass(x.status)}`}>{x.status}</span><small>{x.owner||'Unassigned'}</small></div>)}{!portfolioData.governance.length&&<p className="page-subtitle">No governance records yet.</p>}</section></div></div>:null}
    {active==='Administration'&&adminSection==='Workspace Settings'?<section className="studio-panel" style={{marginTop:16}}><span className="panel-kicker">ORGANISATION IDENTITY</span><h2>Workspace branding</h2><p className="page-subtitle">Set the organisation name and logo used by this workspace. ProjectFlow product branding remains visible and unchanged.</p><div className="form-grid" style={{alignItems:'end',marginTop:16}}><label className="field"><span>Organisation name</span><input value={organizationName} onChange={e=>setOrganizationName(e.target.value)} maxLength={100} placeholder="Enter organisation name"/></label><label className="field"><span>Organisation logo (PNG, JPG, SVG or WebP · max 1 MB)</span><input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={e=>selectOrganizationLogo(e.target.files?.[0])}/></label></div>{organizationLogo&&<div className="branding-preview"><img src={organizationLogo} alt="Organisation logo preview" style={{maxWidth:180,maxHeight:64,objectFit:'contain'}}/><button type="button" className="text-button" onClick={()=>setOrganizationLogo('')}>Remove logo</button></div>}<button type="button" className="primary-button" disabled={brandingBusy} onClick={()=>void saveWorkspaceBranding()}>{brandingBusy?'Saving…':'Save workspace branding'}</button>{brandingMessage&&<p className="page-subtitle" role="status">{brandingMessage}</p>}<p className="page-subtitle">Branding is stored in the workspace SQLite database and follows the configured ProjectFlow data-transfer and backup process.</p></section>:null}
    {active==='Administration'?<section className="studio-panel" style={{marginTop:16}}><h2>Workspace data protection</h2><p>Backups include projects, delivery records, audit history, application users, project assignments, employee profiles and resource allocations.</p><button className="primary-button" onClick={exportBackup}>Download JSON backup</button><label className="secondary-button" style={{marginLeft:8}}>Restore JSON backup<input type="file" accept="application/json" hidden onChange={e=>e.target.files?.[0]&&void importBackup(e.target.files[0])}/></label></section>:null}
    {!['Delivery Intelligence','Reports & Analytics','Administration','Resource Management'].includes(active)&&<section className="studio-panel" style={{marginTop:16}}><div className="studio-panel-heading"><div><span className="panel-kicker">{project?.methodology.toUpperCase()} · {project?.code}</span><h2>{active==='Lifecycle Management'?'Project stages':active==='Risk Management'?'Risk register':active==='Governance Centre'?'Decisions & approvals':active==='Timeline & Planning'?'Milestones & schedule':active==='Boards & Work Items'?'Delivery work items':active==='Resource Management'?'Resource management':titles[active]}</h2><p>{active==='Lifecycle Management'?'Stage gates are generated from the selected project methodology. Update status as delivery progresses.':active==='Boards & Work Items'?'Drag cards between workflow columns to update delivery status.':'Create and track records against this project.'}</p></div></div>
