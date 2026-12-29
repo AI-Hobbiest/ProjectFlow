@@ -156,11 +156,10 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
 
 
 
-  // Opening slide — modern executive portfolio Command Center.
+  // Opening slide — template-aligned portfolio Command Center.
   {
     const slide = pptx.addSlide()
-    slide.background = { color: 'F3F6F8' }
-    const navy = '102A43', navy2 = '173F5F', accent = '16A6B6', pale = 'E8F0F4'
+    slide.background = { color: C.white }
     const summaries = reportProjects.map(project => {
       const can = (permission: Permission) => input.canRead(project.id, permission)
       const work = can('workItem.read') ? input.workItems.filter(item => item.projectId === project.id) : []
@@ -191,77 +190,71 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
     const unassessed = summaries.filter(item => item.health === 'NOT ASSESSED').length
     const portfolioRag: Rag = red ? 'RED' : amber ? 'AMBER' : unassessed === summaries.length ? 'NOT ASSESSED' : 'GREEN'
 
-    // Deep executive masthead.
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 1.28, line: { color: navy, transparency: 100 }, fill: { color: navy } })
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 1.24, w: 13.333, h: 0.045, line: { color: accent, transparency: 100 }, fill: { color: accent } })
-    addText(slide, 'PROJECTFLOW  /  EXECUTIVE PORTFOLIO', 0.48, 0.2, 5.8, 0.18, { fontSize: 7.5, bold: true, color: '8CD7DF', charSpacing: 1.2 })
-    addText(slide, 'Command Center', 0.46, 0.43, 7.5, 0.48, { fontFace: 'Aptos Display', fontSize: 27, bold: true, color: C.white, margin: 0 })
-    addText(slide, 'Portfolio health, delivery ownership and executive priorities', 0.5, 0.96, 7.6, 0.17, { fontSize: 8.4, color: 'D4E0E8' })
-    addText(slide, dateLabel(today) + '  ·  ' + summaries.length + ' accessible projects', 9.35, 0.48, 3.45, 0.2, { fontSize: 8.4, color: 'D4E0E8', align: 'right' })
-    addText(slide, 'PORTFOLIO RAG', 10.05, 0.82, 1.35, 0.18, { fontSize: 7.2, bold: true, color: 'AFC4D3', align: 'right' })
-    slide.addShape(pptx.ShapeType.ellipse, { x: 11.55, y: 0.78, w: 0.2, h: 0.2, line: { color: ragColor(portfolioRag), transparency: 100 }, fill: { color: ragColor(portfolioRag) } })
-    addText(slide, portfolioRag, 11.82, 0.81, 0.95, 0.16, { fontSize: 7.2, bold: true, color: C.white })
+    // Match the supplied report: white canvas, teal heading, light-grey panels and clear tables.
+    addTitle(slide, 'Portfolio Command Center', 'Executive portfolio snapshot · ' + dateLabel(today) + ' · ' + summaries.length + ' accessible projects', org, input.organizationLogo)
+    addText(slide, 'Overall RAG', 10.75, 0.73, 1.2, 0.22, { bold: true, align: 'right', fontSize: 10, color: C.ink })
+    slide.addShape(pptx.ShapeType.ellipse, { x: 12.15, y: 0.59, w: 0.36, h: 0.36, line: { color: ragColor(portfolioRag), transparency: 100 }, fill: { color: ragColor(portfolioRag) } })
 
-    // KPI tiles.
-    const cards = [
-      { label: 'TOTAL PROJECTS', value: String(summaries.length), color: accent },
-      { label: 'ON TRACK', value: String(green), color: C.green },
-      { label: 'AT RISK', value: String(amber), color: C.amber },
-      { label: 'DELAYED', value: String(red), color: C.red },
-      { label: 'NOT ASSESSED', value: String(unassessed), color: C.grey },
+    // Compact portfolio totals in a restrained grey summary band.
+    addRect(slide, pptx, 0.32, 1.18, 12.68, 0.78, 'F3F4F4', 'C9CECE')
+    const metrics = [
+      { label: 'TOTAL PROJECTS', value: summaries.length, color: C.tealDark },
+      { label: 'GREEN / ON TRACK', value: green, color: C.green },
+      { label: 'AMBER / AT RISK', value: amber, color: C.amber },
+      { label: 'RED / DELAYED', value: red, color: C.red },
+      { label: 'NOT ASSESSED', value: unassessed, color: C.grey },
     ]
-    cards.forEach((card, index) => {
-      const x = 0.42 + index * 2.57
-      addRect(slide, pptx, x, 1.58, 2.38, 0.9, C.white, 'E0E7EB', true)
-      slide.addShape(pptx.ShapeType.rect, { x, y: 1.58, w: 0.055, h: 0.9, line: { color: card.color, transparency: 100 }, fill: { color: card.color } })
-      addText(slide, card.value, x + 0.2, 1.69, 0.8, 0.43, { fontSize: 23, bold: true, color: navy, margin: 0 })
-      addText(slide, card.label, x + 0.2, 2.18, 2.0, 0.13, { fontSize: 6.7, bold: true, color: C.muted, charSpacing: 0.5 })
+    metrics.forEach((metric, index) => {
+      const x = 0.52 + index * 2.48
+      if (index > 0) slide.addShape(pptx.ShapeType.line, { x: x - 0.13, y: 1.32, w: 0, h: 0.5, line: { color: 'C7CCCC', width: 0.7 } })
+      addText(slide, String(metric.value), x, 1.27, 0.55, 0.39, { fontSize: 20, bold: true, color: metric.color, align: 'center' })
+      addText(slide, metric.label, x + 0.58, 1.38, 1.7, 0.2, { fontSize: 7.1, bold: true, color: C.ink, valign: 'mid' })
     })
 
-    // Portfolio health distribution bar and legend.
-    addText(slide, 'PORTFOLIO HEALTH MIX', 0.48, 2.72, 2.6, 0.17, { fontSize: 7.2, bold: true, color: navy, charSpacing: 0.5 })
-    const barX = 3.0, barY = 2.73, barW = 6.65, barH = 0.12
-    const total = Math.max(1, summaries.length)
-    let cursor = barX
-    ;[{ count: green, color: C.green }, { count: amber, color: C.amber }, { count: red, color: C.red }, { count: unassessed, color: C.grey }].forEach(segment => {
-      const width = barW * segment.count / total
-      if (width > 0) {
-        slide.addShape(pptx.ShapeType.rect, { x: cursor, y: barY, w: width, h: barH, line: { color: segment.color, transparency: 100 }, fill: { color: segment.color } })
-        cursor += width
-      }
-    })
-    addText(slide, 'GREEN  ' + green, 9.95, 2.68, 0.85, 0.2, { fontSize: 6.5, bold: true, color: C.green })
-    addText(slide, 'AMBER  ' + amber, 10.83, 2.68, 0.85, 0.2, { fontSize: 6.5, bold: true, color: 'B67A00' })
-    addText(slide, 'RED  ' + red, 11.72, 2.68, 0.55, 0.2, { fontSize: 6.5, bold: true, color: C.red })
+    addText(slide, 'PROJECT PORTFOLIO STATUS', 0.34, 2.18, 6.5, 0.25, { fontSize: 12, bold: true, color: C.ink })
+    addText(slide, 'Select a project name to open its detailed report', 7.2, 2.2, 5.6, 0.18, { fontSize: 7.5, color: C.muted, align: 'right' })
 
-    // Portfolio register: card-like rows with light dividers, not a spreadsheet grid.
-    addText(slide, 'PROJECT PORTFOLIO', 0.48, 3.12, 3.0, 0.22, { fontSize: 10.5, bold: true, color: navy })
-    addText(slide, 'Select a project name to jump to its detailed report', 7.25, 3.14, 5.55, 0.17, { fontSize: 7.2, color: C.muted, align: 'right' })
-    const headerY = 3.48
-    addText(slide, 'PROJECT', 0.58, headerY, 2.35, 0.16, { fontSize: 6.7, bold: true, color: C.muted, charSpacing: 0.6 })
-    addText(slide, 'HEALTH', 3.22, headerY, 1.05, 0.16, { fontSize: 6.7, bold: true, color: C.muted, charSpacing: 0.6 })
-    addText(slide, 'PROJECT MANAGER', 4.55, headerY, 2.15, 0.16, { fontSize: 6.7, bold: true, color: C.muted, charSpacing: 0.6 })
-    addText(slide, 'EXECUTIVE HIGHLIGHT', 7.0, headerY, 5.65, 0.16, { fontSize: 6.7, bold: true, color: C.muted, charSpacing: 0.6 })
-    const rowStart = 3.78, available = 3.05
-    const rowH = Math.min(0.42, available / Math.max(1, summaries.length))
-    const rowFont = Math.max(5.5, Math.min(8.0, rowH * 19))
+    const x0 = 0.32, y0 = 2.52
+    const widths = [2.65, 1.25, 2.05, 6.73]
+    const headers = ['Project / Open Report', 'Overall RAG', 'Project Manager', 'Executive Highlight']
+    const headH = 0.38
+    let hx = x0
+    headers.forEach((header, index) => {
+      addRect(slide, pptx, hx, y0, widths[index], headH, C.tealDark, 'AEB7B7')
+      addText(slide, header, hx + 0.07, y0 + 0.07, widths[index] - 0.14, 0.22, { fontSize: 8.2, bold: true, color: C.white, align: index === 0 ? 'left' : 'center', valign: 'mid' })
+      hx += widths[index]
+    })
+    const rowStart = y0 + headH
+    const available = 3.75
+    const rowH = Math.min(0.43, available / Math.max(1, summaries.length))
+    const rowFont = Math.max(5.6, Math.min(8.1, rowH * 19))
     summaries.forEach((item, index) => {
       const y = rowStart + index * rowH
-      if (index % 2 === 0) addRect(slide, pptx, 0.42, y, 12.48, rowH - 0.025, C.white, C.white, true)
-      const name = item.project.name + (item.project.code ? '  ·  ' + item.project.code : '')
-      addText(slide, short(name, 42), 0.62, y + 0.045, 2.42, rowH - 0.09, { fontSize: rowFont, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: true })
-      const healthColor = ragColor(item.health)
-      slide.addShape(pptx.ShapeType.ellipse, { x: 3.22, y: y + (rowH - 0.13) / 2, w: 0.13, h: 0.13, line: { color: healthColor, transparency: 100 }, fill: { color: healthColor } })
-      addText(slide, item.health, 3.43, y + 0.045, 1.0, rowH - 0.09, { fontSize: rowFont - 0.4, bold: true, color: navy })
-      addText(slide, short(item.manager, 30), 4.55, y + 0.045, 2.18, rowH - 0.09, { fontSize: rowFont - 0.3, color: C.body })
-      addText(slide, short(item.highlight, 112), 7.0, y + 0.045, 5.65, rowH - 0.09, { fontSize: rowFont - 0.3, color: C.body })
-      slide.addShape(pptx.ShapeType.line, { x: 0.62, y: y + rowH - 0.015, w: 12.0, h: 0, line: { color: 'E3E9ED', width: 0.45 } })
+      const fill = index % 2 ? 'F1F2F2' : 'FAFAFA'
+      let x = x0
+      widths.forEach((width, column) => {
+        addRect(slide, pptx, x, y, width, rowH, fill, 'C4C9C9')
+        if (column === 0) {
+          const name = item.project.name + (item.project.code ? ' · ' + item.project.code : '')
+          addText(slide, short(name, 45), x + 0.09, y + 0.035, width - 0.18, rowH - 0.07, { fontSize: rowFont, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: true, valign: 'mid' })
+        } else if (column === 1) {
+          const dot = ragColor(item.health)
+          slide.addShape(pptx.ShapeType.ellipse, { x: x + 0.12, y: y + (rowH - 0.13) / 2, w: 0.13, h: 0.13, line: { color: dot, transparency: 100 }, fill: { color: dot } })
+          addText(slide, item.health, x + 0.32, y + 0.035, width - 0.38, rowH - 0.07, { fontSize: rowFont - 0.3, bold: true, color: C.ink, valign: 'mid' })
+        } else if (column === 2) {
+          addText(slide, short(item.manager, 31), x + 0.09, y + 0.035, width - 0.18, rowH - 0.07, { fontSize: rowFont - 0.2, color: C.ink, valign: 'mid' })
+        } else {
+          addText(slide, short(item.highlight, 115), x + 0.1, y + 0.035, width - 0.2, rowH - 0.07, { fontSize: rowFont - 0.2, color: C.ink, valign: 'mid' })
+        }
+        x += width
+      })
     })
-    addText(slide, 'PROJECTFLOW  ·  DELIVERY MANAGEMENT SYSTEM', 0.45, 7.22, 5.8, 0.12, { fontSize: 6.2, color: C.muted })
-    addText(slide, 'COMMAND CENTER  ·  1 / ' + (1 + reportProjects.length * 5), 10.2, 7.22, 2.8, 0.12, { fontSize: 6.2, color: C.muted, align: 'right' })
+    addText(slide, 'RAG is calculated from the project records available to the active user. Missing assessments are shown as Not Assessed.', 0.36, 6.82, 12.2, 0.18, { fontSize: 6.8, color: C.muted, italic: true })
+    addText(slide, 'PROJECTFLOW · DELIVERY MANAGEMENT SYSTEM', 0.35, 7.22, 5.8, 0.12, { fontSize: 6.2, color: C.muted })
+    addText(slide, 'PORTFOLIO COMMAND CENTER · 1 / ' + (1 + reportProjects.length * 5), 10.2, 7.22, 2.8, 0.12, { fontSize: 6.2, color: C.muted, align: 'right' })
   }
 
-  for (let projectIndex = 0; projectIndex < reportProjects.length; projectIndex++) {
+    for (let projectIndex = 0; projectIndex < reportProjects.length; projectIndex++) {
     const project = reportProjects[projectIndex]
     const can = (permission: Permission) => input.canRead(project.id, permission)
     const work = can('workItem.read') ? input.workItems.filter(item => item.projectId === project.id) : []
