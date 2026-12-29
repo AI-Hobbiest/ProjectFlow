@@ -236,7 +236,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const work = can('workItem.read') ? input.workItems.filter(record => record.projectId === item.project.id) : []
       const completed = work.filter(record => isDone(record.status)).length
       const progress = work.length ? Math.round(completed / work.length * 100) : undefined
-      const milestones = can('milestone.read') ? input.milestones.filter(record => record.projectId === item.project.id) : []
+      const milestones = can('project.read') ? input.milestones.filter(record => record.projectId === item.project.id) : []
       const nextMilestone = milestones.filter(record => isOpen(record.status)).sort((a, b) => iso(a.dueDate).localeCompare(iso(b.dueDate)))[0]
       const milestoneText = nextMilestone
         ? short(nextMilestone.title, 34) + (iso(nextMilestone.dueDate) ? ' · ' + dateLabel(iso(nextMilestone.dueDate)) : '')
