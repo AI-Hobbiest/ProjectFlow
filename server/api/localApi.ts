@@ -323,17 +323,15 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         attempt.count += 1
         loginAttempts.set(normalized, attempt)
 
-        const ownerCredential = await options.credentialStore.getByUsername(username)
-        const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUsername(username)
-        const credentialDigest = ownerCredential
-          ? ownerCredential
-          : localCredential
-            ? {
-                saltHex: localCredential.passwordSalt,
-                passwordHashHex: localCredential.passwordHash,
-                iterations: localCredential.passwordIterations,
-              }
-            : undefined
+        const workspaceCredential = await options.dataStore.getLocalCredentialByUsername(username)
+        const legacyCredential = workspaceCredential ? undefined : await options.credentialStore.getByUsername(username)
+        const credentialDigest = workspaceCredential
+          ? {
+              saltHex: workspaceCredential.passwordSalt,
+              passwordHashHex: workspaceCredential.passwordHash,
+              iterations: workspaceCredential.passwordIterations,
+            }
+          : legacyCredential
         if (!credentialDigest) {
           // Perform a dummy KDF so an unknown username does not get a cheap timing path.
           await verifyLocalPassword(password, {
@@ -344,8 +342,8 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           throw new HttpError(401, 'Username or password is incorrect.')
         }
         const valid = await verifyLocalPassword(password, credentialDigest)
-        const credentialUserId = ownerCredential?.userId ?? localCredential?.userId
-        const usernameForSession = ownerCredential?.username ?? localCredential?.username
+        const credentialUserId = workspaceCredential?.userId ?? legacyCredential?.userId
+        const usernameForSession = workspaceCredential?.username ?? legacyCredential?.username
         const user = valid && credentialUserId ? await options.dataStore.users.getById(credentialUserId) : undefined
         if (!user || user.status !== 'Active') throw new HttpError(401, 'Username or password is incorrect.')
         try {
@@ -384,9 +382,9 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
           if (error instanceof RoleNotAssignedError) throw new HttpError(403, error.message)
           throw error
         }
-        const ownerCredential = await options.credentialStore.getByUserId(user.id)
-        const localCredential = ownerCredential ? undefined : await options.dataStore.getLocalCredentialByUserId(user.id)
-        const username = ownerCredential?.username ?? localCredential?.username
+        const workspaceCredential = await options.dataStore.getLocalCredentialByUserId(user.id)
+        const legacyCredential = workspaceCredential ? undefined : await options.credentialStore.getByUserId(user.id)
+        const username = workspaceCredential?.username ?? legacyCredential?.username
         if (!username) throw new HttpError(401, 'The local credential no longer exists.')
         const memberships = await options.dataStore.memberships.list()
         const assignedProjectRoles = memberships
