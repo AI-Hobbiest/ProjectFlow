@@ -2385,6 +2385,10 @@ body :where(p,li,dd,dt){line-height:1.55}
 .local-node-sync-setup label{display:grid;gap:6px;font-size:12px;font-weight:650;color:var(--text)}
 .local-node-sync-setup input{width:100%;min-width:0;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);padding:11px 12px;font:inherit;font-size:13px}
 .local-node-sync-setup small{font-size:11px;line-height:1.5;color:var(--muted)}
+.local-node-sync-folder-picker{display:flex;align-items:center;gap:8px;min-width:0}
+.local-node-sync-folder-picker input{flex:1;min-width:0}
+.local-node-sync-folder-picker button{flex:0 0 auto;white-space:nowrap}
+@media(max-width:560px){.local-node-sync-folder-picker{align-items:stretch;flex-direction:column}.local-node-sync-folder-picker button{justify-content:center}}
 .local-node-sync-connected{display:grid;gap:16px;margin-top:16px}
 .local-node-sync-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .local-node-sync-grid>div{display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-soft)}
