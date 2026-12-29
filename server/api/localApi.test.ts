@@ -91,6 +91,14 @@ describe('loopback local API', () => {
     await rm(directory, { recursive: true, force: true })
   })
 
+  async function loginOwnerWithPassword(password: string) {
+    return request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: api.origin },
+      body: JSON.stringify({ username: OWNER_USERNAME, password }),
+    })
+  }
+
   const request = (path: string, init: RequestInit = {}, host?: string) => fetch(api.origin + path, {
     ...init,
     headers: {
@@ -196,6 +204,34 @@ describe('loopback local API', () => {
       if (recoveredApi) await recoveredApi.close()
       await emptyLegacyStore.close()
     }
+  })
+
+  it('prefers the workspace SQLite credential over a stale legacy credential for the same Owner', async () => {
+    const now = new Date().toISOString()
+    const workspacePassword = 'workspace SQLite password'
+    const digest = await hashLocalPassword(workspacePassword)
+    await dataStore.upsertLocalCredential({
+      userId: ownerUser.id,
+      username: OWNER_USERNAME,
+      passwordSalt: digest.saltHex,
+      passwordHash: digest.passwordHashHex,
+      passwordAlgorithm: 'PBKDF2-SHA-256',
+      passwordIterations: digest.iterations,
+      createdAtUtc: now,
+      updatedAtUtc: now,
+    })
+
+    const workspaceLogin = await loginOwnerWithPassword(workspacePassword)
+    expect(workspaceLogin.status).toBe(200)
+    const workspaceBody = await workspaceLogin.json() as { account: { username: string; userId: string; isOwner: boolean } }
+    expect(workspaceBody.account).toMatchObject({
+      username: OWNER_USERNAME,
+      userId: ownerUser.id,
+      isOwner: true,
+    })
+
+    const staleLegacyLogin = await loginOwner()
+    expect(staleLegacyLogin.status).toBe(401)
   })
 
   it('blocks startup if any non-owner user record contains Administrator', async () => {
