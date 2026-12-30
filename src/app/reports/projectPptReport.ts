@@ -58,7 +58,7 @@ const ragColor = (rag: Rag) => rag === 'GREEN' ? C.green : rag === 'AMBER' ? C.a
 
 function addText(slide: any, text: string, x: number, y: number, w: number, h: number, opts: Record<string, unknown> = {}) {
   slide.addText(text, {
-    x, y, w, h, fontFace: 'Aptos', fontSize: 9, color: C.body,
+    x, y, w, h, fontFace: 'Aptos', fontSize: 12, color: C.body,
     margin: 0.035, breakLine: false, valign: 'mid', fit: 'shrink',
     ...opts,
   })
@@ -338,7 +338,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
         const cells = weeks.map(week => {
           const weekEnd = new Date(week + 'T00:00:00Z'); weekEnd.setUTCDate(weekEnd.getUTCDate() + 6)
           const start = iso(item.plannedStartDate), end = iso(item.plannedEndDate || item.plannedStartDate)
-          return start <= weekEnd.toISOString().slice(0, 10) && end >= week ? (isDone(item.status) ? 'D' : '■') : ''
+          return start <= weekEnd.toISOString().slice(0, 10) && end >= week ? { text: isDone(item.status) ? 'D' : '■', options: { fill: isDone(item.status) ? C.green : '9CC7E8', color: isDone(item.status) ? C.white : C.ink, bold: true, align: 'center' } } : ''
         })
         return [short(item.title, 32), ...cells]
       })
@@ -346,14 +346,6 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const headers = ['Task', ...weeks.map(week => dateLabel(week))]
       const timelineRows = taskRows.length ? taskRows : [['No dated work items', ...weeks.map(() => '')]]
       const yEnd = addGridTable(slide, pptx, 0.35, 1.28, widths, headers, timelineRows, 0.42, 6.2, 7)
-      taskRows.forEach((row, ri) => row.slice(1).forEach((cell, ci) => {
-        if (cell) {
-          const x = 0.35 + widths[0] + ci * 0.61
-          const y = 1.28 + 0.34 + ri * 0.42
-          const color = cell === 'D' ? C.green : '9CC7E8'
-          addRect(slide, pptx, x + 0.05, y + 0.07, 0.51, 0.28, color, color)
-        }
-      }))
       addText(slide, 'Cross-utilization and dependency asks / Support required', 0.42, Math.max(4.65, yEnd + 0.32), 8.9, 0.25, { fontSize: 10.5, bold: true, color: C.ink })
       const asks = governance.filter(item => /dependenc|support|required|cross.?util|ask/i.test(String(item.type || '') + ' ' + item.title))
       const askRows = asks.map((item, index) => [String(index + 1), short(item.title, 80), short(item.description || item.mitigation, 90), val(item.owner)])
