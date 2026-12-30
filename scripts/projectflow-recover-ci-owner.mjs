@@ -7,6 +7,7 @@ import {
 } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import initSqlJs from 'sql.js'
 import { stdin, stdout } from 'node:process'
 
@@ -150,6 +151,20 @@ async function promptHidden(label) {
 async function pathExists(path) {
   try { await access(path); return true } catch { return false }
 }
+function readProcessCommandLine(pid) {
+  if (process.platform === 'win32') {
+    const result = spawnSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      '(Get-CimInstance Win32_Process -Filter "ProcessId = ' + pid + '").CommandLine',
+    ], { encoding: 'utf8', windowsHide: true })
+    if (result.error || result.status !== 0) fail('Could not verify the process recorded in Data\\runtime.lock. No files were changed.')
+    return result.stdout.trim() || undefined
+  }
+  const result = spawnSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8' })
+  if (result.error) fail('Could not inspect the process recorded in Data/runtime.lock. No files were changed.')
+  if (result.status !== 0) return undefined
+  return result.stdout.trim() || undefined
+}
 async function stageFile(target, bytes, mode = 0o600) {
   const temporary = target + '.ci-owner-recovery.tmp'
   await rm(temporary, { force: true })
@@ -166,6 +181,23 @@ export async function recoverCiOwner({ appRoot, dataRoot, password, now = new Da
   const accountPath = join(app, 'dist', 'data', 'projectflow-accounts.json')
   if (!password || password.length < 12 || password.length > 256) {
     fail('The new local ProjectFlow password must contain 12–256 characters.')
+  }
+
+  const runtimeLockPath = join(data, 'runtime.lock')
+  let runtimeLockBytes
+  if (await pathExists(runtimeLockPath)) {
+    runtimeLockBytes = await readFile(runtimeLockPath)
+    let lock
+    try { lock = JSON.parse(runtimeLockBytes.toString('utf8')) } catch {
+      fail('Data/runtime.lock is unreadable. Stop ProjectFlow and ask for assistance; no files were changed.')
+    }
+    if (!Number.isSafeInteger(lock?.pid) || lock.pid <= 0) {
+      fail('Data/runtime.lock does not contain a valid process ID. No files were changed.')
+    }
+    const commandLine = readProcessCommandLine(lock.pid)
+    if (commandLine && /dist[-\\/]local[\\/]localServer\\.js/i.test(commandLine)) {
+      fail('ProjectFlow is still running. Close it normally and run Owner recovery again. No files were changed.')
+    }
   }
 
   const [accountBytes, profileBytes, publicPem, privatePem, businessBytes, credentialBytes] = await Promise.all([
@@ -311,6 +343,7 @@ export async function recoverCiOwner({ appRoot, dataRoot, password, now = new Da
   await cp(ownerDir, join(backupRoot, 'Owner'), { recursive: true, errorOnExist: true })
   await copyFile(businessPath, join(backupRoot, 'projectflow.sqlite'))
   await copyFile(credentialPath, join(backupRoot, 'security.sqlite'))
+  if (runtimeLockBytes) await copyFile(runtimeLockPath, join(backupRoot, 'runtime.lock'))
 
   const writes = []
   try {
@@ -331,6 +364,9 @@ export async function recoverCiOwner({ appRoot, dataRoot, password, now = new Da
       if (recoveredRows.length !== 1) fail('Post-recovery Owner verification failed.')
       const ownerIdentity = metadataValue(committedCredentials, 'owner_user_id')
       if (ownerIdentity !== account.userId) fail('Post-recovery Owner identity verification failed.')
+      // CI previously ran the smoke test inside the package folder, leaving its runner lock behind.
+      // Remove only after verifying that the recorded PID is not a ProjectFlow localServer process.
+      if (runtimeLockBytes) await rm(runtimeLockPath, { force: true })
     } finally {
       committedBusiness.close()
       committedCredentials.close()
@@ -341,12 +377,13 @@ export async function recoverCiOwner({ appRoot, dataRoot, password, now = new Da
     await copyFile(join(backupRoot, 'security.sqlite'), credentialPath).catch(() => undefined)
     await rm(ownerDir, { recursive: true, force: true }).catch(() => undefined)
     await cp(join(backupRoot, 'Owner'), ownerDir, { recursive: true }).catch(() => undefined)
-    throw new Error('Owner recovery failed; original database and Owner files were restored from backup. ' + (error instanceof Error ? error.message : 'Unknown error'))
+    if (runtimeLockBytes) await copyFile(join(backupRoot, 'runtime.lock'), runtimeLockPath).catch(() => undefined)
+    throw new Error('Owner recovery failed; original database, Owner files and runtime lock were restored from backup. ' + (error instanceof Error ? error.message : 'Unknown error'))
   }
 
   // The old CI keypair is not a user identity; keep the database backups only.
   await rm(join(backupRoot, 'Owner'), { recursive: true, force: true })
-  return { username: account.username, displayName: account.displayName, userId: account.userId, backupRoot }
+  return { username: account.username, displayName: account.displayName, userId: account.userId, backupRoot, clearedStaleRuntimeLock: Boolean(runtimeLockBytes) }
 }
 
 async function main() {
@@ -372,6 +409,7 @@ async function main() {
     stdout.write('Display name: ' + result.displayName + '\n')
     stdout.write('Your new password is stored locally; it is not displayed or emailed.\n')
     stdout.write('Database backup: ' + result.backupRoot + '\n')
+    if (result.clearedStaleRuntimeLock) stdout.write('Removed the stale CI runtime lock after confirming no ProjectFlow process was running.\n')
     stdout.write('Start ProjectFlow using Start-ProjectFlow.cmd and sign in with the new password.\n')
   } catch (error) {
     password = ''
