@@ -41,6 +41,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $app 'dist-local'), (Join-Path $app 'scripts'), (Join-Path $app 'node_modules') | Out-Null
           Copy-Item dist-local/localServer.js (Join-Path $app 'dist-local/localServer.js')
           Copy-Item scripts/projectflow-owner.mjs (Join-Path $app 'scripts/projectflow-owner.mjs')
+          Copy-Item scripts/projectflow-recover-ci-owner.mjs (Join-Path $app 'scripts/projectflow-recover-ci-owner.mjs')
           Copy-Item scripts/apply-projectflow-patch.mjs (Join-Path $app 'scripts/apply-projectflow-patch.mjs')
           Copy-Item node_modules/sql.js (Join-Path $app 'node_modules/sql.js') -Recurse
           Copy-Item package.json (Join-Path $app 'package.json')
@@ -61,6 +62,7 @@ jobs:
           if (-not (Test-Path (Join-Path $root 'Stop-ProjectFlow.ps1'))) { throw 'Portable stop helper is missing.' }
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.cmd $root
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.ps1 $root
+          Copy-Item installer/portable/Recover-ProjectFlow-Owner.cmd $root
           Copy-Item installer/portable/README.txt (Join-Path $root 'README.txt')
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           @{ product = 'ProjectFlow'; version = $version; platform = 'windows-x64' } | ConvertTo-Json | Set-Content (Join-Path $app 'installed-version.json')
@@ -131,7 +133,7 @@ jobs:
           mkdir -p "$APP/dist-local" "$APP/scripts" "$APP/node_modules" "$RUNTIME" "$ROOT/Data"
           cp -R dist "$APP/dist"
           cp dist-local/localServer.js "$APP/dist-local/"
-          cp scripts/projectflow-owner.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
+          cp scripts/projectflow-owner.mjs scripts/projectflow-recover-ci-owner.mjs scripts/apply-projectflow-patch.mjs "$APP/scripts/"
           cp -R node_modules/sql.js "$APP/node_modules/"
           cp package.json "$APP/package.json"
           NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const x=a.find(v=>/^v22\\./.test(v.version)&&v.lts);if(!x)process.exit(2);console.log(x.version)})")"
