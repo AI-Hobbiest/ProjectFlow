@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { createHash, pbkdf2Sync, createPublicKey, verify } from 'node:crypto'
+import { pbkdf2Sync } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join } from 'node:path'
 import initSqlJs from 'sql.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { recoverCiOwner } from './projectflow-recover-ci-owner.mjs'
@@ -142,7 +142,7 @@ describe('ProjectFlow CI Owner recovery', () => {
     expect(await readFile(join(f.ownerDir, 'owner-private.pem'), 'utf8')).not.toBe(oldPrivateKey)
     expect(await readFile(join(result.backupRoot, 'projectflow.sqlite'))).toBeTruthy()
     expect(await readFile(join(result.backupRoot, 'security.sqlite'))).toBeTruthy()
-    expect(await readFile(join(result.backupRoot, 'Owner', 'owner-private.pem'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(join(result.backupRoot, 'Owner', 'owner-private.pem'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('refuses recovery if another workspace record refers to the CI identity', async () => {
