@@ -1,7 +1,7 @@
 {
   "name": "projectflow",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,9 +12,12 @@
     "test:watch": "vitest",
     "local:owner:keygen": "node scripts/projectflow-owner.mjs keygen",
     "local:owner:provision": "node scripts/projectflow-owner.mjs provision",
+    "local:bootstrap:publish": "node scripts/create-projectflow-bootstrap.mjs",
+    "local:bootstrap:import": "node scripts/projectflow-bootstrap.mjs",
+    "local:enrolment:invite": "node scripts/projectflow-enrolment.mjs invite",
+    "local:enrolment:enrol": "node scripts/projectflow-enrolment.mjs enrol",
     "build:local": "esbuild server/localServer.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-local/localServer.js",
-    "local": "npm run build && npm run build:local && node dist-local/localServer.js",
-    "package:local": "node scripts/package-local-runtime.mjs"
+    "local": "npm run build && npm run build:local && node dist-local/localServer.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -43,5 +46,8 @@
     "vite": "^6.4.6",
     "vitest": "^5.1.2",
     "esbuild": "^0.25.0"
+  },
+  "overrides": {
+    "image-size": "^2.4.0"
   }
 }

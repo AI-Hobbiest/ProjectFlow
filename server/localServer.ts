@@ -69,14 +69,30 @@ async function main(): Promise<void> {
   let api: Awaited<ReturnType<typeof startLocalApiServer>> | undefined
 
   try {
-    const owner = await credentialStore.getOwnerIdentity()
-    if (!owner) {
-      throw new Error(
-        'The single ProjectFlow Owner has not been provisioned. Run the one-time setup commands:\n'
-        + '  npm run local:owner:keygen\n'
-        + '  npm run local:owner:provision -- --data-dir "' + dataDirectory + '"\n'
-        + 'Then start ProjectFlow again. Administrator creation is deliberately disabled in the browser.',
-      )
+    // The SharePoint-seeded projectflow.sqlite is the authentication source of
+    // truth. security.sqlite is retained only as a backwards-compatible fallback
+    // for older installations; its absence must not block a valid workspace.
+    const workspaceUsers = await runtime.store.users.list()
+    const administratorUsers = workspaceUsers.filter(user =>
+      (user.workspaceRoles ?? (user.workspaceRole ? [user.workspaceRole] : [])).includes('Administrator'),
+    )
+    if (administratorUsers.length !== 1) {
+      throw new Error('The local ProjectFlow database must contain exactly one active Owner account.')
+    }
+    const legacyOwner = await credentialStore.getOwnerIdentity()
+    const ownerUserId = administratorUsers[0].id
+    if (legacyOwner && legacyOwner.userId !== ownerUserId) {
+      throw new Error('The local Owner identity does not match the SharePoint SQLite workspace. No data was changed.')
+    }
+
+    const localDeviceUserId = await credentialStore.getLocalDeviceUserId() ?? ownerUserId
+    const localDeviceUser = await runtime.store.users.getById(localDeviceUserId)
+    const [workspaceCredential, legacyDeviceCredential] = await Promise.all([
+      runtime.store.getLocalCredentialByUserId(localDeviceUserId),
+      credentialStore.getByUserId(localDeviceUserId),
+    ])
+    if (!localDeviceUser || localDeviceUser.status !== 'Active' || (!workspaceCredential && !legacyDeviceCredential)) {
+      throw new Error('The local installation account is missing, inactive, or has no credential in the workspace SQLite database.')
     }
 
     const savedConfig = await runtime.store.getSyncMetadata<{
@@ -94,8 +110,8 @@ async function main(): Promise<void> {
           ...savedConfig,
           sharedSecret,
           deviceKeySecret,
-          actorId: owner.userId,
-          actorRole: 'Administrator',
+          actorId: localDeviceUserId,
+          actorRole: (localDeviceUser.workspaceRole ?? 'Viewer') as NodeProjectFlowSyncConfig['actorRole'],
           onError: error => stdout.write('[ProjectFlow sync error] ' + error.message + '\n'),
           onCycle: result => stdout.write('[ProjectFlow sync] sent ' + result.outgoingPackagesPublished
             + ', applied ' + result.eventsApplied + ', conflicts ' + result.conflictsCreated + '\n'),

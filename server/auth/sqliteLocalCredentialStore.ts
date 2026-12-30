@@ -34,8 +34,10 @@ function isNotFound(error: unknown): boolean {
  * Private credential database. It is intentionally separate from ProjectFlow's
  * business-data SQLite file and is never included in ProjectFlow data exports.
  *
- * A single immutable owner identity is provisioned offline by the explicit
- * owner utility. No HTTP endpoint can create or promote an Administrator.
+ * The single immutable workspace Owner identity is established by the Owner
+ * utility or imported from an Owner-signed bootstrap/enrolment. The local
+ * credential may belong to a non-Owner user. No HTTP endpoint can create or
+ * promote an Administrator.
  */
 export class SqliteLocalCredentialStore {
   readonly databasePath: string
@@ -162,6 +164,10 @@ export class SqliteLocalCredentialStore {
       if (!userId || !publicKeySha256) return undefined
       return { userId, publicKeySha256 }
     })
+  }
+
+  async getLocalDeviceUserId(): Promise<string | undefined> {
+    return this.withLock(() => this.metadataValueSync('local_device_user_id'))
   }
 
   async getByUsername(username: string): Promise<LocalCredential | undefined> {

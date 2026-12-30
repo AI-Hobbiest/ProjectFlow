@@ -1,0 +1,82 @@
+name: Build ProjectFlow Portable Delta Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform
+        type: choice
+        required: true
+        options: [windows-x64, macos-arm64]
+      from_version:
+        description: Exact version represented by the previous portable package artifact
+        type: string
+        required: true
+      previous_run_id:
+        description: Successful portable-package workflow run ID containing the baseline
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  patch:
+    runs-on: ${{ inputs.platform == 'windows-x64' && 'windows-latest' || 'macos-15' }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.platform == 'windows-x64' && 'projectflow-portable-windows-x64' || 'projectflow-portable-macos-arm64' }}
+          path: release/baseline
+          run-id: ${{ inputs.previous_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:local
+      - name: Stage current portable application folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p release/current
+          cp -R dist release/current/dist
+          mkdir -p release/current/dist-local release/current/scripts release/current/node_modules
+          cp dist-local/localServer.js release/current/dist-local/
+          cp scripts/projectflow-owner.mjs scripts/projectflow-bootstrap.mjs scripts/create-projectflow-bootstrap.mjs scripts/projectflow-enrolment.mjs scripts/apply-projectflow-patch.mjs release/current/scripts/
+          cp -R node_modules/sql.js release/current/node_modules/
+          cp package.json release/current/package.json
+          printf '{"product":"ProjectFlow","version":"%s","platform":"%s"}\n' "$VERSION" "${{ inputs.platform }}" > release/current/installed-version.json
+      - name: Build Windows delta ZIP
+        if: inputs.platform == 'windows-x64'
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $baseline = 'release/baseline/ProjectFlow/App'
+          if (-not (Test-Path (Join-Path $baseline 'installed-version.json'))) { throw 'Portable baseline App folder is missing.' }
+          node scripts/create-projectflow-patch.mjs $baseline release/current '${{ inputs.from_version }}' $version windows-x64 release/patch
+          Compress-Archive -Path release/patch/* -DestinationPath "release/ProjectFlow-Patch-windows-x64-${{ inputs.from_version }}-to-$version.zip"
+          Get-FileHash "release/ProjectFlow-Patch-windows-x64-${{ inputs.from_version }}-to-$version.zip" -Algorithm SHA256 | Format-List
+      - name: Build Apple Silicon delta ZIP
+        if: inputs.platform == 'macos-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BASELINE="release/baseline/ProjectFlow/App"
+          test -f "$BASELINE/installed-version.json"
+          node scripts/create-projectflow-patch.mjs "$BASELINE" release/current "${{ inputs.from_version }}" "$VERSION" macos-arm64 release/patch
+          (cd release/patch && zip -qr "../ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip" .)
+          shasum -a 256 "release/ProjectFlow-Patch-macos-arm64-${{ inputs.from_version }}-to-$VERSION.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectFlow-Portable-Patch-${{ inputs.platform }}
+          path: release/ProjectFlow-Patch-*.zip
+          if-no-files-found: error
+          retention-days: 30

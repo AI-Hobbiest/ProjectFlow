@@ -203,19 +203,30 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
   const runtimeLock = await acquireLocalRuntimeLock(options.lockPath)
   let ownerUserId = ''
   try {
-    const ownerIdentity = await options.credentialStore.getOwnerIdentity()
-    if (!ownerIdentity) {
-      throw new Error(
-        'The ProjectFlow Owner has not been provisioned. Run the explicit local Owner provisioning utility; '
-        + 'there is no first-run Administrator setup screen or HTTP setup endpoint.',
-      )
+    const [ownerIdentity, allUsers] = await Promise.all([
+      options.credentialStore.getOwnerIdentity(),
+      options.dataStore.users.list(),
+    ])
+    const administratorUsers = allUsers.filter(user => getStoredWorkspaceRoles(user).includes('Administrator'))
+    if (ownerIdentity) {
+      ownerUserId = ownerIdentity.userId
+    } else if (administratorUsers.length === 1) {
+      ownerUserId = administratorUsers[0].id
+    } else {
+      throw new Error('The ProjectFlow SQLite workspace must contain exactly one Administrator Owner. Local startup has been blocked.')
     }
-    ownerUserId = ownerIdentity.userId
     const owner = await options.dataStore.users.getById(ownerUserId)
-    const allUsers = await options.dataStore.users.list()
     assertSingleOwnerState(owner, allUsers, ownerUserId)
-    const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
-    if (!ownerCredential) throw new Error('The ProjectFlow Owner credential is missing. Local startup has been blocked.')
+    if (administratorUsers.length !== 1 || administratorUsers[0].id !== ownerUserId) {
+      throw new Error('The configured Owner identity does not match the single Administrator in the ProjectFlow SQLite workspace.')
+    }
+    const [legacyOwnerCredential, workspaceOwnerCredential] = await Promise.all([
+      options.credentialStore.getByUserId(ownerUserId),
+      options.dataStore.getLocalCredentialByUserId(ownerUserId),
+    ])
+    if (!legacyOwnerCredential && !workspaceOwnerCredential) {
+      throw new Error('The ProjectFlow Owner has not been provisioned with a workspace SQLite credential.')
+    }
   } catch (error) {
     await runtimeLock.release()
     throw error
@@ -280,10 +291,14 @@ export async function startLocalApiServer(options: StartLocalApiOptions): Promis
         const actor = await options.dataStore.users.getById(session.userId)
         if (!actor || actor.id !== ownerUserId) throw new HttpError(403, 'Only the ProjectFlow Owner can view local enrolment status.')
         const users = await options.dataStore.users.list()
-        const ownerCredential = await options.credentialStore.getByUserId(ownerUserId)
+        const [ownerCredential, workspaceOwnerCredential] = await Promise.all([
+          options.credentialStore.getByUserId(ownerUserId),
+          options.dataStore.getLocalCredentialByUserId(ownerUserId),
+        ])
         const enrolled = await Promise.all(users.map(async user => {
           if (user.id === ownerUserId) {
-            return ownerCredential ? { userId:user.id, username:ownerCredential.username } : undefined
+            const credential = workspaceOwnerCredential ?? ownerCredential
+            return credential ? { userId:user.id, username:credential.username } : undefined
           }
           const credential = await options.dataStore.getLocalCredentialByUserId(user.id)
           return credential ? { userId:user.id, username:credential.username } : undefined
