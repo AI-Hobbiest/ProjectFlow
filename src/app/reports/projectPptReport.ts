@@ -82,7 +82,7 @@ function addFooter(slide: any, project: Project, page: number, total: number) {
   addText(slide, 'PROJECTFLOW  ·  DELIVERY MANAGEMENT SYSTEM', 0.35, 7.22, 5.8, 0.12, { fontSize: 6.2, color: C.muted })
   addText(slide, val(project.code, 'PROJECT') + '  ·  ' + page + ' / ' + total, 10.7, 7.22, 2.3, 0.12, { fontSize: 6.2, color: C.muted, align: 'right' })
 }
-function addGridTable(slide: any, pptx: any, x: number, y: number, widths: number[], headers: string[], rows: Array<Array<string | { text: string; options?: Record<string, unknown> }>>, rowH: number, _fontSize = 12, maxRows?: number) {
+function addGridTable(slide: any, _pptx: any, x: number, y: number, widths: number[], headers: string[], rows: Array<Array<string | { text: string; options?: Record<string, unknown> }>>, rowH: number, _fontSize = 12, maxRows?: number) {
   const visibleRows = maxRows ? rows.slice(0, maxRows) : rows
   const headerRow = headers.map(header => ({
     text: header,
