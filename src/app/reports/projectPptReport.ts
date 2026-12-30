@@ -58,7 +58,7 @@ const ragColor = (rag: Rag) => rag === 'GREEN' ? C.green : rag === 'AMBER' ? C.a
 
 function addText(slide: any, text: string, x: number, y: number, w: number, h: number, opts: Record<string, unknown> = {}) {
   slide.addText(text, {
-    x, y, w, h, fontFace: 'Aptos', fontSize: 9, color: C.body,
+    x, y, w, h, fontFace: 'Aptos', fontSize: 12, color: C.body,
     margin: 0.035, breakLine: false, valign: 'mid', fit: 'shrink',
     ...opts,
   })
@@ -82,27 +82,26 @@ function addFooter(slide: any, project: Project, page: number, total: number) {
   addText(slide, 'PROJECTFLOW  ·  DELIVERY MANAGEMENT SYSTEM', 0.35, 7.22, 5.8, 0.12, { fontSize: 6.2, color: C.muted })
   addText(slide, val(project.code, 'PROJECT') + '  ·  ' + page + ' / ' + total, 10.7, 7.22, 2.3, 0.12, { fontSize: 6.2, color: C.muted, align: 'right' })
 }
-function addGridTable(slide: any, pptx: any, x: number, y: number, widths: number[], headers: string[], rows: string[][], rowH: number, fontSize = 8, maxRows?: number) {
-  const headH = 0.34
-  let cx = x
-  headers.forEach((header, i) => {
-    addRect(slide, pptx, cx, y, widths[i], headH, C.header)
-    addText(slide, header, cx + 0.035, y + 0.035, widths[i] - 0.07, headH - 0.07, { fontSize: fontSize, bold: true, align: 'center', color: C.ink })
-    cx += widths[i]
-  })
+function addGridTable(slide: any, _pptx: any, x: number, y: number, widths: number[], headers: string[], rows: Array<Array<string | { text: string; options?: Record<string, unknown> }>>, rowH: number, _fontSize = 12, maxRows?: number) {
   const visibleRows = maxRows ? rows.slice(0, maxRows) : rows
-  visibleRows.forEach((row, ri) => {
-    let xx = x
-    row.forEach((cell, ci) => {
-      addRect(slide, pptx, xx, y + headH + ri * rowH, widths[ci], rowH, C.white)
-      addText(slide, String(cell ?? ''), xx + 0.045, y + headH + ri * rowH + 0.025, widths[ci] - 0.09, rowH - 0.05, {
-        fontSize: fontSize, align: ci === 0 ? 'left' : 'center',
-        valign: 'mid', color: C.body,
-      })
-      xx += widths[ci]
-    })
+  const headerRow = headers.map(header => ({
+    text: header,
+    options: { bold: true, fontSize: 14, color: C.white, fill: C.tealDark, align: 'center', valign: 'mid', margin: 0.07 },
+  }))
+  const bodyRows = visibleRows.map((row, rowIndex) => row.map(cell => {
+    if (typeof cell !== 'string') {
+      return { text: cell.text, options: { fontSize: 12, color: C.body, fill: rowIndex % 2 ? 'F1F2F2' : C.white, valign: 'mid', margin: 0.07, ...cell.options } }
+    }
+    return { text: cell, options: { fontSize: 12, color: C.body, fill: rowIndex % 2 ? 'F1F2F2' : C.white, valign: 'mid', margin: 0.07 } }
+  }))
+  slide.addTable([headerRow, ...bodyRows], {
+    x, y, w: widths.reduce((sum, width) => sum + width, 0), colW: widths,
+    rowH: [0.48, ...visibleRows.map(() => rowH)],
+    fontFace: 'Aptos', fontSize: 12, color: C.body, margin: 0.07,
+    border: { type: 'solid', color: C.grid, pt: 0.7 },
+    autoFit: false, breakLine: false, valign: 'mid',
   })
-  return y + headH + visibleRows.length * rowH
+  return y + 0.48 + visibleRows.length * rowH
 }
 function classifyRag(project: Project, work: FlowRecord[], milestones: FlowRecord[], risks: FlowRecord[], allocations: ResourceAllocation[]): { overall: Rag; dimensions: Array<[string, Rag, string]> } {
   const today = new Date().toISOString().slice(0, 10)
@@ -215,23 +214,11 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
     addText(slide, 'Select a project name to open its detailed report', 7.2, 2.2, 5.6, 0.18, { fontSize: 7.5, color: C.muted, align: 'right' })
 
     const x0 = 0.32, y0 = 2.52
-    // Expanded executive register: same restrained grey/teal table treatment as the supplied template.
     const widths = [2.25, 1.08, 1.55, 2.1, 2.05, 3.65]
     const headers = ['Project / Status', 'Overall RAG', 'Project Manager', 'Schedule / Progress', 'Next Milestone', 'Executive Highlight']
-    const headH = 0.4
-    let hx = x0
-    headers.forEach((header, index) => {
-      addRect(slide, pptx, hx, y0, widths[index], headH, C.tealDark, 'AEB7B7')
-      addText(slide, header, hx + 0.06, y0 + 0.07, widths[index] - 0.12, 0.24, { fontSize: 7.6, bold: true, color: C.white, align: index === 0 ? 'left' : 'center', valign: 'mid' })
-      hx += widths[index]
-    })
-    const rowStart = y0 + headH
     const available = 3.72
-    const rowH = Math.min(0.44, available / Math.max(1, summaries.length))
-    const rowFont = Math.max(5.6, Math.min(7.8, rowH * 17))
-    summaries.forEach((item, index) => {
-      const y = rowStart + index * rowH
-      const fill = index % 2 ? 'F1F2F2' : 'FAFAFA'
+    const rowH = Math.min(0.52, available / Math.max(1, summaries.length))
+    const commandRows = summaries.map((item, index) => {
       const can = (permission: Permission) => input.canRead(item.project.id, permission)
       const work = can('workItem.read') ? input.workItems.filter(record => record.projectId === item.project.id) : []
       const completed = work.filter(record => isDone(record.status)).length
@@ -242,30 +229,27 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
         ? short(nextMilestone.title, 34) + (iso(nextMilestone.dueDate) ? ' · ' + dateLabel(iso(nextMilestone.dueDate)) : '')
         : milestones.length ? 'No open milestone' : 'Not recorded'
       const scheduleText = (iso(item.project.startDate) ? dateLabel(iso(item.project.startDate)) : 'TBD') + ' – ' + (iso(item.project.targetDate) ? dateLabel(iso(item.project.targetDate)) : 'TBD') + (progress === undefined ? '' : ' · ' + progress + '% complete')
-      const cells = [
-        item.project.name + (item.project.code ? ' · ' + item.project.code : ''),
-        item.health,
+      const projectLabel = short(item.project.name + (item.project.code ? ' · ' + item.project.code : ''), 38) + '\\n' + item.project.status + ' · ' + item.project.priority
+      return [
+        { text: projectLabel, options: { bold: true, color: C.tealDark, underline: true, hyperlink: { slide: 2 + index * 5 }, align: 'left' } },
+        { text: item.health, options: { bold: true, color: ragColor(item.health), align: 'center' } },
         item.manager,
         scheduleText,
         milestoneText,
         item.highlight,
       ]
-      let x = x0
-      widths.forEach((width, column) => {
-        addRect(slide, pptx, x, y, width, rowH, fill, 'C4C9C9')
-        if (column === 0) {
-          const name = short(cells[column], 38)
-          addText(slide, name, x + 0.08, y + 0.035, width - 0.16, Math.max(0.12, rowH * 0.48), { fontSize: rowFont, bold: true, color: C.tealDark, hyperlink: { slide: 2 + index * 5 }, underline: true, valign: 'mid' })
-          addText(slide, item.project.status + ' · ' + item.project.priority, x + 0.08, y + rowH * 0.54, width - 0.16, Math.max(0.1, rowH * 0.34), { fontSize: Math.max(5.2, rowFont - 1.2), color: C.muted, valign: 'mid' })
-        } else if (column === 1) {
-          const dot = ragColor(item.health)
-          slide.addShape(pptx.ShapeType.ellipse, { x: x + 0.08, y: y + (rowH - 0.12) / 2, w: 0.12, h: 0.12, line: { color: dot, transparency: 100 }, fill: { color: dot } })
-          addText(slide, item.health, x + 0.25, y + 0.035, width - 0.3, rowH - 0.07, { fontSize: Math.max(5.3, rowFont - 0.6), bold: true, color: C.ink, valign: 'mid' })
-        } else {
-          addText(slide, short(cells[column], column === 2 ? 26 : column === 3 ? 48 : column === 4 ? 42 : 100), x + 0.08, y + 0.035, width - 0.16, rowH - 0.07, { fontSize: Math.max(5.2, rowFont - (column === 5 ? 0.2 : 0.5)), color: C.ink, valign: 'mid' })
-        }
-        x += width
-      })
+    })
+    const tableRows = commandRows.length ? commandRows : [['No projects available', 'NOT ASSESSED', '—', '—', '—', '—']]
+    slide.addTable([
+      headers.map(header => ({ text: header, options: { bold: true, fontSize: 14, color: C.white, fill: C.tealDark, align: 'center', valign: 'mid', margin: 0.07 } })),
+      ...tableRows.map((row, rowIndex) => row.map(cell => typeof cell === 'string'
+        ? { text: cell, options: { fontSize: 12, color: C.body, fill: rowIndex % 2 ? 'F1F2F2' : C.white, valign: 'mid', margin: 0.07 } }
+        : { text: cell.text, options: { fontSize: 12, fill: rowIndex % 2 ? 'F1F2F2' : C.white, valign: 'mid', margin: 0.07, ...cell.options } }))
+    ], {
+      x: x0, y: y0, w: widths.reduce((sum, width) => sum + width, 0), colW: widths,
+      rowH: [0.48, ...tableRows.map(() => rowH)], fontFace: 'Aptos', fontSize: 12,
+      color: C.body, margin: 0.07, border: { type: 'solid', color: C.grid, pt: 0.7 },
+      autoFit: false, breakLine: false, valign: 'mid',
     })
     addText(slide, 'RAG is calculated from the project records available to the active user. Missing assessments are shown as Not Assessed.', 0.36, 6.82, 12.2, 0.18, { fontSize: 6.8, color: C.muted, italic: true })
     addText(slide, 'PROJECTFLOW · DELIVERY MANAGEMENT SYSTEM', 0.35, 7.22, 5.8, 0.12, { fontSize: 6.2, color: C.muted })
@@ -354,7 +338,7 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
         const cells = weeks.map(week => {
           const weekEnd = new Date(week + 'T00:00:00Z'); weekEnd.setUTCDate(weekEnd.getUTCDate() + 6)
           const start = iso(item.plannedStartDate), end = iso(item.plannedEndDate || item.plannedStartDate)
-          return start <= weekEnd.toISOString().slice(0, 10) && end >= week ? (isDone(item.status) ? 'D' : '■') : ''
+          return start <= weekEnd.toISOString().slice(0, 10) && end >= week ? { text: isDone(item.status) ? 'D' : '■', options: { fill: isDone(item.status) ? C.green : '9CC7E8', color: isDone(item.status) ? C.white : C.ink, bold: true, align: 'center' } } : ''
         })
         return [short(item.title, 32), ...cells]
       })
@@ -362,14 +346,6 @@ export async function generateProjectPptReport(input: ProjectPptReportInput): Pr
       const headers = ['Task', ...weeks.map(week => dateLabel(week))]
       const timelineRows = taskRows.length ? taskRows : [['No dated work items', ...weeks.map(() => '')]]
       const yEnd = addGridTable(slide, pptx, 0.35, 1.28, widths, headers, timelineRows, 0.42, 6.2, 7)
-      taskRows.forEach((row, ri) => row.slice(1).forEach((cell, ci) => {
-        if (cell) {
-          const x = 0.35 + widths[0] + ci * 0.61
-          const y = 1.28 + 0.34 + ri * 0.42
-          const color = cell === 'D' ? C.green : '9CC7E8'
-          addRect(slide, pptx, x + 0.05, y + 0.07, 0.51, 0.28, color, color)
-        }
-      }))
       addText(slide, 'Cross-utilization and dependency asks / Support required', 0.42, Math.max(4.65, yEnd + 0.32), 8.9, 0.25, { fontSize: 10.5, bold: true, color: C.ink })
       const asks = governance.filter(item => /dependenc|support|required|cross.?util|ask/i.test(String(item.type || '') + ' ' + item.title))
       const askRows = asks.map((item, index) => [String(index + 1), short(item.title, 80), short(item.description || item.mitigation, 90), val(item.owner)])
