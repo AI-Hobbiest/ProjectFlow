@@ -73,12 +73,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $PWD 'release/Windows/ProjectFlow'
-          $env:PROJECTFLOW_HOME = Join-Path $root 'Data'
+          # Never provision CI smoke-test accounts inside the distributable package.
+          $smokeData = Join-Path $env:RUNNER_TEMP 'ProjectFlow-Windows-SmokeTest-Data'
+          if (Test-Path $smokeData) { Remove-Item $smokeData -Recurse -Force }
+          $env:PROJECTFLOW_HOME = $smokeData
           $node = Join-Path $root 'Runtime/node.exe'
           $ownerScript = Join-Path $root 'App/scripts/projectflow-owner.mjs'
-          & $node $ownerScript keygen --key-dir (Join-Path $root 'Data/Owner')
+          $ownerDirectory = Join-Path $smokeData 'Owner'
+          $businessData = Join-Path $smokeData 'data'
+          & $node $ownerScript keygen --key-dir $ownerDirectory
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Owner keygen smoke test failed.' }
           $ownerInput = @{ username='ci-owner'; displayName='CI Owner'; email='ci@example.invalid'; password='CI-Only-Portable-Test-Password-2026!'; confirmation='CI-Only-Portable-Test-Password-2026!' } | ConvertTo-Json -Compress
-          $ownerInput | & $node $ownerScript provision --key-dir (Join-Path $root 'Data/Owner') --data-dir (Join-Path $root 'Data/data') --input-stdin
+          $ownerInput | & $node $ownerScript provision --key-dir $ownerDirectory --data-dir $businessData --input-stdin
           if ($LASTEXITCODE -ne 0) { throw 'Portable Owner provisioning smoke test failed.' }
           $server = Join-Path $root 'App/dist-local/localServer.js'
           $p = Start-Process -FilePath $node -ArgumentList ('"' + $server + '"') -WorkingDirectory (Join-Path $root 'App') -PassThru -WindowStyle Hidden
@@ -90,6 +96,11 @@ jobs:
             if (-not $ready) { throw 'Portable Windows runtime did not become healthy.' }
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Remove-Item $smokeData -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:PROJECTFLOW_HOME -ErrorAction SilentlyContinue
+          }
+          if ((Get-ChildItem (Join-Path $root 'Data') -Force | Measure-Object).Count -ne 0) {
+            throw 'CI smoke-test data was found inside the distributable package Data folder.'
           }
       - uses: actions/upload-artifact@v4
         with:
@@ -146,23 +157,41 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="$PWD/release/macOS/ProjectFlow"
-          export PROJECTFLOW_HOME="$ROOT/Data"
+          # Keep CI identities and their credentials outside the distributable package.
+          SMOKE_DATA="$RUNNER_TEMP/ProjectFlow-macOS-SmokeTest-Data"
+          rm -rf "$SMOKE_DATA"
+          mkdir -p "$SMOKE_DATA"
+          export PROJECTFLOW_HOME="$SMOKE_DATA"
           NODE="$ROOT/Runtime/bin/node"
-          OWNER="$ROOT/Data/Owner"
+          OWNER="$SMOKE_DATA/Owner"
           mkdir -p "$OWNER"
           "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" keygen --key-dir "$OWNER"
-          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' | "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$ROOT/Data/data" --input-stdin
+          printf '%s' '{"username":"ci-owner","displayName":"CI Owner","email":"ci@example.invalid","password":"CI-Only-Portable-Test-Password-2026!","confirmation":"CI-Only-Portable-Test-Password-2026!"}' | "$NODE" "$ROOT/App/scripts/projectflow-owner.mjs" provision --key-dir "$OWNER" --data-dir "$SMOKE_DATA/data" --input-stdin
           cd "$ROOT/App"
           "$NODE" "$ROOT/App/dist-local/localServer.js" >"$RUNNER_TEMP/projectflow.log" 2>&1 &
           PID=$!
-          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          cleanup() {
+            kill "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+            rm -rf "$SMOKE_DATA"
+          }
+          trap cleanup EXIT
+          READY=false
           for _ in {1..40}; do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then READY=true; break; fi
             sleep 1
           done
-          cat "$RUNNER_TEMP/projectflow.log"
-          echo 'Portable macOS runtime did not become healthy.'
-          exit 1
+          if [[ "$READY" != true ]]; then
+            cat "$RUNNER_TEMP/projectflow.log"
+            echo 'Portable macOS runtime did not become healthy.'
+            exit 1
+          fi
+          cleanup
+          trap - EXIT
+          if [[ -n "$(find "$ROOT/Data" -mindepth 1 -print -quit)" ]]; then
+            echo 'CI smoke-test data was found inside the distributable package Data folder.'
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: projectflow-portable-macos-arm64
