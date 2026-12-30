@@ -56,7 +56,9 @@ jobs:
           Copy-Item installer/portable/Start-ProjectFlow.cmd $root
           Copy-Item installer/portable/Start-ProjectFlow.ps1 $root
           Copy-Item installer/portable/Stop-ProjectFlow.cmd $root
+          Copy-Item installer/portable/Stop-ProjectFlow.ps1 $root
           Copy-Item installer/portable/ProjectFlow-Setup-Owner.ps1 $root
+          if (-not (Test-Path (Join-Path $root 'Stop-ProjectFlow.ps1'))) { throw 'Portable stop helper is missing.' }
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.cmd $root
           Copy-Item installer/portable/Apply-ProjectFlow-Patch.ps1 $root
           Copy-Item installer/portable/README.txt (Join-Path $root 'README.txt')
