@@ -36,6 +36,8 @@ async function fixture() {
   await writeFile(join(appRoot, 'dist', 'data', 'projectflow-accounts.json'), JSON.stringify({
     version: 1, kdf: 'PBKDF2-SHA-256', iterations: 600_000, accounts: [account],
   }))
+  // Simulate the stale CI runner lock accidentally included in the old portable package.
+  await writeFile(join(dataRoot, 'runtime.lock'), JSON.stringify({ pid: 99999999, startedAt: '2026-12-29T18:27:54.214Z', nonce: 'ci-smoke-test-lock' }))
 
   execFileSync(process.execPath, [ownerUtility, 'keygen', '--key-dir', ownerDir], { cwd: root })
   const input = JSON.stringify({
@@ -142,6 +144,8 @@ describe('ProjectFlow CI Owner recovery', () => {
     expect(await readFile(join(f.ownerDir, 'owner-private.pem'), 'utf8')).not.toBe(oldPrivateKey)
     expect(await readFile(join(result.backupRoot, 'projectflow.sqlite'))).toBeTruthy()
     expect(await readFile(join(result.backupRoot, 'security.sqlite'))).toBeTruthy()
+    await expect(readFile(join(f.dataRoot, 'runtime.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readFile(join(result.backupRoot, 'runtime.lock'), 'utf8')).toContain('ci-smoke-test-lock')
     await expect(readFile(join(result.backupRoot, 'Owner', 'owner-private.pem'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
